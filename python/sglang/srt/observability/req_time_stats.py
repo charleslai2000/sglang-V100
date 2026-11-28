@@ -336,12 +336,19 @@ class ReqTimeStatsBase:
             if self.trace_ctx.tracing_enable
             else {"tracing_enable": False}
         )
-        return {
+        state = {
             "disagg_mode": self.disagg_mode.value if self.disagg_mode else None,
             "enable_metrics": False,
             "trace_ctx": trace_ctx_state,
             "diff_realtime_monotonic": global_diff_realtime_monotonic,
         }
+        # Opt-in per-request HiCache telemetry: the time stats are the one
+        # per-request payload that already reaches the frontend unchanged, so
+        # the object rides them instead of widening the msgspec IPC schema.
+        hicache_telemetry = getattr(self, "hicache_telemetry", None)
+        if hicache_telemetry is not None:
+            state["hicache_telemetry"] = hicache_telemetry
+        return state
 
     def __setstate__(self, state: object):
         # Reconstruct disagg_mode from string value if needed
@@ -617,6 +624,11 @@ class SchedulerReqTimeStats(ReqTimeStatsBase):
     Prefill: bootstrap_queue -> wait_queue -> forward -> transfer_queue -> completion
     Decode: prealloc_queue -> transfer_queue -> wait_queue -> forward -> completion
     """
+
+    # Per-request HiCache telemetry object (opt-in). Travels with the pickled
+    # time stats because that is the one IPC payload that already carries
+    # per-request Python objects to the frontend unchanged.
+    hicache_telemetry: Any = None
 
     # Placeholder: not used currently
     # propagated from tokenizer/grpc_server or dp controller

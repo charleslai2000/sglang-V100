@@ -52,6 +52,7 @@ from sglang.srt.mem_cache.buffer_mode.storage_existence_cache import (
     default_belief_policy,
 )
 from sglang.srt.mem_cache.common import RetractionBackup
+from sglang.srt.mem_cache.hicache_request_trace import HiCacheTraceRegistry
 from sglang.srt.mem_cache.hicache_storage import (
     PoolHitPolicy,
     PoolName,
@@ -217,6 +218,13 @@ class UnifiedRadixCache(BasePrefixCache):
             self.init_metrics_collector()
         self._enable_metrics_flag = params.enable_metrics
         self.enable_storage_metrics = False
+        # Per-request telemetry traces (opt-in, observational). None keeps the
+        # serving path allocation-free when the feature is off.
+        self.hicache_traces = (
+            HiCacheTraceRegistry()
+            if envs.SGLANG_HICACHE_REQUEST_TELEMETRY.get()
+            else None
+        )
         self.storage_metrics_collector: Optional[StorageMetricsCollector] = None
         self.extra_metric_labels = None
 
@@ -2501,10 +2509,68 @@ class UnifiedRadixCache(BasePrefixCache):
                         request, 0, reason="prefetch_stalled"
                     )
                 self.storage_prefetch_retries.poll_miss(request.rid)
+            trace = self.trace_hicache_request(
+                getattr(request, "rid", None), getattr(request, "attempt_id", None)
+            )
+            if trace is not None:
+                trace.failure_reason = (
+                    "prefetch_stalled"
+                    if getattr(operation, "prefetch_stalled", False)
+                    else "deadline"
+                    if operation.deadline_expired
+                    else "prefetch_unfulfilled"
+                )
             self.revoke_pending_prefetch(request)
         else:
             self._handle_prefetch_result(operation)
         return True
+
+    # ---- per-request telemetry ------------------------------------------
+
+    def trace_hicache_request(self, rid: Optional[str], attempt_id=None):
+        """The mutable trace for one request, or None when telemetry is off."""
+        if self.hicache_traces is None or not rid:
+            return None
+        return self.hicache_traces.get_or_create(rid, attempt_id)
+
+    def hicache_trace_facts(self, rid: Optional[str]) -> Optional[dict]:
+        """Consume a finished request's facts (one emission per request)."""
+        if self.hicache_traces is None or not rid:
+            return None
+        trace = self.hicache_traces.pop(rid)
+        return None if trace is None else trace.facts()
+
+    def _trace_prefetch_restore(
+        self, request: CacheRequestHandle, operation: PrefetchOperation
+    ) -> None:
+        trace = self.trace_hicache_request(
+            getattr(request, "rid", None), getattr(request, "attempt_id", None)
+        )
+        if trace is None:
+            return
+        trace.mark_ready()
+        completed = {}
+        for transfer in operation.pool_transfers or ():
+            name = getattr(transfer.name, "value", transfer.name)
+            count = (operation.pool_storage_result.extra_pool_hit_pages or {}).get(
+                transfer.name, 0
+            )
+            if count:
+                completed[str(name)] = int(count)
+        if operation.completed_tokens:
+            completed.setdefault("kv", int(operation.completed_tokens // self.page_size))
+        # Staging is transport, not a source: buffer mode reads L3 into host
+        # memory that is never kept, cache mode reads L3 into the L2 copy.
+        trace.note_restore(
+            source=(
+                "l3_via_host_staging"
+                if self.host_memory_mode == "buffer_only"
+                else "l3"
+            ),
+            tokens=operation.completed_tokens,
+            completed_pools=completed,
+        )
+        trace.storage_hit_tokens = operation.storage_hit_count
 
     def _handle_prefetch_result(self, operation: PrefetchOperation) -> None:
         # This function **owns**:
@@ -2610,6 +2676,7 @@ class UnifiedRadixCache(BasePrefixCache):
         del self.ongoing_prefetch[request]
         self.cache_controller.prefetch_tokens_occupied -= len(prefetch_key)
 
+        self._trace_prefetch_restore(request, operation)
         self.prefetch_loaded_tokens_by_reqid[request] = loaded_from_storage
         if loaded_from_storage > 0:
             self.prefetch_loaded_storage_start_by_reqid[request] = (

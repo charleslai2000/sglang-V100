@@ -17,6 +17,10 @@ use crate::unified_tree_core::{
     MatchPrefixParams, MatchResult, PoolName, PoolTransfer, PoolTransferResult, UnifiedTreeCore,
 };
 
+/// Upper bound on bottom-up passes for write_through host-duplicate reclaim: one
+/// tree level per pass, and only locked/DMA-pending branches stall a pass.
+const HOST_DUPLICATE_RECLAIM_MAX_PASSES: usize = 64;
+
 /// FULL attention component driver; owns the FULL device/host value slots.
 pub struct FullComponent;
 
@@ -206,36 +210,65 @@ impl<K: ChildKeyType> TreeComponent<K> for FullComponent {
         device_frees: &mut HashMap<ComponentType, Vec<Tensor>>,
         host_frees: &mut HashMap<ComponentType, Vec<Tensor>>,
         cache_actions: &mut CacheActions,
+        require_host_subtree_leaf: bool,
     ) {
-        for spare_imminent_demotes in [true, false] {
+        // Each pass releases the current host-subtree leaves, which makes their
+        // parents eligible for the next pass (one tree level per pass), so the
+        // walk is demand-driven up to a bounded number of passes and stops when
+        // a pass frees nothing.
+        let passes = if require_host_subtree_leaf {
+            HOST_DUPLICATE_RECLAIM_MAX_PASSES
+        } else {
+            1
+        };
+        for _pass in 0..passes {
             if tracker[&FULL] >= num_tokens {
                 break;
             }
-            let candidates: Vec<NodeIdx_> = tree_core.full_coexisting_host_nodes.iter().collect();
-            for node_id in candidates {
+            let mut released = false;
+            for spare_imminent_demotes in [true, false] {
                 if tracker[&FULL] >= num_tokens {
                     break;
                 }
-                let node = tree_core.arena.node(node_id);
-                if !node.has_device_value(FULL) || !node.has_host_value(FULL) {
+                let candidates: Vec<NodeIdx_> = tree_core
+                    .full_coexisting_host_nodes
+                    .iter()
+                    .collect();
+                for node_id in candidates {
+                    if tracker[&FULL] >= num_tokens {
+                        break;
+                    }
+                    let node = tree_core.arena.node(node_id);
+                    if !node.has_device_value(FULL) || !node.has_host_value(FULL) {
+                        tree_core.full_coexisting_host_nodes.discard(node_id);
+                        continue;
+                    }
+                    if spare_imminent_demotes
+                        && tree_core.evictable_device_leaves.contains(node_id)
+                    {
+                        continue;
+                    }
+                    if !tree_core.can_reclaim_coexisting_host_value_with_options_(
+                        node_id,
+                        FULL,
+                        require_host_subtree_leaf,
+                    ) {
+                        continue;
+                    }
+                    tree_core.release_coexisting_host_value_(
+                        node_id,
+                        FULL,
+                        tracker,
+                        device_frees,
+                        host_frees,
+                        cache_actions,
+                    );
                     tree_core.full_coexisting_host_nodes.discard(node_id);
-                    continue;
+                    released = true;
                 }
-                if spare_imminent_demotes && tree_core.evictable_device_leaves.contains(node_id) {
-                    continue;
-                }
-                if !tree_core.can_reclaim_coexisting_host_value_(node_id, FULL) {
-                    continue;
-                }
-                tree_core.release_coexisting_host_value_(
-                    node_id,
-                    FULL,
-                    tracker,
-                    device_frees,
-                    host_frees,
-                    cache_actions,
-                );
-                tree_core.full_coexisting_host_nodes.discard(node_id);
+            }
+            if !released {
+                break;
             }
         }
     }

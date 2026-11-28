@@ -481,7 +481,9 @@ pub trait TreeComponent<K: ChildKeyType> {
     }
 
     /// Reclaim host values that coexist with device values before ordinary
-    /// host eviction. Called only under the write-back policy.
+    /// host eviction. Called under every write policy; ``require_host_subtree_
+    /// leaf`` is set under write_through, where the released host set must stay
+    /// prefix-closed and the walk therefore has to go bottom-up.
     fn reclaim_coexisting_host_values(
         &self,
         _tree_core: &mut UnifiedTreeCore<K>,
@@ -490,6 +492,7 @@ pub trait TreeComponent<K: ChildKeyType> {
         _device_frees: &mut HashMap<ComponentType, Vec<Tensor>>,
         _host_frees: &mut HashMap<ComponentType, Vec<Tensor>>,
         _cache_actions: &mut CacheActions,
+        _require_host_subtree_leaf: bool,
     ) {
     }
 

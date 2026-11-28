@@ -2956,9 +2956,13 @@ impl<K: ChildKeyType> UnifiedTreeCore<K> {
         if let Some(component) = self.try_component_by_type_(component_type) {
             // The drive gates on the driven component's entry, so seed it.
             result.tracker.insert(component_type, 0);
-            if self.is_write_back
-                && !(skip_full_duplicate_reclaim && component_type == BASE_COMPONENT_TYPE)
-            {
+            // Full host copies that duplicate a live device copy are reclaimable
+            // under every write policy: under write_back they are redundant
+            // backups, under write_through they are the L2 copy of a prefix the
+            // device still serves. Without this the host pool fills with
+            // duplicates of device-resident nodes, no Full-host leaf forms, and
+            // both staging restores and D->H backups are refused.
+            if !(skip_full_duplicate_reclaim && component_type == BASE_COMPONENT_TYPE) {
                 component.reclaim_coexisting_host_values(
                     self,
                     num_tokens,
@@ -2966,6 +2970,7 @@ impl<K: ChildKeyType> UnifiedTreeCore<K> {
                     &mut result.device_frees,
                     &mut result.host_frees,
                     &mut result.cache_actions,
+                    !self.is_write_back,
                 );
             }
             component.drive_host_eviction(
@@ -2985,13 +2990,42 @@ impl<K: ChildKeyType> UnifiedTreeCore<K> {
         node_id: NodeIdx_,
         component_type: ComponentType,
     ) -> bool {
+        self.can_reclaim_coexisting_host_value_with_options_(
+            node_id,
+            component_type,
+            false,
+        )
+    }
+
+    /// Eligibility with the write_through prefix-closure guard: a node whose
+    /// child still holds a host copy may not release its own, or a backed-up
+    /// child would sit under a non-backed-up parent (``sanity_check`` rejects
+    /// it and the contiguous L2 restore chain would break there).
+    pub(crate) fn can_reclaim_coexisting_host_value_with_options_(
+        &self,
+        node_id: NodeIdx_,
+        component_type: ComponentType,
+        require_host_subtree_leaf: bool,
+    ) -> bool {
         let node = self.arena.node(node_id);
-        !node.is_root()
-            && node.has_device_value(component_type)
-            && node.has_host_value(component_type)
-            && node.write_through_pending_id.is_none()
-            && !node.is_load_back_pending()
-            && node.host_lock_ref(component_type) == 0
+        if node.is_root()
+            || !node.has_device_value(component_type)
+            || !node.has_host_value(component_type)
+            || node.write_through_pending_id.is_some()
+            || node.is_load_back_pending()
+            || node.host_lock_ref(component_type) != 0
+        {
+            return false;
+        }
+        if require_host_subtree_leaf
+            && node
+                .children
+                .values()
+                .any(|child| self.arena.node(*child).backuped)
+        {
+            return false;
+        }
+        true
     }
 
     /// Free one component's host value while its device value remains resident.

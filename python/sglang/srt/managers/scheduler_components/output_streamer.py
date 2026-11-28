@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import logging
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import (
@@ -38,12 +40,32 @@ from sglang.srt.server_args import ServerArgs
 from sglang.srt.speculative.spec_info import SpeculativeAlgorithm
 from sglang.srt.utils.weight_versions import compute_weight_version_spans
 
+from sglang.srt.observability.hicache_request_telemetry import (
+    build_request_telemetry,
+)
+
 if TYPE_CHECKING:
     from sglang.srt.observability.req_time_stats import SchedulerReqTimeStats
     from sglang.srt.rust_server.server import RustServer
 
 
 logger = logging.getLogger(__name__)
+
+_HICACHE_TELEMETRY_LOCK = threading.Lock()
+
+
+def _append_hicache_telemetry_record(telemetry: dict) -> None:
+    """Append one per-request record to SGLANG_HICACHE_REQUEST_TELEMETRY_FILE."""
+    path = envs.SGLANG_HICACHE_REQUEST_TELEMETRY_FILE.get()
+    if not path:
+        return
+    try:
+        line = json.dumps(telemetry, separators=(",", ":"), default=str)
+        with _HICACHE_TELEMETRY_LOCK:
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+    except Exception:
+        logger.warning("HiCache telemetry sink write failed", exc_info=True)
 
 
 DEFAULT_FORCE_STREAM_INTERVAL = envs.SGLANG_FORCE_STREAM_INTERVAL.get()
@@ -98,6 +120,51 @@ class SchedulerOutputStreamer:
         elif self.server_args.enable_lmcache:
             storage_backend_type = "LMCache"
         return storage_backend_type
+
+    @property
+    def _hicache_telemetry_enabled(self) -> bool:
+        return bool(
+            envs.SGLANG_HICACHE_REQUEST_TELEMETRY.get()
+            and getattr(self.tree_cache, "hicache_traces", None) is not None
+        )
+
+    def get_hicache_telemetry(self, req: Req) -> Optional[dict]:
+        """Build the per-request HiCache object from cache facts + counters."""
+        if not self._hicache_telemetry_enabled:
+            return None
+        facts_fn = getattr(self.tree_cache, "hicache_trace_facts", None)
+        facts = facts_fn(req.rid) if facts_fn is not None else None
+        if facts is None:
+            # No storage activity sampled for this request (a device or host
+            # hit): emit the counters that do exist rather than nothing.
+            create = getattr(self.tree_cache, "trace_hicache_request", None)
+            trace = create(req.rid) if create is not None else None
+            facts = trace.facts() if trace is not None else {}
+        stats = getattr(req, "time_stats", None)
+        facts.update(
+            {
+                "rid": req.rid,
+                "prompt_tokens": len(req.origin_input_ids),
+                "l1_tokens": req.cached_tokens_device,
+                "l2_tokens": req.cached_tokens_host,
+                "l3_tokens": req.cached_tokens_storage,
+                "matched_tokens": req.prefix_len,
+                "request_created_s": getattr(stats, "created_time", None) or None,
+                "request_first_token_s": (
+                    getattr(stats, "first_token_time", None) or None
+                ),
+                "request_finished_s": getattr(stats, "finished_time", None) or None,
+            }
+        )
+        if req.cached_tokens_storage > 0 and not facts.get("restore_source"):
+            # The L3 share survives host staging even when the trace was not
+            # sampled for this request; staging is transport, not a source.
+            facts["restore_source"] = (
+                "l3_via_host_staging"
+                if getattr(self.tree_cache, "host_memory_mode", None) == "buffer_only"
+                else "l3"
+            )
+        return build_request_telemetry(facts)
 
     def get_cached_tokens_details(self, req: Req) -> Optional[CachedTokensDetails]:
         """Get detailed cache breakdown for a request, if available.
@@ -189,6 +256,7 @@ class SchedulerOutputStreamer:
             default_stream_interval=get_serving().stream_interval,
             default_force_stream_interval=DEFAULT_FORCE_STREAM_INTERVAL,
             get_cached_tokens_details=self.get_cached_tokens_details,
+            get_hicache_telemetry=self.get_hicache_telemetry,
             is_request_level_customized_info_key=(
                 self.is_request_level_customized_info_key
             ),
@@ -222,6 +290,18 @@ class SchedulerOutputStreamer:
                         f"for {len(acc.output_reqs)} requests"
                     )
                 acc.customized_info[key] = values
+
+        # The emitted time stats are a snapshot taken at prefill, so the
+        # per-request telemetry is stamped onto that snapshot before pickling,
+        # and appended to the optional JSONL sink for operators who do not run
+        # a request-metrics exporter.
+        for req, stats in zip(acc.output_reqs, acc.time_stats):
+            telemetry = self.get_hicache_telemetry(req)
+            if telemetry is None:
+                continue
+            if stats is not None:
+                stats.hicache_telemetry = telemetry
+            _append_hicache_telemetry_record(telemetry)
 
         # Send to detokenizer
         payload = acc.to_payload(
@@ -346,6 +426,7 @@ class _GenerationStreamAccumulator:
     default_stream_interval: int
     default_force_stream_interval: int
     get_cached_tokens_details: Callable[[Req], Optional[CachedTokensDetails]]
+    get_hicache_telemetry: Callable[[Req], Optional[dict]] = lambda req: None
     is_request_level_customized_info_key: Callable[[str], bool]
     current_weight_version: Optional[str]
     rids: list = field(default_factory=list)
@@ -527,6 +608,17 @@ class _GenerationStreamAccumulator:
 
             # Collect detailed cache breakdown if available
             self.cached_tokens_details.append(self.get_cached_tokens_details(req))
+            telemetry = self.get_hicache_telemetry(req)
+            logger.warning(
+                "E053A rid=%s built=%s stats=%s",
+                req.rid,
+                telemetry is not None,
+                type(getattr(req, "time_stats", None)).__name__,
+            )
+            if telemetry is not None and getattr(req, "time_stats", None) is not None:
+                # Rides the pickled time stats: the one per-request IPC payload
+                # the frontend already carries unchanged.
+                req.time_stats.hicache_telemetry = telemetry
 
         # Multimodal prompt token counts. In disagg decode mode the prefill node
         # already computed these and transferred them via the metadata buffer

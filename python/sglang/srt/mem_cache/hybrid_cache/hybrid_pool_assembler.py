@@ -2493,6 +2493,12 @@ def _apply_stack_result(
 ) -> None:
     cache.host_pool_group = result.host_pool_group
     cache.cache_controller = result.cache_controller
+    # The controller records per-request telemetry facts; share the cache's
+    # opt-in registry so both halves write the same trace objects.
+    if result.cache_controller is not None:
+        result.cache_controller.hicache_traces = getattr(
+            cache, "hicache_traces", None
+        )
 
     for ct, host_pool in result.component_host_pools.items():
         cache_attr, component_attr = _COMPONENT_HOST_ATTR[ct]

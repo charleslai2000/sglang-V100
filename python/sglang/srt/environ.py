@@ -825,6 +825,16 @@ class Envs:
     SGLANG_HICACHE_HF3FS_CONFIG_PATH = EnvStr(None)
     SGLANG_HICACHE_DECODE_OFFLOAD_STRIDE = EnvInt(None)
     SGLANG_HICACHE_SKIP_HOST_DUPLICATE_RECLAIM = EnvBool(False)
+    # Aggregated eligibility report for Full host-duplicate reclaim (at most one
+    # line per second); diagnostic only, never changes what is reclaimed.
+    SGLANG_HOST_RECLAIM_DEBUG = EnvBool(False)
+    # Publish the per-request ``hicache_request.v1`` object (attach to response
+    # meta_info so the existing request-metrics exporter persists it).
+    SGLANG_HICACHE_REQUEST_TELEMETRY = EnvBool(False)
+    # Scheduler-side JSONL sink for the per-request object. The frontend's
+    # time-stats payload only carries whitelisted state, so a file sink is the
+    # dependable path; empty disables it.
+    SGLANG_HICACHE_REQUEST_TELEMETRY_FILE = EnvStr("")
     SGLANG_HICACHE_FILE_BACKEND_STORAGE_DIR = EnvStr(None)
     # File-backend LRU eviction (opt-in; sizes accept SI/IEC suffixes, "0" disables).
     SGLANG_HICACHE_FILE_BACKEND_MAX_SIZE = EnvStr(None)

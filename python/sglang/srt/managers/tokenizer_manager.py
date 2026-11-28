@@ -2574,6 +2574,22 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
                     meta_info["cached_tokens_details"] = recv_obj.cached_tokens_details[
                         i
                     ]
+                # Per-request HiCache telemetry (opt-in): rides meta_info so the
+                # existing request-metrics exporter persists it unchanged.
+                # Per-request HiCache telemetry (opt-in): rides the pickled
+                # scheduler time stats and is exposed on meta_info so the
+                # existing request-metrics exporter persists it unchanged.
+                scheduler_stats = (
+                    recv_obj.time_stats[i]
+                    if getattr(recv_obj, "time_stats", None) is not None
+                    and len(recv_obj.time_stats) > i
+                    else None
+                )
+                telemetry_entry = getattr(
+                    scheduler_stats, "hicache_telemetry", None
+                )
+                if telemetry_entry is not None:
+                    meta_info["hicache"] = telemetry_entry
                 if customized_info is not None:
                     self.update_request_meta_info(
                         meta_info,

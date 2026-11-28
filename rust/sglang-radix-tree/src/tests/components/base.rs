@@ -301,6 +301,7 @@ fn host_drivers_forward_component_actions_in_order() {
                 &mut device_frees,
                 &mut host_frees,
                 &mut actions,
+                false,
             );
         } else {
             FullComponent.drive_host_eviction(

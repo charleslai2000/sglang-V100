@@ -852,6 +852,15 @@ class HybridCacheController(BaseHiCacheController):
             transfer.host_indices = indices
         return allocated[0]
 
+    def _telemetry_trace(self, operation):
+        """The operation's telemetry trace, or None when telemetry is off."""
+        traces = getattr(self, "hicache_traces", None)
+        handle = getattr(operation, "handle", None)
+        rid = getattr(handle, "rid", None)
+        if traces is None or not rid:
+            return None
+        return traces.get_or_create(rid, getattr(handle, "attempt_id", None))
+
     def allocate_storage_hit(
         self,
         operation: StorageOperation,
@@ -869,11 +878,23 @@ class HybridCacheController(BaseHiCacheController):
         caller re-measures on its next pass (bounded requeue) and only then
         turns into a re-query.
         """
+        trace = self._telemetry_trace(operation)
         host_indices = self.alloc_prefetch_host_buffers(operation, hit_tokens)
         shared = uses_shared_host_layout(self.mem_pool_host.anchor_entry.host_pool)
         if host_indices is None and not shared:
+            free_before = self.mem_pool_host.available_size()
             evict_host(hit_tokens)
             host_indices = self.alloc_prefetch_host_buffers(operation, hit_tokens)
+            if trace is not None:
+                trace.note_staging(
+                    need_tokens=hit_tokens,
+                    capacity_tokens=free_before,
+                    reclaim_want=hit_tokens,
+                    reclaim_released=max(
+                        0, self.mem_pool_host.available_size() - free_before
+                    ),
+                    reclaim_passes=None,
+                )
         if host_indices is not None or not allow_partial:
             return host_indices, hit_tokens
 
@@ -1502,6 +1523,9 @@ class HybridCacheController(BaseHiCacheController):
             operation.query_pool_hit_pages = {}
             return hash_value, kv_hit_pages * self.page_size
 
+        trace = self._telemetry_trace(operation)
+        if trace is not None:
+            trace.mark_query_start()
         extra_info = HiCacheStorageExtraInfo(
             prefix_keys=operation.prefix_keys.copy() if operation.prefix_keys else None,
         )
@@ -1516,6 +1540,8 @@ class HybridCacheController(BaseHiCacheController):
             )
 
         kv_hit_pages = hit_result.kv_hit_pages
+        if trace is not None:
+            trace.mark_query_end()
         operation.pool_storage_result.update_kv_hit_pages(kv_hit_pages)
         operation.pool_storage_result.restorable_prefix_pages = (
             hit_result.restorable_prefix_pages

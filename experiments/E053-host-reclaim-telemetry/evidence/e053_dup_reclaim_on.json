@@ -1,0 +1,50 @@
+{
+ "label": "reclaim_on",
+ "rows": [
+  {
+   "prefix": 0,
+   "s": 0.627,
+   "cached": 8192,
+   "storage": 8192,
+   "device": 0,
+   "host": 0,
+   "ttft_ms": 359.5
+  },
+  {
+   "prefix": 1,
+   "s": 0.621,
+   "cached": 8192,
+   "storage": 8192,
+   "device": 0,
+   "host": 0,
+   "ttft_ms": 353.1
+  },
+  {
+   "prefix": 2,
+   "s": 0.62,
+   "cached": 8192,
+   "storage": 8192,
+   "device": 0,
+   "host": 0,
+   "ttft_ms": 352.0
+  },
+  {
+   "prefix": 3,
+   "s": 0.621,
+   "cached": 8192,
+   "storage": 8192,
+   "device": 0,
+   "host": 0,
+   "ttft_ms": 352.6
+  },
+  {
+   "prefix": 4,
+   "s": 0.621,
+   "cached": 8192,
+   "storage": 8192,
+   "device": 0,
+   "host": 0,
+   "ttft_ms": 353.7
+  }
+ ]
+}

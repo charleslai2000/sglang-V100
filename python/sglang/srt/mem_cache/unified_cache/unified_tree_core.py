@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import time
 from array import array
 from collections import defaultdict
 from enum import Enum, auto
@@ -97,6 +98,17 @@ logger = logging.getLogger(__name__)
 # overflows int64 with plain (non-wrapping) arithmetic in the Rust port, and
 # the TP consistency check can still all_reduce [digest, -digest] in int64.
 _RECLAIM_DIGEST_MASK = (1 << 42) - 1
+# Upper bound on bottom-up passes for write_through host-duplicate reclaim: each
+# pass frees the host layer of the current host-subtree leaves, which makes their
+# parents eligible for the next pass (one tree level per pass). The walk is
+# demand-driven up to this cap; a saturated pool funds one allocation in a
+# handful of passes, a deep chain needs one per level.
+_HOST_DUPLICATE_RECLAIM_MAX_PASSES = 64
+# Optional process-local diagnostic (SGLANG_HOST_RECLAIM_DEBUG=1): one aggregated
+# eligibility line per reclaim call, at most once per second.
+_HOST_RECLAIM_DEBUG = envs.SGLANG_HOST_RECLAIM_DEBUG.get()
+_HOST_RECLAIM_DEBUG_INTERVAL_NS = 1_000_000_000
+_host_reclaim_debug_last_ns = 0
 
 
 class StorageBackupSpec(NamedTuple):
@@ -1940,15 +1952,23 @@ class UnifiedTreeCore(UnifiedTreeCoreInterface):
     def drive_host_eviction(
         self, component_type: ComponentType, num_tokens: int
     ) -> DriveHostEvictionResult:
-        """Evict a component's host-side resources; no-op if absent. Under
-        write_back, FULL pressure reclaims redundant Full host copies first
-        (skipped if SGLANG_HICACHE_SKIP_HOST_DUPLICATE_RECLAIM=1)."""
+        """Evict a component's host-side resources; no-op if absent.
+
+        FULL pressure reclaims Full host copies that duplicate a live device
+        copy first, under every write policy (skipped if
+        ``SGLANG_HICACHE_SKIP_HOST_DUPLICATE_RECLAIM=1``). Under ``write_back``
+        these are redundant backups kept until the device layer goes away;
+        under ``write_through`` they are the L2 copy of a prefix whose device
+        copy is still resident, so the prefix is still served by L1 while its
+        L2 footprint is what can fund the next staging/backup allocation.
+        Without this the Host pool fills with device-duplicates, no Full-host
+        leaf forms, and both a staging restore and the D->H backup are refused.
+        """
         result = DriveHostEvictionResult()
         comp = self.components_by_type.get(component_type)
         if comp is not None:
             if (
                 not envs.SGLANG_HICACHE_SKIP_HOST_DUPLICATE_RECLAIM.get()
-                and self.is_write_back
                 and component_type == BASE_COMPONENT_TYPE
             ):
                 self._reclaim_full_host_duplicates(
@@ -1957,6 +1977,7 @@ class UnifiedTreeCore(UnifiedTreeCoreInterface):
                     result.device_frees,
                     result.host_frees,
                     cache_actions=result.cache_actions,
+                    require_host_subtree_leaf=not self.is_write_back,
                 )
             comp.drive_host_eviction(
                 num_tokens,
@@ -1988,33 +2009,116 @@ class UnifiedTreeCore(UnifiedTreeCoreInterface):
         device_frees: dict[ComponentType, list[torch.Tensor]],
         host_frees: dict[ComponentType, list[torch.Tensor]],
         cache_actions: list[CacheAction | ComponentAction],
+        *,
+        require_host_subtree_leaf: bool = False,
     ) -> None:
-        """Reclaim Full host duplicates until num_tokens are freed; pass 1
-        spares evictable D-leaves (imminent free demotes), pass 2 takes them."""
-        swept_ids: list[NodeId] = []
-        for spare_imminent_demotes in (True, False):
+        """Reclaim Full host duplicates until ``num_tokens`` are freed; pass 1
+        spares evictable D-leaves (imminent free demotes), pass 2 takes them.
+
+        With *require_host_subtree_leaf* (``write_through``) a node's Full host
+        layer is released only once none of its children holds one: the write
+        policy keeps the host copy set prefix-closed (``sanity_check`` rejects a
+        backed-up child under a non-backed-up parent, and the L2 restore chain is
+        walked contiguously), so hosts are released bottom-up. Repeating the walk
+        is what makes an ancestor a leaf, so the walk continues while it frees
+        anything and stops at the demand or at no progress, capped at
+        ``_HOST_DUPLICATE_RECLAIM_MAX_PASSES`` passes.
+        """
+        passes = _HOST_DUPLICATE_RECLAIM_MAX_PASSES if require_host_subtree_leaf else 1
+        debug = (
+            {
+                "passes": passes,
+                "tracked": len(self.full_host_duplicates),
+                "scanned": 0,
+                "spared": 0,
+                "stale": 0,
+                "locked": 0,
+                "pending_dma": 0,
+                "subtree_blocked": 0,
+                "released": 0,
+                "want": int(num_tokens),
+            }
+            if _HOST_RECLAIM_DEBUG
+            else None
+        )
+        for _pass in range(passes):
             if tracker[BASE_COMPONENT_TYPE] >= num_tokens:
                 break
-            for node in self.full_host_duplicates.values():
+            swept_ids: list[NodeId] = []
+            released = False
+            for spare_imminent_demotes in (True, False):
                 if tracker[BASE_COMPONENT_TYPE] >= num_tokens:
                     break
-                cd = node.component_data[BASE_COMPONENT_TYPE]
-                if cd.value is None or cd.host_value is None:
-                    swept_ids.append(node.id)  # stale entry
-                    continue
-                if spare_imminent_demotes and node in self.evictable_device_leaves:
-                    continue
-                if not self._can_reclaim_full_host_duplicate(node):
-                    continue
-                self._release_full_host_duplicate(
-                    node, tracker, device_frees, host_frees, cache_actions=cache_actions
-                )
-                swept_ids.append(node.id)  # released -> no longer a duplicate
-        # Sweep after the walk: the dict must not be mutated mid-iteration.
-        for nid in swept_ids:
-            self.full_host_duplicates.pop(nid, None)
+                for node in self.full_host_duplicates.values():
+                    if tracker[BASE_COMPONENT_TYPE] >= num_tokens:
+                        break
+                    cd = node.component_data[BASE_COMPONENT_TYPE]
+                    if debug is not None:
+                        debug["scanned"] += 1
+                    if cd.value is None or cd.host_value is None:
+                        swept_ids.append(node.id)  # stale entry
+                        if debug is not None:
+                            debug["stale"] += 1
+                        continue
+                    if spare_imminent_demotes and node in self.evictable_device_leaves:
+                        if debug is not None:
+                            debug["spared"] += 1
+                        continue
+                    if not self._can_reclaim_full_host_duplicate(
+                        node, require_host_subtree_leaf
+                    ):
+                        if debug is not None:
+                            if cd.host_lock_ref != 0:
+                                debug["locked"] += 1
+                            elif (
+                                node.write_through_pending_id is not None
+                                or node.load_back_pending_id is not None
+                            ):
+                                debug["pending_dma"] += 1
+                            elif require_host_subtree_leaf and any(
+                                child.backuped for child in node.children.values()
+                            ):
+                                debug["subtree_blocked"] += 1
+                        continue
+                    self._release_full_host_duplicate(
+                        node,
+                        tracker,
+                        device_frees,
+                        host_frees,
+                        cache_actions=cache_actions,
+                        require_host_subtree_leaf=require_host_subtree_leaf,
+                    )
+                    swept_ids.append(node.id)  # released -> no longer a duplicate
+                    released = True
+                    if debug is not None:
+                        debug["released"] += 1
+            # Sweep after the walk: the dict must not be mutated mid-iteration.
+            for nid in swept_ids:
+                self.full_host_duplicates.pop(nid, None)
+            if not released:
+                break
+        if debug is not None:
+            self._log_host_reclaim_debug(debug, tracker)
 
-    def _can_reclaim_full_host_duplicate(self, node: UnifiedTreeNode) -> bool:
+    def _log_host_reclaim_debug(
+        self, debug: dict[str, int], tracker: dict[ComponentType, int]
+    ) -> None:
+        """Aggregated, rate-limited eligibility report (SGLANG_HOST_RECLAIM_DEBUG)."""
+        global _host_reclaim_debug_last_ns
+        now = time.monotonic_ns()
+        if now - _host_reclaim_debug_last_ns < _HOST_RECLAIM_DEBUG_INTERVAL_NS:
+            return
+        _host_reclaim_debug_last_ns = now
+        report = dict(debug)
+        report["freed"] = int(tracker.get(BASE_COMPONENT_TYPE, 0))
+        logger.warning(
+            "HOST_RECLAIM_DEBUG %s",
+            " ".join(f"{key}={value}" for key, value in report.items()),
+        )
+
+    def _can_reclaim_full_host_duplicate(
+        self, node: UnifiedTreeNode, require_host_subtree_leaf: bool = False
+    ) -> bool:
         """Full on both tiers, no in-flight DMA, no Full host lock; checked
         live because tracking may be stale."""
         cd = node.component_data[BASE_COMPONENT_TYPE]
@@ -2025,7 +2129,16 @@ class UnifiedTreeCore(UnifiedTreeCoreInterface):
             or node.load_back_pending_id is not None
         ):
             return False
-        return cd.host_lock_ref == 0
+        if cd.host_lock_ref != 0:
+            return False
+        if require_host_subtree_leaf and any(
+            child.backuped for child in node.children.values()
+        ):
+            # Releasing this host layer first would leave a backed-up child
+            # under a non-backed-up parent, which the write_through prefix
+            # invariant forbids (and the L2 restore chain would break there).
+            return False
+        return True
 
     def _release_full_host_duplicate(
         self,
@@ -2034,10 +2147,14 @@ class UnifiedTreeCore(UnifiedTreeCoreInterface):
         device_frees: dict[ComponentType, list[torch.Tensor]],
         host_frees: dict[ComponentType, list[torch.Tensor]],
         cache_actions: list[CacheAction | ComponentAction],
+        *,
+        require_host_subtree_leaf: bool = False,
     ) -> None:
         """Free only the Full host layer; aux host slices stay under their own
         pools' LRU (a host-only aux slice may be a sole copy)."""
-        assert self._can_reclaim_full_host_duplicate(node)
+        assert self._can_reclaim_full_host_duplicate(
+            node, require_host_subtree_leaf
+        ), f"node {node.id} is not a reclaimable Full host duplicate"
         self.kv_events.record_remove(node, medium=StorageMedium.CPU)
         self._evict_component_and_detach_lru(
             node,
