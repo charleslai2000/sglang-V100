@@ -89,40 +89,75 @@ Triton 与 TileLang 在同 prompt 上的 greedy 输出逐 token 一致（0/48 �
   padding 计划（qsl/seq/prefix/4D view），**同 Forward 内 6 个 FULL 层复用**，
   消除逐层重建与 Host 同步；Micro-Extend / SWA / Decode / FP8 仍走 Triton。
 
-## C-8 综合负载（L1-only，40 clients × 5 rounds = 200 请求，同 seed/同 payload）
+## 跨层 KV 串用缺陷（已修复，推翻上一轮数字）
 
-离线环境无 ShareGPT，用 `tools/c8_runner.py` 仅替换 payload 采样器（本地 LFM3
-tokenizer + seed 42 的确定性 token），benchmark 本体未改：
+上一版把 `k4/v4`（具体层的物理池 view）放进了跨层共享的 `_tl_prefill_ctx`，
+于是 6 个 FULL 层全部读第 2 层的 KV。修复：
 
-| 指标 | Triton OFF | TileLang ON | 倍数 |
+- ctx 只保存 metadata：`heads/dim/heads_kv/num_pages/table/seq/qsl/pref`；
+- 每层用 `pool.get_kv_buffer(layer.layer_id)` 取自己的 K/V（该接口内部
+  `_wait_for_layer` 保留异步恢复等待语义），再构造零拷贝四维 view；
+- 新增 `SGLANG_TL_PREFILL_DEBUG=1` 打印每层 K/V 指针。
+
+实测 6 个 FULL 层指针互不相同（layer 2/6/10/14/18/22，k_ptr 与 v_ptr 各自独立）。
+上一轮的 C-8 与算子预算数字均产自缺陷构建，**作废**，以下为本轮重测。
+
+## 数值正确性（修复后）
+
+同一输入下 Triton vs TileLang（64 token Extend，确保走 TileLang 分派）：
+
+| 长度 | mean \|Δlogprob\| | max | 翻转 |
 |---|---|---|---|
-| Output tok/s | 240.20 | **694.57** | **2.89×** |
-| Input tok/s | 3,362.81 | 9,723.93 | 2.89× |
-| Median TPOT | 60.5 ms | **27.4 ms** | 2.21× |
-| P99 TPOT | 176.3 ms | **46.4 ms** | 3.80× |
-| Cache hit rate | 0.6586 | 0.6579 | 等同负载 |
+| 1K | 5.1e-4 | 1.8e-3 | 0/16 |
+| 4K | 2.4e-4 | 6.6e-4 | 0/16 |
+| 16K | 7.0e-4 | 2.6e-3 | 0/16 |
 
-40×20（800 请求）版本：TileLang ON 完整跑完 → **281.97 output tok/s**、
-median TTFT 6.08 s、P99 TTFT 89.04 s、hit 0.78；Triton OFF 在 36 分钟内只完成
-578/800 且速率持续退化（10 s/it），未跑完 —— 即 800 请求规模下 Triton 已无法
-在同等时间窗内收敛。
+HF Transformers Oracle（`/var/tmp/lfm3_ref/*.npz`，TileLang ON，冷启动）：
 
-## 优化后算子预算（同负载，TL ON）
+| case | prompt | greedy ids | max logprob 偏差 |
+|---|---|---|---|
+| short | 12 | **一致** | 1.1e-2 |
+| below_window | 200 | **一致** | 1.6e-4 |
+| above_window | 300 | **一致** | 3.1e-4 |
+| k1 | 1000 | **一致** | 3.0e-5 |
+| k4 | 4096 | **一致** | 2.0e-5 |
 
-| 项 | E056 (Triton) | 本轮 (TileLang) |
+Micro-Extend（`max_extend_len <= 10`）已强制回落 Triton：热扩展 5/8/10 token
+复测 169.8 / 169.5 / 171.9 ms（与 Triton 基线 169.3/169.3/169.6 一致，无回归）。
+
+## C-8 综合负载（L1-only，同 payload / seed / 缓存目录）
+
+200 请求（40 clients × 5 rounds）：
+
+| 指标 | Triton | TileLang | 收益 |
+|---|---|---|---|
+| Output tok/s | 242.08 | **686.11** | **2.83×** |
+| Request/s | 0.946 | 2.68 | 2.83× |
+| Median TTFT | 15.27 s | **3.23 s** | 4.7× |
+| P99 TTFT | 52.00 s | **11.32 s** | 4.6× |
+| Median TPOT | 58.4 ms | **29.7 ms** | 1.97× |
+| P99 TPOT | 165 ms | **47.6 ms** | 3.5× |
+| 命中率 | 0.674 | 0.657 | 同负载 |
+
+800 请求（40 clients × 20 rounds，TileLang）：**完整跑完**，
+output 193.47 tok/s、request 0.756/s、median TTFT 5.77 s、P90 65.98 s、
+P99 116.29 s、median TPOT 62.4 ms。Triton 在同规模下 36 分钟仅完成 578/800
+（上一轮记录，速率持续退化至 10 s/it）。
+
+## 优化后算子预算（修复后，同负载）
+
+| 项 | E056 Triton | 本轮 TileLang |
 |---|---|---|
-| envelope | 4.487 s | **1.417 s** |
-| `attn.prefill_kernel` | 3,515 ms（90.6%） | **580 ms（58.8%）** |
-| gemm.cutlass | 181 ms（4.7%） | 183 ms（18.5%） |
-| gemm.volta | 46 ms | 47 ms |
-| gemv | 38 ms | 38 ms |
-| elementwise | 37 ms | 37 ms |
-| norm | 15 ms | 15 ms |
-| GPU busy | 86.4% | 69.7%（idle 430 ms，绝对下降 29%） |
-| host 派发 | 1,378 ms | 1,149 ms |
+| envelope | 4.487 s | **1.636 s** |
+| `attn.prefill_kernel` | 3,515 ms（90.6%） | **820 ms（67.1%）** |
+| gemm.cutlass | 181 ms（4.7%） | 179 ms（14.7%） |
+| gemm.volta | 46 ms | 45.6 ms |
+| gemv | 38 ms | 37.9 ms |
+| elementwise | 37 ms | 37.1 ms |
+| GPU busy / idle | 86.4% / 608 ms | 74.7% / **415 ms** |
+| host 派发 | 1,378 ms | 1,201 ms |
 
-剩余瓶颈：GEMM 18.5% + prefill attention 58.8%；GPU 空闲占比上升是总时间被压缩
-后的分母效应（绝对值从 608 ms 降到 430 ms）。
+剩余瓶颈：prefill attention 仍 67.1%（820 ms），GEMM 14.7%（179 ms / 860 次 launch）。
 
 ## 未完成
 

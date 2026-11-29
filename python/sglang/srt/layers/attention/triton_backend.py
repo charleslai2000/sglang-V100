@@ -13,6 +13,9 @@ _TL_PREFILL_BUCKETS = (1, 2, 4, 8, 16, 32)
 # changes the kernel's specialization.
 _TL_PREFILL_TABLE_WIDTH = int(os.environ.get("SGLANG_TL_PREFILL_TABLE_WIDTH", "144"))
 _TL_PREFILL_STATS = {"calls": 0}
+# Extends at or below this many new tokens stay on the Triton path.
+_TL_PREFILL_MICRO_EXTEND_MAX = 10
+_TL_PREFILL_DEBUG = os.environ.get("SGLANG_TL_PREFILL_DEBUG", "0") == "1"
 
 
 def _tl_prefill_model_ok(model_config) -> bool:
@@ -1999,9 +2002,16 @@ class TritonAttnBackend(AttentionBackend):
         # A mask we did not build cannot be replayed: only the plain causal
         # extend mask qualifies.
         meta = self.forward_metadata
-        return getattr(meta, "custom_mask", None) is None and getattr(
+        if getattr(meta, "custom_mask", None) is not None or getattr(
             meta, "mask_indptr", None
-        ) is None
+        ) is not None:
+            return False
+        # Micro-extend keeps the Triton path: a handful of new tokens cannot
+        # amortize the TileLang launch, and its numbers are a separate baseline.
+        max_extend = int(getattr(meta, "max_extend_len", 0) or 0)
+        if max_extend <= _TL_PREFILL_MICRO_EXTEND_MAX:
+            return False
+        return True
 
 
     def _tl_prefill_page_table(self, forward_batch, bucket, width, num_pages):
@@ -2035,11 +2045,23 @@ class TritonAttnBackend(AttentionBackend):
                 return False
             self._tl_prefill_ctx = ctx
             self._tl_prefill_ctx_batch = forward_batch
-        if ctx is False:
-            return False
-        heads, dim, k4, v4, table, seq, qsl, pref = ctx
+        heads, dim, heads_kv, num_pages, table, seq, qsl, pref = ctx
         if layer.tp_q_head_num != heads:
             return False
+        # Every layer reads its own cache: the context carries only metadata
+        # that is shared across layers (page table, padding plan, geometry).
+        k_buf, v_buf = self.token_to_kv_pool.get_kv_buffer(layer.layer_id)
+        if k_buf.dtype != torch.float16:
+            return False
+        # Zero-copy four-dimensional views of this layer's physical pool.
+        k4 = k_buf.view(num_pages, self.page_size, heads_kv, dim)
+        v4 = v_buf.view(num_pages, self.page_size, heads_kv, dim)
+        if _TL_PREFILL_DEBUG:
+            logger.warning(
+                "TLPREFILL layer=%d k_ptr=%d v_ptr=%d heads=%d dim=%d bs=%d",
+                layer.layer_id, k_buf.data_ptr(), v_buf.data_ptr(),
+                heads, dim, int(table.shape[0]),
+            )
         q3 = q.view(-1, heads, dim)
         out, _ = paged_forward(
             q3,
@@ -2050,7 +2072,7 @@ class TritonAttnBackend(AttentionBackend):
             qsl,
             pref,
             block_size=self.page_size,
-            num_kv_heads=v4.shape[2],
+            num_kv_heads=heads_kv,
             softmax_scale=layer.scaling,
             causal=True,
             max_tokens_hint=int(self.forward_metadata.max_extend_len),
@@ -2092,16 +2114,7 @@ class TritonAttnBackend(AttentionBackend):
         seq[:bs] = forward_batch.seq_lens[:bs].to(torch.int32)
         pref = torch.zeros(bucket, dtype=torch.int32, device=q.device)
         pref[:bs] = forward_batch.extend_prefix_lens[:bs].to(torch.int32)
-        return (
-            heads,
-            dim,
-            k_buf.view(num_pages, page, heads_kv, dim),
-            v_buf.view(num_pages, page, heads_kv, dim),
-            table,
-            seq,
-            qsl,
-            pref,
-        )
+        return (heads, dim, heads_kv, num_pages, table, seq, qsl, pref)
 
     def _tl_prefill_warm_all(self, heads, heads_kv, dim, num_pages) -> None:
         """Compile every bucket once so steady state never recompiles."""
