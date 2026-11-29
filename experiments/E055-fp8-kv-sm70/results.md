@@ -86,3 +86,16 @@ FP8 在热 Extend 上约快 10%（缓存字节读少一半，解码到 FP16 后 
    容量/峰值与热 Extend。
 3. `triton_ops/*` 中指向不存在模块的旧导入（E047 残留）仍需清理或改为
    从 `sglang.kernels.ops.attention.fp8_sm70` 再导出。
+
+## 8. 续行（per-pool dtype 接线现状）
+
+已加 `SWAKVPool(swa_dtype=None)`：默认等于 `dtype`（其他模型行为不变），
+并在 `model_runner_kv_cache_mixin` 两处 SWAKVPool 构造里传
+`_swa_pool_dtype()`（FP8 时回落 `model_config.dtype`）。字节核算
+（`get_kv_size_bytes`）本已逐池求和，故随 dtype 自动正确。
+
+**实测未生效**：`--kv-cache-dtype fp8_e5m2` 启动日志仍显示
+`SWA KV Cache is allocated. dtype: torch.float8_e5m2`，说明实际分配的混合池
+不来自该构造点（`kv_cache_configurator` 另有构建路径），因此
+“FULL FP8 + SWA FP16”尚未真正落地；等容量对比与混合精度容量数字**未测量**。
+L3 命名空间分精度、`/v1/score` 候选概率评测、原 E055 性能全矩阵同样未做。

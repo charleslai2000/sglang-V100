@@ -544,6 +544,10 @@ class ModelRunnerKVCacheMixin:
                     size_swa=self.swa_max_total_num_tokens,
                     page_size=self.page_size,
                     dtype=self.kv_cache_dtype,
+                    # Quantized KV caches keep the sliding-window pool at the
+                    # model dtype: SWA layers only ever read one window, so the
+                    # quantization win is in the full pool.
+                    swa_dtype=self._swa_pool_dtype(),
                     head_num=self.model_config.get_num_kv_heads(
                         get_attention_tp_size()
                     ),
@@ -667,6 +671,9 @@ class ModelRunnerKVCacheMixin:
                     size_swa=self.swa_max_total_num_tokens,
                     page_size=self.page_size,
                     dtype=self.kv_cache_dtype,
+                    # Quantized KV caches keep the sliding-window pool at the
+                    # model dtype (see _swa_pool_dtype).
+                    swa_dtype=self._swa_pool_dtype(),
                     head_num=self.model_config.get_num_kv_heads(
                         get_attention_tp_size()
                     ),
@@ -1046,6 +1053,12 @@ class ModelRunnerKVCacheMixin:
         )
         config.mem_fraction_static = self.server_args.mem_fraction_static
         return config
+
+    def _swa_pool_dtype(self):
+        """Dtype for the sliding-window pool of a hybrid cache."""
+        if self.kv_cache_dtype in (torch.float8_e4m3fn, torch.float8_e5m2):
+            return self.model_config.dtype
+        return self.kv_cache_dtype
 
     def init_memory_pool(self: ModelRunner, pre_model_load_memory: int):
         if not self.spec_algorithm.is_none() and self.is_draft_worker:

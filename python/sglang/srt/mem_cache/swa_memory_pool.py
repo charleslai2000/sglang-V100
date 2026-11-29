@@ -37,6 +37,7 @@ class SWAKVPool(BaseSWAKVPool):
         swa_attention_layer_ids: List[int],
         full_attention_layer_ids: List[int],
         device: str,
+        swa_dtype: Optional[torch.dtype] = None,
         token_to_kv_pool_class: KVCache = MHATokenToKVPool,
         full_kv_pool_class: Optional[type] = None,
         swa_kv_pool_class: Optional[type] = None,
@@ -48,6 +49,10 @@ class SWAKVPool(BaseSWAKVPool):
         self.size = size
         self.size_swa = size_swa
         self.dtype = dtype
+        # Per-pool dtype: the full pool may hold a quantized KV cache while the
+        # sliding-window pool keeps the model dtype. Both are read by the same
+        # attention launcher, which picks the decode path from the buffer dtype.
+        self.swa_dtype = dtype if swa_dtype is None else swa_dtype
         self.head_num = head_num
         self.head_dim = head_dim
         self.device = device
@@ -101,7 +106,7 @@ class SWAKVPool(BaseSWAKVPool):
         )
         self.swa_kv_pool = swa_kv_pool_class(
             size=size_swa,
-            dtype=dtype,
+            dtype=self.swa_dtype,
             layer_num=self.swa_layer_nums,
             **swa_kv_pool_kwargs,
         )
