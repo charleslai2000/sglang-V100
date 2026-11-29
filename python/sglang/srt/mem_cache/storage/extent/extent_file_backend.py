@@ -518,6 +518,26 @@ class ExtentFileBackend(HiCacheStorage):
         # write race (same isolation rationale as HiCacheFile's key suffix).
         if attn_cp_size > 1:
             self.config_suffix += f"_cp{attn_cp_rank}_{attn_cp_size}"
+        # Precision / revision / geometry identity. The data file, manifest and
+        # WAL all derive from this suffix, so a cache written under one KV
+        # precision (or another weight revision, page size or page layout) is
+        # never visible to another: it would otherwise restore bytes that mean
+        # something else.
+        pool_dtypes = getattr(storage_config, "kv_pool_dtypes", None)
+        if pool_dtypes:
+            self.config_suffix += f"_kv{pool_dtypes}"
+        revision = getattr(storage_config, "model_revision", None)
+        if revision:
+            revision_id = str(revision)[:12]
+            self.config_suffix += f"_rev{revision_id}"
+        page_size_identity = getattr(storage_config, "kv_page_size", None)
+        if page_size_identity:
+            self.config_suffix += f"_pg{page_size_identity}"
+        if storage_config.logical_page_size:
+            self.config_suffix += f"_lp{storage_config.logical_page_size}"
+        self.config_suffix += (
+            "_pf" if storage_config.is_page_first_layout else "_pl"
+        )
 
         self._storage_dir = (
             _config_value(

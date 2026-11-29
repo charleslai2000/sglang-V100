@@ -757,6 +757,20 @@ class HiCacheController:
     def backup_skip(self) -> bool:
         return not self.storage_config.is_storage_writer
 
+    def _storage_pool_dtype_identity(self) -> str:
+        """Per-pool KV precisions, as part of the persistence identity."""
+        pool = getattr(self, "mem_pool_device", None)
+
+        def name(dtype):
+            return str(dtype).replace("torch.", "")
+
+        full = getattr(pool, "full_kv_pool", None)
+        swa = getattr(pool, "swa_kv_pool", None)
+        if full is not None and swa is not None:
+            return f"full-{name(full.dtype)}-swa-{name(swa.dtype)}"
+        dtype = getattr(pool, "dtype", None)
+        return name(dtype) if dtype is not None else "unknown"
+
     def _generate_storage_config(
         self,
         model_name: Optional[str] = None,
@@ -815,6 +829,11 @@ class HiCacheController:
             enable_storage_metrics=self.enable_storage_metrics,
             is_page_first_layout=self.mem_pool_host.layout == "page_first",
             model_name=model_name,
+            kv_pool_dtypes=self._storage_pool_dtype_identity(),
+            kv_page_size=self.page_size,
+            model_revision=getattr(
+                getattr(self, "model_config", None), "revision", None
+            ),
             tp_lcm_size=tp_lcm_size,
             should_split_heads=should_split_heads,
             dp_rank=dp_rank,

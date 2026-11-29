@@ -44,6 +44,12 @@ class HiCacheStorageConfig:
     dcp_size: int = 1
     dcp_rank: int = 0
     logical_page_size: Optional[int] = None
+    # Persistence identity beyond the path/tp layout: a page written with one
+    # KV precision (or by another model revision) must never be restored into
+    # a cache laid out for a different one.
+    kv_pool_dtypes: Optional[str] = None
+    kv_page_size: Optional[int] = None
+    model_revision: Optional[str] = None
 
     def __post_init__(self):
         if self.dcp_size < 1 or not 0 <= self.dcp_rank < self.dcp_size:

@@ -22,7 +22,7 @@ import torch
 import triton
 import triton.language as tl
 
-from sglang.srt.layers.attention.triton_ops.fp8_sm70 import fp8_sm70_to_fp32
+from sglang.kernels.ops.attention.fp8_sm70 import fp8_sm70_to_fp32
 from sglang.srt.layers.attention.triton_ops.prefill_attention import (
     context_attention_fwd,
 )

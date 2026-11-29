@@ -669,6 +669,14 @@ class HybridSWAPoolConfigurator(MemoryPoolConfigurator):
             "Hybrid SWA model must have at least one SWA layer"
         )
 
+        # The sliding-window pool may keep the model dtype while the full pool
+        # is quantized, so its bytes per token are priced separately.
+        from sglang.srt.mem_cache.kv_cache_configurator import (
+            resolve_swa_kv_cache_dtype,
+        )
+
+        swa_dtype = resolve_swa_kv_cache_dtype(model_config, kv_cache_dtype)
+        swa_kv_size = torch._utils._element_size(swa_dtype)
         self._swa_full_tokens_ratio = get_schedule().swa_full_tokens_ratio
         self._sliding_window_size = kvc.sliding_window_size
         self._page_size = kvc.page_size
@@ -712,7 +720,7 @@ class HybridSWAPoolConfigurator(MemoryPoolConfigurator):
             self._swa_per_token = (
                 model_config.get_swa_num_kv_heads(tp_size)
                 * (model_config.swa_head_dim + model_config.swa_v_head_dim)
-                * kv_size
+                * swa_kv_size
             )
 
         if self.kv_cache_dtype_str == "mxfp8":

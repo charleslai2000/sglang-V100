@@ -2534,6 +2534,11 @@ class KVCacheConfigurator:
             size_swa=size_swa,
             page_size=self.pool_page_size,
             dtype=self.kv_cache_dtype,
+            # FULL and SWA pools may hold different precisions; byte accounting
+            # follows each pool's own dtype.
+            swa_dtype=resolve_swa_kv_cache_dtype(
+                self.model_config, self.kv_cache_dtype
+            ),
             post_capture_active=self.post_capture_kv_active,
             head_num=self.model_config.get_num_kv_heads(
                 get_parallel().attn_tp_size, get_parallel().attn_dcp_size
@@ -3407,6 +3412,23 @@ class KVCacheConfigurator:
             + replayssm_fixed_bytes
         ) / (1 << 30)
         return total_rest_memory - mamba_state_memory
+
+
+def resolve_swa_kv_cache_dtype(model_config, kv_cache_dtype) -> torch.dtype:
+    """Dtype of the sliding-window pool of a hybrid cache.
+
+    A quantized full KV cache keeps its SWA pool at the model dtype for LFM3 on
+    SM70: the sliding layers only ever read one window, and the attention
+    launcher selects the decode path from each layer's buffer dtype, so the
+    pools are free to disagree. Every other model keeps one dtype for both
+    pools.
+    """
+    if kv_cache_dtype not in (torch.float8_e4m3fn, torch.float8_e5m2):
+        return kv_cache_dtype
+    model_type = getattr(model_config.hf_config, "model_type", None)
+    if model_type != "lfm3":
+        return kv_cache_dtype
+    return model_config.dtype
 
 
 def calculate_mla_kv_cache_dim(
