@@ -1,0 +1,235 @@
+[
+ {
+  "label": "mf70r02",
+  "ok": true,
+  "base_mib": 0.0,
+  "ready_s": 68.5,
+  "peak_mib": 13297.0,
+  "steady_mib": 13297.0,
+  "pool_log": [
+   "[2026-11-28 23:19:41] NPU HiCache Mamba state transfer mode: sync torch fallback.",
+   "[2026-11-28 23:19:43] Prefill batch, #new-seq: 1, #new-token: 6, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 2.73",
+   "[2026-11-28 23:19:43] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 4.23",
+   "[2026-11-28 23:19:45] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.97",
+   "[2026-11-28 23:19:46] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.92",
+   "[2026-11-28 23:19:47] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93",
+   "[2026-11-28 23:19:48] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.92",
+   "[2026-11-28 23:19:49] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93",
+   "[2026-11-28 23:19:50] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93",
+   "[2026-11-28 23:19:51] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93",
+   "[2026-11-28 23:19:52] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93",
+   "[2026-11-28 23:19:53] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.92",
+   "[2026-11-28 23:19:54] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93",
+   "[2026-11-28 23:19:55] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93"
+  ],
+  "samples_tail": [
+   [
+    73.97,
+    13297.0
+   ],
+   [
+    74.05,
+    13297.0
+   ],
+   [
+    74.13,
+    13297.0
+   ],
+   [
+    74.21,
+    13297.0
+   ],
+   [
+    74.28,
+    13297.0
+   ],
+   [
+    74.36,
+    13297.0
+   ],
+   [
+    74.44,
+    13297.0
+   ],
+   [
+    74.52,
+    13297.0
+   ]
+  ],
+  "error": null,
+  "config": {
+   "label": "mf70r02",
+   "port": 30317,
+   "mf": 0.7,
+   "extra": [
+    "--max-mamba-cache-size",
+    "2048",
+    "--swa-full-tokens-ratio",
+    "0.2"
+   ]
+  },
+  "full_tokens": 515840,
+  "swa_tokens": 103168,
+  "mamba_slots": 2048,
+  "conv_gb": 0.61,
+  "full_kv_gb": 2.95,
+  "swa_kv_gb": 0.49,
+  "avail_gb": "4.44 GB",
+  "prefill_chunk": "2048"
+ },
+ {
+  "label": "mf78r02",
+  "ok": true,
+  "base_mib": 13297.0,
+  "ready_s": 64.9,
+  "peak_mib": 14579.0,
+  "steady_mib": 14579.0,
+  "pool_log": [
+   "[2026-11-28 23:20:55] Use sliding window memory pool. full_layer_tokens=608000, swa_layer_tokens=121600",
+   "[2026-11-28 23:20:55] Mamba Cache is allocated. max_mamba_cache_size: 2048, conv_state size: 0.61GB, ssm_state size: 0.00GB ",
+   "[2026-11-28 23:20:55] Full KV Cache is allocated. dtype: torch.float16, #tokens: 608000, K size: 3.48 GB, V size: 3.48 GB",
+   "[2026-11-28 23:20:55] SWA KV Cache is allocated. dtype: torch.float16, #tokens: 121600, K size: 0.58 GB, V size: 0.58 GB",
+   "[2026-11-28 23:20:59] max_total_num_tokens=608000, chunked_prefill_size=2048, max_prefill_tokens=16384, max_running_requests=32, context_len=36864, available_gpu_mem=3.19 GB",
+   "[2026-11-28 23:21:00] Allocating 0.06 GB host memory for hierarchical Mamba cache (187 state slots, layout=page_first_direct).",
+   "[2026-11-28 23:21:00] NPU HiCache Mamba state transfer mode: sync torch fallback.",
+   "[2026-11-28 23:21:02] Prefill batch, #new-seq: 1, #new-token: 6, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 2.53",
+   "[2026-11-28 23:21:02] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 4.23",
+   "[2026-11-28 23:21:03] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.98",
+   "[2026-11-28 23:21:04] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.92",
+   "[2026-11-28 23:21:05] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.92",
+   "[2026-11-28 23:21:06] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93"
+  ],
+  "samples_tail": [
+   [
+    70.4,
+    14579.0
+   ],
+   [
+    70.49,
+    14579.0
+   ],
+   [
+    70.56,
+    14579.0
+   ],
+   [
+    70.64,
+    14579.0
+   ],
+   [
+    70.72,
+    14579.0
+   ],
+   [
+    70.8,
+    14579.0
+   ],
+   [
+    70.88,
+    14579.0
+   ],
+   [
+    70.96,
+    14579.0
+   ]
+  ],
+  "error": null,
+  "config": {
+   "label": "mf78r02",
+   "port": 30318,
+   "mf": 0.78,
+   "extra": [
+    "--max-mamba-cache-size",
+    "2048",
+    "--swa-full-tokens-ratio",
+    "0.2"
+   ]
+  },
+  "full_tokens": 608000,
+  "swa_tokens": 121600,
+  "mamba_slots": 2048,
+  "conv_gb": 0.61,
+  "full_kv_gb": 3.48,
+  "swa_kv_gb": 0.58,
+  "avail_gb": "3.19 GB",
+  "prefill_chunk": "2048"
+ },
+ {
+  "label": "mf85r02",
+  "ok": true,
+  "base_mib": 14579.0,
+  "ready_s": 86.2,
+  "peak_mib": 15689.0,
+  "steady_mib": 15689.0,
+  "pool_log": [
+   "[2026-11-28 23:22:25] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.92",
+   "[2026-11-28 23:22:26] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.92",
+   "[2026-11-28 23:22:27] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93",
+   "[2026-11-28 23:22:28] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.92",
+   "[2026-11-28 23:22:29] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.92",
+   "[2026-11-28 23:22:30] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93",
+   "[2026-11-28 23:22:31] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93",
+   "[2026-11-28 23:22:32] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93",
+   "[2026-11-28 23:22:34] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.92",
+   "[2026-11-28 23:22:35] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.94",
+   "[2026-11-28 23:22:36] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93",
+   "[2026-11-28 23:22:37] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93",
+   "[2026-11-28 23:22:38] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93",
+   "[2026-11-28 23:22:39] Prefill batch, #new-seq: 1, #new-token: 1, #cached-token: 0, full token usage: 0.00, swa token usage: 0.00, mamba usage: 0.00, #running-req: 0, #queue-req: 0, #pending-token: 0, cuda graph: False, input throughput (token/s): 0.93"
+  ],
+  "samples_tail": [
+   [
+    91.68,
+    15689.0
+   ],
+   [
+    91.76,
+    15689.0
+   ],
+   [
+    91.84,
+    15689.0
+   ],
+   [
+    91.92,
+    15689.0
+   ],
+   [
+    92.0,
+    15689.0
+   ],
+   [
+    92.07,
+    15689.0
+   ],
+   [
+    92.15,
+    15689.0
+   ],
+   [
+    92.23,
+    15689.0
+   ]
+  ],
+  "error": null,
+  "config": {
+   "label": "mf85r02",
+   "port": 30319,
+   "mf": 0.85,
+   "extra": [
+    "--max-mamba-cache-size",
+    "2048",
+    "--swa-full-tokens-ratio",
+    "0.2"
+   ]
+  },
+  "full_tokens": 688896,
+  "swa_tokens": 137728,
+  "mamba_slots": 2048,
+  "conv_gb": 0.61,
+  "full_kv_gb": 3.94,
+  "swa_kv_gb": 0.66,
+  "avail_gb": "2.11 GB",
+  "prefill_chunk": "2048"
+ }
+]

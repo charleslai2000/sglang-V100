@@ -129,9 +129,18 @@ class SchedulerOutputStreamer:
         )
 
     def get_hicache_telemetry(self, req: Req) -> Optional[dict]:
-        """Build the per-request HiCache object from cache facts + counters."""
+        """Build the per-request HiCache object from cache facts + counters.
+
+        A request is emitted once per streaming step, so the object is built
+        once (when the cache facts are consumed) and reused, then dropped when
+        the request finishes: emitting a fresh object per step would report the
+        first step's empty facts for the whole request.
+        """
         if not self._hicache_telemetry_enabled:
             return None
+        cached = getattr(req, "_hicache_telemetry_obj", None)
+        if cached is not None:
+            return cached
         facts_fn = getattr(self.tree_cache, "hicache_trace_facts", None)
         facts = facts_fn(req.rid) if facts_fn is not None else None
         if facts is None:
@@ -164,7 +173,9 @@ class SchedulerOutputStreamer:
                 if getattr(self.tree_cache, "host_memory_mode", None) == "buffer_only"
                 else "l3"
             )
-        return build_request_telemetry(facts)
+        telemetry = build_request_telemetry(facts)
+        req._hicache_telemetry_obj = telemetry
+        return telemetry
 
     def get_cached_tokens_details(self, req: Req) -> Optional[CachedTokensDetails]:
         """Get detailed cache breakdown for a request, if available.
@@ -609,12 +620,6 @@ class _GenerationStreamAccumulator:
             # Collect detailed cache breakdown if available
             self.cached_tokens_details.append(self.get_cached_tokens_details(req))
             telemetry = self.get_hicache_telemetry(req)
-            logger.warning(
-                "E053A rid=%s built=%s stats=%s",
-                req.rid,
-                telemetry is not None,
-                type(getattr(req, "time_stats", None)).__name__,
-            )
             if telemetry is not None and getattr(req, "time_stats", None) is not None:
                 # Rides the pickled time stats: the one per-request IPC payload
                 # the frontend already carries unchanged.

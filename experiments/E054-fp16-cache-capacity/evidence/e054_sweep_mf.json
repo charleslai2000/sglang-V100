@@ -1,0 +1,5 @@
+[
+ {"label":"mf70r02","port":30317,"mf":0.70,"extra":["--max-mamba-cache-size","2048","--swa-full-tokens-ratio","0.2"]},
+ {"label":"mf78r02","port":30318,"mf":0.78,"extra":["--max-mamba-cache-size","2048","--swa-full-tokens-ratio","0.2"]},
+ {"label":"mf85r02","port":30319,"mf":0.85,"extra":["--max-mamba-cache-size","2048","--swa-full-tokens-ratio","0.2"]}
+]

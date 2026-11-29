@@ -243,3 +243,59 @@ class TestTraceRegistry(CustomTestCase):
         registry.get_or_create("a")
         self.assertIsNotNone(registry.pop("a"))
         self.assertIsNone(registry.pop("a"))
+
+class TestSerializationCarriesTelemetry(CustomTestCase):
+    """The scheduler time stats must carry the object across the IPC hop."""
+
+    def test_scheduler_state_includes_hicache_telemetry(self):
+        from sglang.srt.observability.req_time_stats import SchedulerReqTimeStats
+
+        stats = SchedulerReqTimeStats()
+        stats.enable_metrics = True
+        stats.has_timing_data = True
+        stats.hicache_telemetry = {"schema": "hicache_request.v1"}
+        state = stats.__getstate__()
+        self.assertEqual(state["hicache_telemetry"], {"schema": "hicache_request.v1"})
+
+    def test_state_omits_telemetry_when_unset(self):
+        from sglang.srt.observability.req_time_stats import SchedulerReqTimeStats
+
+        stats = SchedulerReqTimeStats()
+        stats.enable_metrics = True
+        stats.has_timing_data = True
+        self.assertIsNone(stats.__getstate__().get("hicache_telemetry"))
+
+
+class TestQueryMarks(CustomTestCase):
+    """Cache-mode prefetch marks: query span, match authority, ready."""
+
+    def _trace(self):
+        from sglang.srt.mem_cache.hicache_request_trace import HiCacheRequestTrace
+
+        return HiCacheRequestTrace("rid")
+
+    def test_query_span_and_match_are_recorded(self):
+        trace = self._trace()
+        trace.mark_query_start()
+        trace.mark_query_end()
+        trace.note_match(matched_tokens=4096, authority="storage")
+        trace.mark_ready()
+        facts = trace.facts()
+        self.assertEqual(facts["matched_tokens"], 4096)
+        self.assertEqual(facts["matched_authority"], "storage")
+        telemetry = build_request_telemetry(
+            dict(facts, rid="rid", prompt_tokens=4101, l1_tokens=0, l2_tokens=0,
+                 l3_tokens=4096)
+        )
+        stages = telemetry["stage_latency_seconds"]
+        self.assertIn("storage_query", stages)
+        self.assertIn("prefetch_to_ready", stages)
+
+    def test_unmarked_span_stays_absent(self):
+        trace = self._trace()
+        trace.mark_query_start()
+        telemetry = build_request_telemetry(
+            dict(trace.facts(), rid="rid", prompt_tokens=8, l1_tokens=0,
+                 l2_tokens=0, l3_tokens=0)
+        )
+        self.assertEqual(telemetry["stage_latency_seconds"], {})

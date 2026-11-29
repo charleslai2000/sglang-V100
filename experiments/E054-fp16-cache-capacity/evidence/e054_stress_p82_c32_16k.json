@@ -1,0 +1,25 @@
+{
+ "label": "p82_c32_16k",
+ "nreq": 32,
+ "len": 16384,
+ "ok": 32,
+ "failed": 0,
+ "wall_s": 760.35,
+ "decode_tok_s": 1.3,
+ "ttft_median_ms": null,
+ "ttft_max_ms": null,
+ "peak_mib": 15405.0,
+ "prompt_tokens_ok": true,
+ "errors": [],
+ "gauges": {
+  "sglang:cache_hit_rate": 0.0,
+  "sglang:token_usage": 0.0,
+  "sglang:kv_available_tokens": 129792.0,
+  "sglang:kv_evictable_tokens": 524288.0,
+  "sglang:kv_used_tokens": 0.0,
+  "sglang:swa_available_tokens": 32000.0,
+  "sglang:swa_used_tokens": 0.0,
+  "sglang:mamba_available_tokens": 1846.0,
+  "sglang:mamba_used_tokens": 0.0
+ }
+}

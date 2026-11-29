@@ -111,6 +111,11 @@ class HiCacheRequestTrace:
         if self.prefill_finish_ns is None:
             self.prefill_finish_ns = self._now()
 
+    def note_match(self, *, matched_tokens: int, authority: str) -> None:
+        """What the tier match resolved to, and which tier proved it."""
+        self.matched_tokens = int(matched_tokens)
+        self.matched_authority = str(authority)
+
     def note_staging(
         self,
         *,

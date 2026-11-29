@@ -615,6 +615,14 @@ class DPControllerReqTimeStats(ReqTimeStatsBase):
             )
 
 
+def _maybe_attach_hicache_telemetry(stats, state: dict) -> dict:
+    """Carry the opt-in per-request object when the state dict allows it."""
+    telemetry = getattr(stats, "hicache_telemetry", None)
+    if telemetry is not None:
+        state["hicache_telemetry"] = telemetry
+    return state
+
+
 @dataclass
 class SchedulerReqTimeStats(ReqTimeStatsBase):
     """
@@ -689,10 +697,11 @@ class SchedulerReqTimeStats(ReqTimeStatsBase):
     def __getstate__(self) -> object:
         # send to detokenizer/tokenizer
         if not (self.enable_metrics or self.has_timing_data):
-            return {}
+            return _maybe_attach_hicache_telemetry(self, {})
 
         state = {
             "has_timing_data": True,
+            "hicache_telemetry": getattr(self, "hicache_telemetry", None),
             "wait_queue_entry_time": self.wait_queue_entry_time,
             "forward_entry_time": self.forward_entry_time,
             "prefill_finished_time": self.prefill_finished_time,

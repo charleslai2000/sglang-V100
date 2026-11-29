@@ -1,0 +1,30 @@
+[
+ {
+  "len": 1024,
+  "ttft_ms": 79.2,
+  "tpot_ms": 7.09,
+  "cached": 1024,
+  "prompt_tokens": 1027
+ },
+ {
+  "len": 8192,
+  "ttft_ms": 300.3,
+  "tpot_ms": 8.61,
+  "cached": 8192,
+  "prompt_tokens": 8195
+ },
+ {
+  "len": 16384,
+  "ttft_ms": 534.6,
+  "tpot_ms": 10.28,
+  "cached": 16384,
+  "prompt_tokens": 16387
+ },
+ {
+  "len": 32768,
+  "ttft_ms": 1024.6,
+  "tpot_ms": 13.72,
+  "cached": 32768,
+  "prompt_tokens": 32771
+ }
+]

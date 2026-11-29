@@ -1,0 +1,19 @@
+{
+ "label": "rep5",
+ "rows": [
+  {
+   "len": 8192,
+   "prompt_tokens": 8192,
+   "length_ok": true,
+   "cached": 7936,
+   "device": 0,
+   "host": 0,
+   "storage": 7936,
+   "ttft_ms": 529.0,
+   "total_ms": 588.3,
+   "warm_ttft_ms": 509.0,
+   "ids": [],
+   "peak_mib": 15227.0
+  }
+ ]
+}

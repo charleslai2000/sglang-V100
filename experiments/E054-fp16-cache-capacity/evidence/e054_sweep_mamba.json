@@ -1,0 +1,5 @@
+[
+ {"label":"m2048","port":30311,"mf":0.60,"extra":["--max-mamba-cache-size","2048"]},
+ {"label":"m1024","port":30312,"mf":0.60,"extra":["--max-mamba-cache-size","1024"]},
+ {"label":"m512","port":30313,"mf":0.60,"extra":["--max-mamba-cache-size","512"]}
+]

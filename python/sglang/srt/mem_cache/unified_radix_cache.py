@@ -2117,6 +2117,14 @@ class UnifiedRadixCache(BasePrefixCache):
             return
 
         req_id = request.rid
+        # Telemetry marks for the cache-mode path: the storage query starts when
+        # the request reaches this method and ends when the hit set is known
+        # (the submission below), which is where the prefetch wait begins.
+        trace = self.trace_hicache_request(
+            req_id, getattr(request, "attempt_id", None)
+        )
+        if trace is not None:
+            trace.mark_query_start()
         self.storage_prefetch_retries.cancel(req_id)
         wait = self._storage_prefetch_wait.get(request)
         if wait is not None and wait.expired:
@@ -2250,12 +2258,19 @@ class UnifiedRadixCache(BasePrefixCache):
             aux_xfers or None,
             assume_stored=assume_stored,
         )
+        if trace is not None:
+            trace.mark_query_end()
         operation = submission.operation
         if operation is None:
             assert submission.decision is not None
             self.cache_controller.append_host_mem_release(extra_pools=aux_xfers or None)
             return submission.decision
 
+        if trace is not None:
+            trace.note_match(
+                matched_tokens=len(prefetch_key) * self.page_size,
+                authority="storage",
+            )
         stats["issued"] += 1
         if operation.assume_stored:
             stats["issued_assumed_stored"] += 1

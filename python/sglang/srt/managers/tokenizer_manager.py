@@ -2579,15 +2579,20 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
                 # Per-request HiCache telemetry (opt-in): rides the pickled
                 # scheduler time stats and is exposed on meta_info so the
                 # existing request-metrics exporter persists it unchanged.
-                scheduler_stats = (
-                    recv_obj.time_stats[i]
-                    if getattr(recv_obj, "time_stats", None) is not None
-                    and len(recv_obj.time_stats) > i
-                    else None
-                )
-                telemetry_entry = getattr(
-                    scheduler_stats, "hicache_telemetry", None
-                )
+                telemetry_entry = None
+                batch_telemetry = getattr(recv_obj, "hicache_telemetry", None)
+                if batch_telemetry is not None and len(batch_telemetry) > i:
+                    telemetry_entry = batch_telemetry[i]
+                if telemetry_entry is None:
+                    scheduler_stats = (
+                        recv_obj.time_stats[i]
+                        if getattr(recv_obj, "time_stats", None) is not None
+                        and len(recv_obj.time_stats) > i
+                        else None
+                    )
+                    telemetry_entry = getattr(
+                        scheduler_stats, "hicache_telemetry", None
+                    )
                 if telemetry_entry is not None:
                     meta_info["hicache"] = telemetry_entry
                 if customized_info is not None:

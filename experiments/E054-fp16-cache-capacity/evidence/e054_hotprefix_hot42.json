@@ -1,0 +1,24 @@
+{
+ "label": "hot42",
+ "prefix_len": 4096,
+ "rows": [
+  {
+   "extend_tokens": 5,
+   "ttft_median_ms": 172.1,
+   "ttft_min_ms": 170.8,
+   "cached_tokens": 4096
+  },
+  {
+   "extend_tokens": 8,
+   "ttft_median_ms": 171.6,
+   "ttft_min_ms": 170.7,
+   "cached_tokens": 4096
+  },
+  {
+   "extend_tokens": 10,
+   "ttft_median_ms": 173.1,
+   "ttft_min_ms": 171.1,
+   "cached_tokens": 4096
+  }
+ ]
+}
