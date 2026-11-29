@@ -12,9 +12,17 @@ _TL_PREFILL_BUCKETS = (1, 2, 4, 8, 16, 32)
 # Fixed page-table width (context_length / page_size) so a forward never
 # changes the kernel's specialization.
 _TL_PREFILL_TABLE_WIDTH = int(os.environ.get("SGLANG_TL_PREFILL_TABLE_WIDTH", "144"))
-_TL_PREFILL_STATS = {"calls": 0}
+_TL_PREFILL_STATS = {"calls": 0, "verify_calls": 0}
 # Extends at or below this many new tokens stay on the Triton path.
 _TL_PREFILL_MICRO_EXTEND_MAX = 10
+# Micro-extend: the grouped split-KV verify kernel takes 1..10 new tokens.
+_TL_VERIFY_BUCKETS = (1, 2, 4, 8)
+_TL_VERIFY_MAX_TOKENS = 10
+# Micro-extends go to the ordinary paged kernel by default. The grouped
+# split-KV variant is 2-7x faster as a kernel but that is 1-4 ms of a 75-260 ms
+# request, so it measured as parity end to end while costing ~45 s of startup
+# JIT; it stays available for shapes where the kernel dominates.
+_TL_VERIFY_ENABLED = os.environ.get("SGLANG_TL_VERIFY", "0") == "1"
 _TL_PREFILL_DEBUG = os.environ.get("SGLANG_TL_PREFILL_DEBUG", "0") == "1"
 
 
@@ -1930,8 +1938,19 @@ class TritonAttnBackend(AttentionBackend):
 
         if self._tl_prefill_ready(
             layer, forward_batch, causal, sinks, score_mod, sliding_window_size
-        ) and self._tl_prefill_forward(q, layer, forward_batch, o):
-            return o
+        ):
+            # Dispatch on the longest single-sequence extend, never on the
+            # batch mean: a batch of one 10-token extend next to cached-only
+            # rows still is a micro-extend.
+            max_extend = int(
+                getattr(self.forward_metadata, "max_extend_len", 0) or 0
+            )
+            if max_extend <= _TL_VERIFY_MAX_TOKENS and _TL_VERIFY_ENABLED:
+                handled = self._tl_verify_forward(q, layer, forward_batch, o)
+            else:
+                handled = self._tl_prefill_forward(q, layer, forward_batch, o)
+            if handled:
+                return o
 
         self._forward_extend_kernel(
             layer,
@@ -1969,49 +1988,55 @@ class TritonAttnBackend(AttentionBackend):
         self, layer, forward_batch, causal, sinks, score_mod, sliding_window_size
     ) -> bool:
         """Whether this call is a plain causal FULL-layer FP16 extend."""
+        reason = self._tl_dispatch_blocker(
+            layer, forward_batch, causal, sinks, score_mod, sliding_window_size
+        )
+        if _TL_PREFILL_DEBUG and reason is not None:
+            logger.warning("TLPREFILL skip layer=%d reason=%s", layer.layer_id, reason)
+        return reason is None
+
+    def _tl_dispatch_blocker(
+        self, layer, forward_batch, causal, sinks, score_mod, sliding_window_size
+    ):
+        """Why this call may not use a TileLang kernel, or None if it may."""
         if not _TL_PREFILL_ENABLED:
-            return False
+            return "disabled"
         if self.forward_metadata is None or not causal:
-            return False
+            return "meta-or-mode"
         if sinks is not None or score_mod is not None:
-            return False
+            return "sinks"
         if sliding_window_size not in (None, -1):
-            return False
+            return "window"
         if not forward_batch.forward_mode.is_extend():
-            return False
+            return "not-extend"
         spec = getattr(self, "spec_algorithm", None)
         if spec is not None and not spec.is_none():
-            return False
+            return "spec"
         if layer.qk_head_dim != layer.v_head_dim:
-            return False
+            return "head-dim"
         # Only the model this path was validated on; the kernel bakes the head
         # geometry and the static-pool page identity.
         if not _tl_prefill_model_ok(getattr(self, "model_config", None) or
                                     getattr(self, "_model_config", None)):
-            return False
+            return "model"
         pool = self.token_to_kv_pool
         if not hasattr(pool, "get_key_buffer"):
-            return False
+            return "no-kv-buffer"
         # The page table is token-slot // page_size, which is only the physical
         # page for a static pool (no paging allocator, no buffer-mode staging).
         if getattr(pool, "page_size", self.page_size) != self.page_size:
-            return False
+            return "page-size"
         k_buf = pool.get_key_buffer(layer.layer_id)
         if k_buf.dtype != torch.float16 or k_buf.element_size() != 2:
-            return False
+            return "dtype"
         # A mask we did not build cannot be replayed: only the plain causal
         # extend mask qualifies.
         meta = self.forward_metadata
-        if getattr(meta, "custom_mask", None) is not None or getattr(
-            meta, "mask_indptr", None
-        ) is not None:
-            return False
-        # Micro-extend keeps the Triton path: a handful of new tokens cannot
-        # amortize the TileLang launch, and its numbers are a separate baseline.
-        max_extend = int(getattr(meta, "max_extend_len", 0) or 0)
-        if max_extend <= _TL_PREFILL_MICRO_EXTEND_MAX:
-            return False
-        return True
+        if getattr(meta, "custom_mask", None) is not None:
+            return "custom-mask"
+        if getattr(meta, "mask_indptr", None) is not None:
+            return "mask-indptr"
+        return None
 
 
     def _tl_prefill_page_table(self, forward_batch, bucket, width, num_pages):
@@ -2081,6 +2106,51 @@ class TritonAttnBackend(AttentionBackend):
         _TL_PREFILL_STATS["calls"] += 1
         return True
 
+    def _tl_verify_forward(self, q, layer, forward_batch, o) -> bool:
+        """Grouped split-KV attention for a 1..10 token FULL-layer extend."""
+        ctx = self._tl_prefill_ctx
+        if ctx is None or self._tl_prefill_ctx_batch is not forward_batch:
+            ctx = self._tl_prefill_build_ctx(q, layer, forward_batch)
+            if ctx is None:
+                return False
+            self._tl_prefill_ctx = ctx
+            self._tl_prefill_ctx_batch = forward_batch
+        heads, dim, heads_kv, num_pages, table, seq, qsl, pref = ctx
+        if layer.tp_q_head_num != heads:
+            return False
+        if table.shape[0] not in _TL_VERIFY_BUCKETS:
+            return False
+        k_buf, v_buf = self.token_to_kv_pool.get_kv_buffer(layer.layer_id)
+        if k_buf.dtype != torch.float16:
+            return False
+        k4 = k_buf.view(num_pages, self.page_size, heads_kv, dim)
+        v4 = v_buf.view(num_pages, self.page_size, heads_kv, dim)
+        if _TL_PREFILL_DEBUG:
+            logger.warning(
+                "TLVERIFY layer=%d k_ptr=%d v_ptr=%d heads=%d bs=%d",
+                layer.layer_id, k_buf.data_ptr(), v_buf.data_ptr(),
+                heads, int(table.shape[0]),
+            )
+        q3 = q.view(-1, heads, dim)
+        out, _ = paged_forward(
+            q3,
+            k4,
+            v4,
+            table,
+            seq,
+            qsl,
+            pref,
+            block_size=self.page_size,
+            num_kv_heads=heads_kv,
+            softmax_scale=layer.scaling,
+            causal=True,
+            linear_verify=True,
+            max_tokens_hint=int(self.forward_metadata.max_extend_len),
+        )
+        o.view(-1, heads, dim).copy_(out[: q3.shape[0]])
+        _TL_PREFILL_STATS["verify_calls"] += 1
+        return True
+
     def _tl_prefill_build_ctx(self, q, layer, forward_batch):
         """Page table + padding plan for this forward, built once."""
         pool = self.token_to_kv_pool
@@ -2134,6 +2204,22 @@ class TritonAttnBackend(AttentionBackend):
                 max_blocks=_TL_PREFILL_TABLE_WIDTH,
                 causal=True,
             )
+        if _TL_VERIFY_ENABLED:
+            from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged_verify import (
+                get_paged_verify_kernels,
+            )
+
+            for bucket in _TL_VERIFY_BUCKETS:
+                get_paged_verify_kernels(
+                    batch=bucket,
+                    heads=heads,
+                    heads_kv=heads_kv,
+                    dim=dim,
+                    block_size=self.page_size,
+                    num_pages=num_pages,
+                    max_blocks=_TL_PREFILL_TABLE_WIDTH,
+                    causal=True,
+                )
         self._tl_prefill_warmed = True
         logger.info(
             "TileLang prefill warmed %d buckets (heads=%d kv_heads=%d dim=%d "

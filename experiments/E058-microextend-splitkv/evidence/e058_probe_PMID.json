@@ -1,0 +1,90 @@
+{
+ "label": "PMID",
+ "prefix": 4096,
+ "rows": [
+  {
+   "extend": 5,
+   "ids": [],
+   "logprobs": [
+    -3.366825,
+    -0.648459,
+    -2.746254,
+    -3.394749,
+    -3.519528,
+    -3.577043,
+    -2.582846,
+    -1.929025,
+    -0.140597,
+    -0.567719,
+    -1.074323,
+    -0.100319,
+    -0.029045,
+    -0.023981,
+    -0.130355,
+    -0.226786
+   ],
+   "cached": 4096,
+   "prompt_tokens": 4101,
+   "score": {
+    "http_error": 400,
+    "body": "{\"object\":\"error\",\"message\":\"13 validation errors:\\n  {'type': 'string_type', 'loc': ('body', 'items', 'str'), 'msg': 'Input should be a valid string', 'input': [7, 13, 42, 271, 1000, 12345]}\\n  {'typ"
+   }
+  },
+  {
+   "extend": 8,
+   "ids": [],
+   "logprobs": [
+    -2.25041,
+    -3.413723,
+    -3.762323,
+    -3.082681,
+    -2.919033,
+    -1.117897,
+    -0.961632,
+    -1.040263,
+    -0.991837,
+    -0.888811,
+    -0.788808,
+    -0.791632,
+    -0.826566,
+    -0.92125,
+    -1.090489,
+    -1.256401
+   ],
+   "cached": 4096,
+   "prompt_tokens": 4104,
+   "score": {
+    "http_error": 400,
+    "body": "{\"object\":\"error\",\"message\":\"13 validation errors:\\n  {'type': 'string_type', 'loc': ('body', 'items', 'str'), 'msg': 'Input should be a valid string', 'input': [7, 13, 42, 271, 1000, 12345]}\\n  {'typ"
+   }
+  },
+  {
+   "extend": 10,
+   "ids": [],
+   "logprobs": [
+    -3.163783,
+    -2.836724,
+    -4.080326,
+    -3.198207,
+    -3.879413,
+    -4.091828,
+    -1.817794,
+    -3.951807,
+    -1.51172,
+    -1.312408,
+    -1.375623,
+    -0.230969,
+    -0.334756,
+    -0.831437,
+    -0.660322,
+    -0.046395
+   ],
+   "cached": 4096,
+   "prompt_tokens": 4106,
+   "score": {
+    "http_error": 400,
+    "body": "{\"object\":\"error\",\"message\":\"13 validation errors:\\n  {'type': 'string_type', 'loc': ('body', 'items', 'str'), 'msg': 'Input should be a valid string', 'input': [7, 13, 42, 271, 1000, 12345]}\\n  {'typ"
+   }
+  }
+ ]
+}
