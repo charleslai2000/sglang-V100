@@ -43,6 +43,43 @@ kernel，而 kernel 用它对**每一行**开 `ceildiv(max_tokens, block_M)` 个
 离散不重叠物理页 → `max|Δ| = 1.7e-4`、`mean = 1.3e-5`（ref absmax 0.636，
 阈值 2%×absmax）→ PASS。修复前该路径不可用。
 
+## 生产接线与 A/B（已完成）
+
+`TritonAttnBackend.forward_extend` 在通用 kernel 之前分派（`SGLANG_TL_PREFILL=1` 开关）：
+
+- `_tl_prefill_ready()`：仅 LFM3/SM70/FP16/causal/无 sink/无 score_mod/
+  `sliding_window_size in (None,-1)`（FULL 层）/非投机/`is_extend()`；其余全部回落 Triton。
+- `_tl_prefill_page_table()`：静态池按 token slot `// page_size` 取物理页，页表宽度固定
+  `context_len/page_size = 144`；batch 向上匹配 `(1,2,4,8,16,32)`，padding 行
+  `seq_len=prefix=0`、`qo_indptr` 重复末尾偏移（kernel 内 `T.If(bx*block_M < q_len)`
+  保证零长行不读 Q）。
+- `_tl_prefill_forward()`：K/V 用实际池的零拷贝四维 view（`[num_pages, 256, 4, 128]`），
+  `max_tokens = forward_metadata.max_extend_len`，scale 用 `layer.scaling`。
+- `_tl_prefill_warm_all()`：首次分派前编译全部 6 个 bucket，**3.5 s**（heads=16/
+  kv=4/dim=128/pages=2556/width=144）；请求期日志中 `TileLang begins to compile` = **0**。
+
+### 同配置 A/B（mf 0.82，唯一差异 `SGLANG_TL_PREFILL`）
+
+| 长度 | Triton 冷 prefill | TileLang 冷 prefill | 加速 |
+|---|---|---|---|
+| 4K | 1,978 ms | **737 ms** | 2.68× |
+| 16K | 6,328 ms | **2,368 ms** | 2.67× |
+| 32K | 12,575 ms | **3,832 ms** | **3.28×** |
+
+| 长度 | Triton L3 恢复(残留 prefill) | TileLang | 加速 |
+|---|---|---|---|
+| 4K | 1,621 ms | **401 ms** | 4.05× |
+| 16K | 6,337 ms | **552 ms** | 11.5× |
+| 32K | 12,652 ms | **737 ms** | **17.2×** |
+
+峰值显存同等：15,395 MiB（BASE）vs 15,393 MiB（TL）。
+
+### 正确性
+
+Triton 与 TileLang 在同 prompt 上的 greedy 输出逐 token 一致（0/48 翻转），
+`mean|Δlogprob| = 0.0007–0.0014`、`max = 0.0065` —— 与同配置 Triton 自身的
+运行噪声底（0.0004–0.0016）同量级。
+
 ## 未完成
 
 `TritonAttnBackend.forward_extend` 的分派接线（KVLocPlan/`copy_page_table` 取物理页、

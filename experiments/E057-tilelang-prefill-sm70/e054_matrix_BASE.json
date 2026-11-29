@@ -1,0 +1,47 @@
+{
+ "label": "BASE",
+ "rows": [
+  {
+   "len": 4096,
+   "prompt_tokens": 4096,
+   "length_ok": true,
+   "cached": 2048,
+   "device": 0,
+   "host": 0,
+   "storage": 2048,
+   "ttft_ms": 1620.8,
+   "total_ms": 1672.4,
+   "warm_ttft_ms": 1977.6,
+   "ids": [],
+   "peak_mib": 15395.0
+  },
+  {
+   "len": 16384,
+   "prompt_tokens": 16384,
+   "length_ok": true,
+   "cached": 14336,
+   "device": 0,
+   "host": 0,
+   "storage": 14336,
+   "ttft_ms": 6336.6,
+   "total_ms": 6408.2,
+   "warm_ttft_ms": 6327.6,
+   "ids": [],
+   "peak_mib": 15395.0
+  },
+  {
+   "len": 32768,
+   "prompt_tokens": 32768,
+   "length_ok": true,
+   "cached": 30720,
+   "device": 0,
+   "host": 0,
+   "storage": 30720,
+   "ttft_ms": 12652.0,
+   "total_ms": 12745.3,
+   "warm_ttft_ms": 12574.9,
+   "ids": [],
+   "peak_mib": 15395.0
+  }
+ ]
+}

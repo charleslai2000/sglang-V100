@@ -1,5 +1,27 @@
 from __future__ import annotations
 
+import logging
+import os
+
+logger = logging.getLogger(__name__)
+
+# ---- E057: TileLang SM70 FP16 FULL prefill (opt-in) ----------------------
+# Off unless explicitly requested; the Triton path stays the fallback.
+_TL_PREFILL_ENABLED = os.environ.get("SGLANG_TL_PREFILL", "0") == "1"
+_TL_PREFILL_BUCKETS = (1, 2, 4, 8, 16, 32)
+# Fixed page-table width (context_length / page_size) so a forward never
+# changes the kernel's specialization.
+_TL_PREFILL_TABLE_WIDTH = int(os.environ.get("SGLANG_TL_PREFILL_TABLE_WIDTH", "144"))
+_TL_PREFILL_STATS = {"calls": 0}
+
+if _TL_PREFILL_ENABLED:
+    from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged import (
+        get_paged_kernel,
+    )
+    from sglang.srt.layers.attention.tilelang_fa_v100._paged_adapter import (
+        paged_forward,
+    )
+
 import contextlib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, List, Optional
@@ -185,6 +207,7 @@ class TritonAttnBackend(AttentionBackend):
 
         super().__init__()
 
+        self._tl_prefill_warmed = False
         self.decode_attention_fwd = torch.compiler.disable(decode_attention_fwd)
         # Work-Centric (Lean) Attention activation. None => auto-gate from host-side
         # seqlen metadata in forward_decode; True/False => explicit override.
@@ -1885,6 +1908,11 @@ class TritonAttnBackend(AttentionBackend):
         ):
             return o
 
+        if self._tl_prefill_ready(
+            layer, forward_batch, causal, sinks, score_mod, sliding_window_size
+        ) and self._tl_prefill_forward(q, layer, forward_batch, o):
+            return o
+
         self._forward_extend_kernel(
             layer,
             q.view(-1, layer.tp_q_head_num, layer.qk_head_dim),
@@ -1914,6 +1942,133 @@ class TritonAttnBackend(AttentionBackend):
             extend_seq_lens_cpu=forward_batch.extend_seq_lens_cpu,
         )
         return o
+
+
+    # ---- TileLang SM70 FP16 FULL prefill (E057) -------------------------
+    def _tl_prefill_ready(
+        self, layer, forward_batch, causal, sinks, score_mod, sliding_window_size
+    ) -> bool:
+        """Whether this call is a plain causal FULL-layer FP16 extend."""
+        if not _TL_PREFILL_ENABLED:
+            return False
+        if self.forward_metadata is None or not causal:
+            return False
+        if sinks is not None or score_mod is not None:
+            return False
+        if sliding_window_size not in (None, -1):
+            return False
+        if not forward_batch.forward_mode.is_extend():
+            return False
+        spec = getattr(self, "spec_algorithm", None)
+        if spec is not None and not spec.is_none():
+            return False
+        if layer.qk_head_dim != layer.v_head_dim:
+            return False
+        pool = self.token_to_kv_pool
+        if not hasattr(pool, "get_key_buffer"):
+            return False
+        k_buf = pool.get_key_buffer(layer.layer_id)
+        return k_buf.dtype == torch.float16 and k_buf.element_size() == 2
+
+    def _tl_prefill_page_table(self, forward_batch, bucket, width, num_pages):
+        """[bucket, width] physical page ids; padding rows stay zero-length."""
+        bs = forward_batch.batch_size
+        seq_lens = forward_batch.seq_lens[:bs].to(torch.int32)
+        max_len = int(seq_lens.max().item())
+        pages = (max_len + self.page_size - 1) // self.page_size
+        if pages > width:
+            return None
+        # Static pool: the token slot id is the physical address, so the page is
+        # its integer quotient. Nothing to translate, nothing to copy.
+        rows = self.req_to_token_pool.req_to_token[
+            forward_batch.req_pool_indices[:bs], : pages * self.page_size
+        ].to(torch.int32)
+        table = torch.zeros(bucket, width, dtype=torch.int32, device=rows.device)
+        # every token of a page maps to the same physical page; take the first
+        table[:bs, :pages] = (rows // self.page_size).view(
+            bs, pages, self.page_size
+        )[:, :, 0]
+        if int(table.max().item()) >= num_pages:
+            return None
+        return table
+
+    def _tl_prefill_forward(self, q, layer, forward_batch, o) -> bool:
+        pool = self.token_to_kv_pool
+        k_buf = pool.get_key_buffer(layer.layer_id)
+        v_buf = pool.get_value_buffer(layer.layer_id)
+        heads_kv, dim = k_buf.shape[-2], k_buf.shape[-1]
+        page = self.page_size
+        num_pages = k_buf.numel() // (page * heads_kv * dim)
+        bs = forward_batch.batch_size
+        bucket = next((b for b in _TL_PREFILL_BUCKETS if b >= bs), None)
+        if bucket is None:
+            return False
+        table = self._tl_prefill_page_table(
+            forward_batch, bucket, _TL_PREFILL_TABLE_WIDTH, num_pages
+        )
+        if table is None:
+            return False
+
+        qo_indptr = self.forward_metadata.qo_indptr
+        if qo_indptr is None:
+            return False
+        qsl = torch.full((bucket + 1,), int(qo_indptr[-1]), dtype=torch.int32,
+                         device=q.device)
+        qsl[: bs + 1] = qo_indptr[: bs + 1].to(torch.int32)
+        seq = torch.zeros(bucket, dtype=torch.int32, device=q.device)
+        seq[:bs] = forward_batch.seq_lens[:bs].to(torch.int32)
+        pref = torch.zeros(bucket, dtype=torch.int32, device=q.device)
+        pref[:bs] = forward_batch.extend_prefix_lens[:bs].to(torch.int32)
+
+        k4 = k_buf.view(num_pages, page, heads_kv, dim)
+        v4 = v_buf.view(num_pages, page, heads_kv, dim)
+        heads = layer.tp_q_head_num
+        if not self._tl_prefill_warmed:
+            self._tl_prefill_warm_all(heads, heads_kv, dim, num_pages)
+        q3 = q.view(-1, heads, dim)
+        out, _ = paged_forward(
+            q3,
+            k4,
+            v4,
+            table,
+            seq,
+            qsl,
+            pref,
+            block_size=page,
+            num_kv_heads=heads_kv,
+            softmax_scale=layer.scaling,
+            causal=True,
+            max_tokens_hint=int(self.forward_metadata.max_extend_len),
+        )
+        o.view(-1, heads, dim).copy_(out[: q3.shape[0]])
+        _TL_PREFILL_STATS["calls"] += 1
+        return True
+
+    def _tl_prefill_warm_all(self, heads, heads_kv, dim, num_pages) -> None:
+        """Compile every bucket once so steady state never recompiles."""
+        if self._tl_prefill_warmed:
+            return
+        import time as _time
+
+        started = _time.perf_counter()
+        for bucket in _TL_PREFILL_BUCKETS:
+            get_paged_kernel(
+                batch=bucket,
+                heads=heads,
+                heads_kv=heads_kv,
+                dim=dim,
+                block_size=self.page_size,
+                num_pages=num_pages,
+                max_blocks=_TL_PREFILL_TABLE_WIDTH,
+                causal=True,
+            )
+        self._tl_prefill_warmed = True
+        logger.info(
+            "TileLang prefill warmed %d buckets (heads=%d kv_heads=%d dim=%d "
+            "pages=%d width=%d) in %.1fs",
+            len(_TL_PREFILL_BUCKETS), heads, heads_kv, dim, num_pages,
+            _TL_PREFILL_TABLE_WIDTH, _time.perf_counter() - started,
+        )
 
     def _forward_extend_kernel(self, layer, *args, **kwargs):
         if self.dllm_attention is not None:
