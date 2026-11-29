@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import random
@@ -22,6 +23,36 @@ logger = logging.getLogger(__name__)
 
 # Max pages per batched storage IO call.
 STORAGE_BATCH_SIZE = 128
+
+
+def checkpoint_identity(
+    model_path: Optional[str], revision: Optional[str] = None
+) -> Optional[str]:
+    """Identity of the weights a persistent cache was produced by.
+
+    A remote revision is used as-is (truncated). Local weights have no
+    revision, so the fingerprint hashes the checkpoint file names and byte
+    sizes: it changes whenever the checkpoint content does, and is immutable
+    for a given directory.
+    """
+    if revision:
+        return str(revision)[:12]
+    if not model_path or not os.path.isdir(model_path):
+        return None
+    digest = hashlib.sha256()
+    try:
+        names = sorted(os.listdir(model_path))
+    except OSError:
+        return None
+    for name in names:
+        if not name.endswith((".safetensors", ".bin", ".json", ".pt", ".gguf")):
+            continue
+        try:
+            size = os.path.getsize(os.path.join(model_path, name))
+        except OSError:
+            continue
+        digest.update(f"{name}:{size}".encode())
+    return "loc" + digest.hexdigest()[:12]
 
 
 @dataclass

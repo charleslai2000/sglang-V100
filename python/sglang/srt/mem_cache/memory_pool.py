@@ -2002,6 +2002,74 @@ class KvBufferDesc:
         return (page_size // self.tokens_per_row) * self.row_bytes
 
 
+# --- opt-in KV write statistics (SGLANG_DEBUG_KV_STATS) -------------------
+# Separated from performance measurement on purpose: off by default, and when
+# on it only reads the out-of-place source tensors before they are cast.
+_KV_STATS_PATH = os.environ.get("SGLANG_DEBUG_KV_STATS", "")
+_KV_STATS = {}
+
+
+def _kv_stats_limit(dtype) -> Optional[float]:
+    if dtype == torch.float8_e4m3fn:
+        return 448.0
+    if dtype == torch.float8_e5m2:
+        return 57344.0
+    return None
+
+
+def record_kv_write(dtype, layer_id, cache_k, cache_v) -> None:
+    """Accumulate range / saturation / non-finite facts for one write."""
+    if not _KV_STATS_PATH:
+        return
+    limit = _kv_stats_limit(dtype)
+    if limit is None:
+        return
+    entry = _KV_STATS.setdefault(
+        int(layer_id),
+        {"writes": 0, "elements": 0, "absmax": 0.0, "nonfinite": 0,
+         "over_limit": 0, "zeros": 0},
+    )
+    with torch.no_grad():
+        for tensor in (cache_k, cache_v):
+            src = tensor.detach().float()
+            finite = torch.isfinite(src)
+            entry["writes"] += 1
+            entry["elements"] += src.numel()
+            entry["nonfinite"] += int((~finite).sum().item())
+            clean = src[finite]
+            if clean.numel():
+                entry["absmax"] = max(entry["absmax"], float(clean.abs().max().item()))
+                entry["over_limit"] += int((clean.abs() > limit).sum().item())
+                entry["zeros"] += int((clean == 0).sum().item())
+
+
+def _kv_stats_exit_hook() -> None:
+    try:
+        flush_kv_stats()
+    except Exception:
+        pass
+
+
+if _KV_STATS_PATH:
+    import atexit
+
+    atexit.register(_kv_stats_exit_hook)
+
+
+def kv_stats_snapshot() -> dict:
+    return {k: dict(v) for k, v in _KV_STATS.items()}
+
+
+def flush_kv_stats() -> None:
+    """Write the accumulated stats to SGLANG_DEBUG_KV_STATS as JSON."""
+    if not _KV_STATS_PATH or not _KV_STATS:
+        return
+    import json
+
+    with open(_KV_STATS_PATH, "w", encoding="utf-8") as handle:
+        json.dump({"version": 1, "layers": kv_stats_snapshot()}, handle, indent=1)
+
+
 class KVCache(abc.ABC):
     layer_shard_enabled: bool = False
     post_capture_active: bool = False
@@ -2924,6 +2992,8 @@ class MHATokenToKVPool(KVCache):
             return
 
         if cache_k.dtype != self.dtype:
+            if _KV_STATS_PATH:
+                record_kv_write(self.dtype, layer_id, cache_k, cache_v)
             if k_scale is not None:
                 cache_k.div_(k_scale)
             if v_scale is not None:

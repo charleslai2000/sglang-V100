@@ -49,6 +49,8 @@ from sglang.srt.utils import get_device_module
 
 logger = logging.getLogger(__name__)
 
+from sglang.srt.runtime_context import get_server_args
+
 device_module = get_device_module()
 
 
@@ -61,6 +63,9 @@ def storage_model_name(
     if tag is None:
         return model_name
     return f"{model_name}-{tag}" if model_name else tag
+
+
+HICACHE_KV_FORMAT_VERSION = 1
 
 
 class LayerLoadingEvent:
@@ -757,6 +762,18 @@ class HiCacheController:
     def backup_skip(self) -> bool:
         return not self.storage_config.is_storage_writer
 
+    def _storage_checkpoint_identity(self) -> Optional[str]:
+        """Weights identity for the persistence namespace (revision or hash)."""
+        from sglang.srt.mem_cache.hicache_storage import checkpoint_identity
+
+        try:
+            args = get_server_args()
+        except Exception:
+            return None
+        return checkpoint_identity(
+            getattr(args, "model_path", None), getattr(args, "revision", None)
+        )
+
     def _storage_pool_dtype_identity(self) -> str:
         """Per-pool KV precisions, as part of the persistence identity."""
         pool = getattr(self, "mem_pool_device", None)
@@ -767,7 +784,12 @@ class HiCacheController:
         full = getattr(pool, "full_kv_pool", None)
         swa = getattr(pool, "swa_kv_pool", None)
         if full is not None and swa is not None:
-            return f"full-{name(full.dtype)}-swa-{name(swa.dtype)}"
+            scale = getattr(full, "k_scale", None)
+            return (
+                f"full-{name(full.dtype)}-swa-{name(swa.dtype)}"
+                f"-s{scale if scale is not None else 'unit'}"
+                f"-v{HICACHE_KV_FORMAT_VERSION}"
+            )
         dtype = getattr(pool, "dtype", None)
         return name(dtype) if dtype is not None else "unknown"
 
@@ -831,9 +853,7 @@ class HiCacheController:
             model_name=model_name,
             kv_pool_dtypes=self._storage_pool_dtype_identity(),
             kv_page_size=self.page_size,
-            model_revision=getattr(
-                getattr(self, "model_config", None), "revision", None
-            ),
+            model_revision=self._storage_checkpoint_identity(),
             tp_lcm_size=tp_lcm_size,
             should_split_heads=should_split_heads,
             dp_rank=dp_rank,

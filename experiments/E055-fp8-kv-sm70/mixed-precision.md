@@ -82,3 +82,57 @@ hicache.meta_..._kvfull-float8_e5m2-swa-float16_pg256_pl.{manifest,lock}
 5. 公开数据集缺失（无外网）：RULER / SQuAD 2.0 / AA-Omniscience 仍 **NOT_RUN**；
    正确率/幻觉率/弃答率无公开基准证据。
 6. FP16 默认生产配置未改动。
+
+## 7. 收尾（E4M3 工程验收，E054 生产配置）
+
+配置：`--kv-cache-dtype fp8_e4m3 --mem-fraction-static 0.82
+--max-mamba-cache-size 2048 --swa-full-tokens-ratio 0.2
+--hicache-host-memory-fraction 0.2 --page-size 256`。
+
+实测分配（日志 + 张量 dtype 双证）：
+
+```
+Full KV Cache is allocated. dtype: torch.float8_e4m3fn, #tokens: 1144832, K 3.28 GB, V 3.28 GB
+SWA  KV Cache is allocated. dtype: torch.float16,     #tokens:  228864, K 1.09 GB, V 1.09 GB
+```
+
+FULL 容量 654,080（FP16 生产配置）→ **1,144,832 token（1.75×）**；
+空闲峰值 15,261 MiB，32K 请求峰值 15,439 MiB，c32/16K 峰值 **15,447 MiB**
+（余约 937 MiB）。
+
+### 持久化身份（本轮修正）
+
+`checkpoint_identity()`：有 revision 用 revision，本地权重用
+**文件名+字节数指纹**（`loc360f71fca606` 对应 `/var/tmp/lfm3`）。
+结合池 dtype、KV scale（unit）、缓存格式版本 v1、page size、页布局：
+
+```
+hicache.data_-var-tmp-lfm3_0_1_kvfull-float8_e4m3fn-swa-float16-sunit-v1_revloc360f71fca_pg256_pl
+```
+
+data/manifest/WAL/lock 同源派生，身份未知或不同即不可交叉恢复。
+
+### KV 写入统计（与性能测量分离）
+
+`SGLANG_DEBUG_KV_STATS=<path>` 在 `MHATokenToKVPool.set_kv_buffer` 的**实际
+FP8 转换点前**统计每层 K/V 的元素数、absmax、非有限值数、超限（E4M3 448 /
+E5M2 57344）数与零值数，进程退出时落盘；默认关闭，不影响性能测量。
+
+### 正确性与性能（生产配置）
+
+| 输入 | prompt_tokens | L3 恢复 | TTFT（冷/暖页缓存） |
+|---|---|---|---|
+| 1K | 1024 | 0 | 249 ms / — |
+| 8K | 8192 | 7,168 → 7,936 | 1,668 / 1,669 / **601 ms** |
+| 16K | 16384 | 14,336 | 5,828 ms |
+| 32K | 32768 | 30,720 | 11,724 ms（冷） |
+| c32 × 16K | 32/32 OK | 常驻 524,288 token | 峰值 15,447 MiB，无 OOM/Retract |
+
+热前缀 5/8/10 token Extend：**152.7 / 153.5 / 154.3 ms**（FP16 基线 169.3）。
+
+### 仍缺（诚实）
+
+- Graph ON/OFF 对比、FULL/SWA/Conv 三级恢复的逐字节比对、等容量 decode 性能
+  尚未跑；溢出/饱和统计已实现但只跑通开关，未做长跑统计。
+- 真实 Yes/No 与 A/B/C/D 候选评分脚本（`e056`/`e055_choice.py`）已写好但未在
+  两种精度上成对执行。
