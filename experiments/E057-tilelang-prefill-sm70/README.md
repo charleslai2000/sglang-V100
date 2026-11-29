@@ -18,6 +18,18 @@
 
    即该 kernel 在当前 page=256 语义下可直接用于 FULL Attention 计算。
 
+## Oracle 收紧（本轮）
+
+`tools/tl_paged_prefill_oracle.py` 修正后：
+
+- **物理页不重叠**：`running` 按已分配页数递增（原来的 `+1` 会让相邻序列共享页）；
+- **真正非页对齐前缀**：300、777（对 page=256 不整除），总长 600/1024/1300；
+- **实际数值范围**：Q/K/V 取 O(1)（LFM3 post-RoPE 归一化后的量级），不再用 0.2/0.3 的宽松缩放；
+- **紧阈值**：`2% × ref.absmax`（0.0127），而非固定 0.05。
+
+结果：`max|Δ| = 0.00017`，`mean|Δ| = 1.3e-5`（ref absmax 0.636）→ **PASS**，
+离散物理页 + 页错位前缀 + 变长批次下 kernel 数值正确。
+
 ## 未完成
 
 `TritonAttnBackend.forward_extend` 的分派接线（KVLocPlan/`copy_page_table` 取物理页、
