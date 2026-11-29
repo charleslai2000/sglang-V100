@@ -14,6 +14,17 @@ _TL_PREFILL_BUCKETS = (1, 2, 4, 8, 16, 32)
 _TL_PREFILL_TABLE_WIDTH = int(os.environ.get("SGLANG_TL_PREFILL_TABLE_WIDTH", "144"))
 _TL_PREFILL_STATS = {"calls": 0}
 
+
+def _tl_prefill_model_ok(model_config) -> bool:
+    """LFM3 on SM70 only: the kernel's geometry and page identity were
+    validated there and nowhere else."""
+    if not _TL_PREFILL_ENABLED:
+        return False
+    if not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] != 7:
+        return False
+    hf = getattr(model_config, "hf_config", None)
+    return getattr(hf, "model_type", None) == "lfm3"
+
 if _TL_PREFILL_ENABLED:
     from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged import (
         get_paged_kernel,
@@ -208,6 +219,9 @@ class TritonAttnBackend(AttentionBackend):
         super().__init__()
 
         self._tl_prefill_warmed = False
+        self._tl_prefill_ctx = None
+        self._tl_prefill_ctx_batch = None
+        self.model_config = getattr(model_runner, "model_config", None)
         self.decode_attention_fwd = torch.compiler.disable(decode_attention_fwd)
         # Work-Centric (Lean) Attention activation. None => auto-gate from host-side
         # seqlen metadata in forward_decode; True/False => explicit override.
@@ -892,6 +906,9 @@ class TritonAttnBackend(AttentionBackend):
 
     def init_forward_metadata(self, forward_batch: ForwardBatch):
         """Init auxiliary variables for triton attention backend."""
+        # One page table / padding plan per forward, shared by every FULL layer.
+        self._tl_prefill_ctx = None
+        self._tl_prefill_ctx_batch = forward_batch
 
         if self.dllm_attention is not None:
             self.dllm_attention.graph_mode = False
@@ -1964,11 +1981,28 @@ class TritonAttnBackend(AttentionBackend):
             return False
         if layer.qk_head_dim != layer.v_head_dim:
             return False
+        # Only the model this path was validated on; the kernel bakes the head
+        # geometry and the static-pool page identity.
+        if not _tl_prefill_model_ok(getattr(self, "model_config", None) or
+                                    getattr(self, "_model_config", None)):
+            return False
         pool = self.token_to_kv_pool
         if not hasattr(pool, "get_key_buffer"):
             return False
+        # The page table is token-slot // page_size, which is only the physical
+        # page for a static pool (no paging allocator, no buffer-mode staging).
+        if getattr(pool, "page_size", self.page_size) != self.page_size:
+            return False
         k_buf = pool.get_key_buffer(layer.layer_id)
-        return k_buf.dtype == torch.float16 and k_buf.element_size() == 2
+        if k_buf.dtype != torch.float16 or k_buf.element_size() != 2:
+            return False
+        # A mask we did not build cannot be replayed: only the plain causal
+        # extend mask qualifies.
+        meta = self.forward_metadata
+        return getattr(meta, "custom_mask", None) is None and getattr(
+            meta, "mask_indptr", None
+        ) is None
+
 
     def _tl_prefill_page_table(self, forward_batch, bucket, width, num_pages):
         """[bucket, width] physical page ids; padding rows stay zero-length."""
@@ -1993,38 +2027,19 @@ class TritonAttnBackend(AttentionBackend):
         return table
 
     def _tl_prefill_forward(self, q, layer, forward_batch, o) -> bool:
-        pool = self.token_to_kv_pool
-        k_buf = pool.get_key_buffer(layer.layer_id)
-        v_buf = pool.get_value_buffer(layer.layer_id)
-        heads_kv, dim = k_buf.shape[-2], k_buf.shape[-1]
-        page = self.page_size
-        num_pages = k_buf.numel() // (page * heads_kv * dim)
-        bs = forward_batch.batch_size
-        bucket = next((b for b in _TL_PREFILL_BUCKETS if b >= bs), None)
-        if bucket is None:
+        ctx = self._tl_prefill_ctx
+        if ctx is None or self._tl_prefill_ctx_batch is not forward_batch:
+            ctx = self._tl_prefill_build_ctx(q, layer, forward_batch)
+            if ctx is None:
+                self._tl_prefill_disabled = True
+                return False
+            self._tl_prefill_ctx = ctx
+            self._tl_prefill_ctx_batch = forward_batch
+        if ctx is False:
             return False
-        table = self._tl_prefill_page_table(
-            forward_batch, bucket, _TL_PREFILL_TABLE_WIDTH, num_pages
-        )
-        if table is None:
+        heads, dim, k4, v4, table, seq, qsl, pref = ctx
+        if layer.tp_q_head_num != heads:
             return False
-
-        qo_indptr = self.forward_metadata.qo_indptr
-        if qo_indptr is None:
-            return False
-        qsl = torch.full((bucket + 1,), int(qo_indptr[-1]), dtype=torch.int32,
-                         device=q.device)
-        qsl[: bs + 1] = qo_indptr[: bs + 1].to(torch.int32)
-        seq = torch.zeros(bucket, dtype=torch.int32, device=q.device)
-        seq[:bs] = forward_batch.seq_lens[:bs].to(torch.int32)
-        pref = torch.zeros(bucket, dtype=torch.int32, device=q.device)
-        pref[:bs] = forward_batch.extend_prefix_lens[:bs].to(torch.int32)
-
-        k4 = k_buf.view(num_pages, page, heads_kv, dim)
-        v4 = v_buf.view(num_pages, page, heads_kv, dim)
-        heads = layer.tp_q_head_num
-        if not self._tl_prefill_warmed:
-            self._tl_prefill_warm_all(heads, heads_kv, dim, num_pages)
         q3 = q.view(-1, heads, dim)
         out, _ = paged_forward(
             q3,
@@ -2034,8 +2049,8 @@ class TritonAttnBackend(AttentionBackend):
             seq,
             qsl,
             pref,
-            block_size=page,
-            num_kv_heads=heads_kv,
+            block_size=self.page_size,
+            num_kv_heads=v4.shape[2],
             softmax_scale=layer.scaling,
             causal=True,
             max_tokens_hint=int(self.forward_metadata.max_extend_len),
@@ -2043,6 +2058,50 @@ class TritonAttnBackend(AttentionBackend):
         o.view(-1, heads, dim).copy_(out[: q3.shape[0]])
         _TL_PREFILL_STATS["calls"] += 1
         return True
+
+    def _tl_prefill_build_ctx(self, q, layer, forward_batch):
+        """Page table + padding plan for this forward, built once."""
+        pool = self.token_to_kv_pool
+        k_buf = pool.get_key_buffer(layer.layer_id)
+        v_buf = pool.get_value_buffer(layer.layer_id)
+        heads_kv, dim = k_buf.shape[-2], k_buf.shape[-1]
+        page = self.page_size
+        num_pages = k_buf.numel() // (page * heads_kv * dim)
+        bs = forward_batch.batch_size
+        bucket = next((b for b in _TL_PREFILL_BUCKETS if b >= bs), None)
+        if bucket is None or forward_batch.forward_mode.is_extend() is False:
+            return None
+        table = self._tl_prefill_page_table(
+            forward_batch, bucket, _TL_PREFILL_TABLE_WIDTH, num_pages
+        )
+        if table is None:
+            return None
+        qo_indptr = self.forward_metadata.qo_indptr
+        if qo_indptr is None:
+            return None
+        heads = layer.tp_q_head_num
+        if not self._tl_prefill_warmed:
+            self._tl_prefill_warm_all(heads, heads_kv, dim, num_pages)
+        # Padding rows carry a repeated final offset, so q_len = 0 there and the
+        # kernel's own `bx * block_M < q_len` guard skips them.
+        qsl = torch.full(
+            (bucket + 1,), int(qo_indptr[-1]), dtype=torch.int32, device=q.device
+        )
+        qsl[: bs + 1] = qo_indptr[: bs + 1].to(torch.int32)
+        seq = torch.zeros(bucket, dtype=torch.int32, device=q.device)
+        seq[:bs] = forward_batch.seq_lens[:bs].to(torch.int32)
+        pref = torch.zeros(bucket, dtype=torch.int32, device=q.device)
+        pref[:bs] = forward_batch.extend_prefix_lens[:bs].to(torch.int32)
+        return (
+            heads,
+            dim,
+            k_buf.view(num_pages, page, heads_kv, dim),
+            v_buf.view(num_pages, page, heads_kv, dim),
+            table,
+            seq,
+            qsl,
+            pref,
+        )
 
     def _tl_prefill_warm_all(self, heads, heads_kv, dim, num_pages) -> None:
         """Compile every bucket once so steady state never recompiles."""

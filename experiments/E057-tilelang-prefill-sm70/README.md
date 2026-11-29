@@ -80,6 +80,50 @@ Triton 与 TileLang 在同 prompt 上的 greedy 输出逐 token 一致（0/48 �
 `mean|Δlogprob| = 0.0007–0.0014`、`max = 0.0065` —— 与同配置 Triton 自身的
 运行噪声底（0.0004–0.0016）同量级。
 
+## 分派保护与每 Forward 元数据（本轮）
+
+- `_tl_prefill_model_ok()`：仅 `hf_config.model_type == "lfm3"` 且 GPU CC == 7（SM70）；
+- 仅静态物理池（`pool.page_size == self.page_size`）、FP16、`qk_head_dim == v_head_dim`、
+  普通 causal、`custom_mask is None and mask_indptr is None`、非投机、`is_extend()`；
+- `init_forward_metadata()` 清空 `_tl_prefill_ctx`；首次 FULL 层分派时构建页表与
+  padding 计划（qsl/seq/prefix/4D view），**同 Forward 内 6 个 FULL 层复用**，
+  消除逐层重建与 Host 同步；Micro-Extend / SWA / Decode / FP8 仍走 Triton。
+
+## C-8 综合负载（L1-only，40 clients × 5 rounds = 200 请求，同 seed/同 payload）
+
+离线环境无 ShareGPT，用 `tools/c8_runner.py` 仅替换 payload 采样器（本地 LFM3
+tokenizer + seed 42 的确定性 token），benchmark 本体未改：
+
+| 指标 | Triton OFF | TileLang ON | 倍数 |
+|---|---|---|---|
+| Output tok/s | 240.20 | **694.57** | **2.89×** |
+| Input tok/s | 3,362.81 | 9,723.93 | 2.89× |
+| Median TPOT | 60.5 ms | **27.4 ms** | 2.21× |
+| P99 TPOT | 176.3 ms | **46.4 ms** | 3.80× |
+| Cache hit rate | 0.6586 | 0.6579 | 等同负载 |
+
+40×20（800 请求）版本：TileLang ON 完整跑完 → **281.97 output tok/s**、
+median TTFT 6.08 s、P99 TTFT 89.04 s、hit 0.78；Triton OFF 在 36 分钟内只完成
+578/800 且速率持续退化（10 s/it），未跑完 —— 即 800 请求规模下 Triton 已无法
+在同等时间窗内收敛。
+
+## 优化后算子预算（同负载，TL ON）
+
+| 项 | E056 (Triton) | 本轮 (TileLang) |
+|---|---|---|
+| envelope | 4.487 s | **1.417 s** |
+| `attn.prefill_kernel` | 3,515 ms（90.6%） | **580 ms（58.8%）** |
+| gemm.cutlass | 181 ms（4.7%） | 183 ms（18.5%） |
+| gemm.volta | 46 ms | 47 ms |
+| gemv | 38 ms | 38 ms |
+| elementwise | 37 ms | 37 ms |
+| norm | 15 ms | 15 ms |
+| GPU busy | 86.4% | 69.7%（idle 430 ms，绝对下降 29%） |
+| host 派发 | 1,378 ms | 1,149 ms |
+
+剩余瓶颈：GEMM 18.5% + prefill attention 58.8%；GPU 空闲占比上升是总时间被压缩
+后的分母效应（绝对值从 608 ms 降到 430 ms）。
+
 ## 未完成
 
 `TritonAttnBackend.forward_extend` 的分派接线（KVLocPlan/`copy_page_table` 取物理页、
