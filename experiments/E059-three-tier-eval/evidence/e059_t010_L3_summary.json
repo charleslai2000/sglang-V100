@@ -1,0 +1,46 @@
+{
+ "label": "L3",
+ "workload": "T010",
+ "params": {
+  "label": "L3",
+  "port": 30571,
+  "requests": 800,
+  "prefixes": 48,
+  "prefix_len": 32768,
+  "question_len": 64,
+  "output_len": 64,
+  "variants": 4,
+  "workers": 4,
+  "out": "/var/tmp/e059_t010_L3.jsonl"
+ },
+ "requests_done": 800,
+ "wall_s": 3115.1,
+ "output_tokens": 51200,
+ "output_tps": 16.44,
+ "request_tps": 0.257,
+ "ttft_ms": {
+  "n": 800,
+  "mean": 7662.19,
+  "median": 7171.51,
+  "p90": 14090.95,
+  "p99": 21331.98,
+  "max": 27672.36
+ },
+ "tpot_ms": {
+  "n": 800,
+  "mean": 125.44,
+  "median": 126.67,
+  "p90": 237.65,
+  "p99": 345.14,
+  "max": 352.08
+ },
+ "cached_tier_tokens": {
+  "device": 0,
+  "host": 4987648,
+  "storage": 7782656
+ },
+ "matched_source": {},
+ "restore_source": {},
+ "errors": 0,
+ "working_set_tokens": 1575936
+}

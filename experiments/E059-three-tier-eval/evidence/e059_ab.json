@@ -1,0 +1,78 @@
+[
+ {
+  "label": "B_06",
+  "tier": "L2",
+  "fraction": "0.6",
+  "extra": [],
+  "boot": {
+   "ok": true,
+   "ready_s": 63.1,
+   "peak_mib": 15581.0
+  },
+  "util": {
+   "median_util": 99.0,
+   "p10_util": 95.0,
+   "p90_util": 99.0,
+   "idle_frac": 0.001,
+   "peak_mib": 15769.0
+  },
+  "metrics_delta": {
+   "sglang:prefill_effective_tokens_total{engine_type=\"unified\",mode=\"input\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"}": 6566400.0,
+   "sglang:prefill_effective_tokens_total{engine_type=\"unified\",mode=\"device_hit\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"}": 0.0,
+   "sglang:prefill_effective_tokens_total{engine_type=\"unified\",mode=\"host_hit\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"}": 0.0,
+   "sglang:prefill_effective_tokens_total{engine_type=\"unified\",mode=\"storage_hit\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"}": 0.0,
+   "sglang:evicted_tokens_total{cache_type=\"UnifiedRadixCache\",dp_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"}": 5894400.0
+  }
+ },
+ {
+  "label": "B_08",
+  "tier": "L2",
+  "fraction": "0.8",
+  "extra": [],
+  "boot": {
+   "ok": true,
+   "ready_s": 65.0,
+   "peak_mib": 15589.0
+  },
+  "util": {
+   "median_util": 99.0,
+   "p10_util": 96.0,
+   "p90_util": 99.0,
+   "idle_frac": 0.001,
+   "peak_mib": 15777.0
+  },
+  "metrics_delta": {
+   "sglang:prefill_effective_tokens_total{engine_type=\"unified\",mode=\"input\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"}": 6566400.0,
+   "sglang:prefill_effective_tokens_total{engine_type=\"unified\",mode=\"device_hit\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"}": 0.0,
+   "sglang:prefill_effective_tokens_total{engine_type=\"unified\",mode=\"host_hit\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"}": 0.0,
+   "sglang:prefill_effective_tokens_total{engine_type=\"unified\",mode=\"storage_hit\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"}": 0.0,
+   "sglang:evicted_tokens_total{cache_type=\"UnifiedRadixCache\",dp_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"}": 5889536.0
+  }
+ },
+ {
+  "label": "B_10",
+  "tier": "L2",
+  "fraction": "1.0",
+  "extra": [],
+  "boot": {
+   "ok": true,
+   "ready_s": 67.0,
+   "peak_mib": 15595.0
+  },
+  "util": {
+   "median_util": 99.0,
+   "p10_util": 96.0,
+   "p90_util": 99.0,
+   "idle_frac": 0.002,
+   "peak_mib": 15789.0
+  },
+  "metrics_delta": {
+   "sglang:prefill_effective_tokens_total{engine_type=\"unified\",mode=\"input\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"}": 4418304.0,
+   "sglang:prefill_effective_tokens_total{engine_type=\"unified\",mode=\"device_hit\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"}": 0.0,
+   "sglang:prefill_effective_tokens_total{engine_type=\"unified\",mode=\"host_hit\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"}": 2148096.0,
+   "sglang:prefill_effective_tokens_total{engine_type=\"unified\",mode=\"storage_hit\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"}": 0.0,
+   "sglang:evicted_tokens_total{cache_type=\"UnifiedRadixCache\",dp_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"}": 5895424.0,
+   "sglang:cached_tokens_total{cache_source=\"host\",engine_type=\"unified\",model_name=\"/var/tmp/lfm3\"}": 2148096.0
+  }
+ }
+]

@@ -1,0 +1,46 @@
+{
+ "label": "B_06",
+ "workload": "T010",
+ "params": {
+  "label": "B_06",
+  "port": 30585,
+  "requests": 200,
+  "prefixes": 48,
+  "prefix_len": 32768,
+  "question_len": 64,
+  "output_len": 64,
+  "variants": 4,
+  "workers": 4,
+  "out": "/var/tmp/e059_ab_B_06.jsonl"
+ },
+ "requests_done": 200,
+ "wall_s": 1366.8,
+ "output_tokens": 12800,
+ "output_tps": 9.36,
+ "request_tps": 0.146,
+ "ttft_ms": {
+  "n": 200,
+  "mean": 16761.34,
+  "median": 16905.63,
+  "p90": 26168.54,
+  "p99": 26290.09,
+  "max": 26329.11
+ },
+ "tpot_ms": {
+  "n": 200,
+  "mean": 167.86,
+  "median": 165.82,
+  "p90": 320.48,
+  "p99": 322.22,
+  "max": 322.82
+ },
+ "cached_tier_tokens": {
+  "device": 0,
+  "host": 0,
+  "storage": 0
+ },
+ "matched_source": {},
+ "restore_source": {},
+ "errors": 0,
+ "working_set_tokens": 1575936
+}

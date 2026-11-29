@@ -1,0 +1,46 @@
+{
+ "label": "L3PROF",
+ "workload": "T010",
+ "params": {
+  "label": "L3PROF",
+  "port": 30580,
+  "requests": 120,
+  "prefixes": 48,
+  "prefix_len": 32768,
+  "question_len": 64,
+  "output_len": 64,
+  "variants": 4,
+  "workers": 4,
+  "out": "/var/tmp/e059_t010_L3PROF.jsonl"
+ },
+ "requests_done": 120,
+ "wall_s": 791.2,
+ "output_tokens": 7680,
+ "output_tps": 9.71,
+ "request_tps": 0.152,
+ "ttft_ms": {
+  "n": 120,
+  "mean": 16598.61,
+  "median": 15450.67,
+  "p90": 29578.71,
+  "p99": 30094.84,
+  "max": 31148.99
+ },
+ "tpot_ms": {
+  "n": 120,
+  "mean": 155.09,
+  "median": 129.03,
+  "p90": 360.12,
+  "p99": 366.89,
+  "max": 376.73
+ },
+ "cached_tier_tokens": {
+  "device": 0,
+  "host": 127744,
+  "storage": 496384
+ },
+ "matched_source": {},
+ "restore_source": {},
+ "errors": 0,
+ "working_set_tokens": 1575936
+}

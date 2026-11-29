@@ -1,0 +1,46 @@
+{
+ "label": "T010L1",
+ "workload": "T010",
+ "params": {
+  "label": "T010L1",
+  "port": 30570,
+  "requests": 800,
+  "prefixes": 48,
+  "prefix_len": 32768,
+  "question_len": 64,
+  "output_len": 64,
+  "variants": 4,
+  "workers": 4,
+  "out": "/var/tmp/e059_t010_L1.jsonl"
+ },
+ "requests_done": 800,
+ "wall_s": 5480.0,
+ "output_tokens": 51200,
+ "output_tps": 9.34,
+ "request_tps": 0.146,
+ "ttft_ms": {
+  "n": 800,
+  "mean": 16799.41,
+  "median": 16935.06,
+  "p90": 26217.9,
+  "p99": 26325.48,
+  "max": 26393.95
+ },
+ "tpot_ms": {
+  "n": 800,
+  "mean": 168.25,
+  "median": 166.87,
+  "p90": 321.11,
+  "p99": 322.45,
+  "max": 322.94
+ },
+ "cached_tier_tokens": {
+  "device": 0,
+  "host": 0,
+  "storage": 0
+ },
+ "matched_source": {},
+ "restore_source": {},
+ "errors": 0,
+ "working_set_tokens": 1575936
+}

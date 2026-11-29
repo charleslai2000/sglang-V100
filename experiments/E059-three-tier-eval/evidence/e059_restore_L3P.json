@@ -1,0 +1,201 @@
+{
+ "label": "L3P",
+ "rows": [
+  {
+   "length": 4096,
+   "cold": {
+    "ttft_ms": 663.24,
+    "tpot_ms": 8.34,
+    "cached": 0,
+    "tiers": {},
+    "matched_source": null,
+    "restore_source": null,
+    "stage_latency_s": null,
+    "pools": null,
+    "outcome": null
+   },
+   "device": {
+    "ttft_ms": 358.83,
+    "tpot_ms": 7.19,
+    "cached": 2048,
+    "tiers": {
+     "device": 2048,
+     "host": 0,
+     "storage": 0,
+     "storage_backend": "ExtentFileBackend"
+    },
+    "matched_source": null,
+    "restore_source": null,
+    "stage_latency_s": null,
+    "pools": null,
+    "outcome": null
+   },
+   "host_restore": {
+    "ttft_ms": 100.47,
+    "tpot_ms": 6.97,
+    "cached": 3840,
+    "tiers": {
+     "device": 3840,
+     "host": 0,
+     "storage": 0,
+     "storage_backend": "ExtentFileBackend"
+    },
+    "matched_source": null,
+    "restore_source": null,
+    "stage_latency_s": null,
+    "pools": null,
+    "outcome": null
+   },
+   "storage_restore": {
+    "ttft_ms": 110.15,
+    "tpot_ms": 6.69,
+    "cached": 3840,
+    "tiers": {
+     "device": 3840,
+     "host": 0,
+     "storage": 0,
+     "storage_backend": "ExtentFileBackend"
+    },
+    "matched_source": null,
+    "restore_source": null,
+    "stage_latency_s": null,
+    "pools": null,
+    "outcome": null
+   }
+  },
+  {
+   "length": 16384,
+   "cold": {
+    "ttft_ms": 2357.85,
+    "tpot_ms": 11.01,
+    "cached": 4096,
+    "tiers": {
+     "device": 0,
+     "host": 0,
+     "storage": 4096,
+     "storage_backend": "ExtentFileBackend"
+    },
+    "matched_source": null,
+    "restore_source": null,
+    "stage_latency_s": null,
+    "pools": null,
+    "outcome": null
+   },
+   "device": {
+    "ttft_ms": 430.62,
+    "tpot_ms": 9.26,
+    "cached": 14336,
+    "tiers": {
+     "device": 14336,
+     "host": 0,
+     "storage": 0,
+     "storage_backend": "ExtentFileBackend"
+    },
+    "matched_source": null,
+    "restore_source": null,
+    "stage_latency_s": null,
+    "pools": null,
+    "outcome": null
+   },
+   "host_restore": {
+    "ttft_ms": 195.77,
+    "tpot_ms": 9.33,
+    "cached": 16128,
+    "tiers": {
+     "device": 0,
+     "host": 0,
+     "storage": 16128,
+     "storage_backend": "ExtentFileBackend"
+    },
+    "matched_source": null,
+    "restore_source": null,
+    "stage_latency_s": null,
+    "pools": null,
+    "outcome": null
+   },
+   "storage_restore": {
+    "ttft_ms": 106.04,
+    "tpot_ms": 9.34,
+    "cached": 16128,
+    "tiers": {
+     "device": 16128,
+     "host": 0,
+     "storage": 0,
+     "storage_backend": "ExtentFileBackend"
+    },
+    "matched_source": null,
+    "restore_source": null,
+    "stage_latency_s": null,
+    "pools": null,
+    "outcome": null
+   }
+  },
+  {
+   "length": 32768,
+   "cold": {
+    "ttft_ms": 3878.09,
+    "tpot_ms": 11.58,
+    "cached": 16384,
+    "tiers": {
+     "device": 0,
+     "host": 0,
+     "storage": 16384,
+     "storage_backend": "ExtentFileBackend"
+    },
+    "matched_source": null,
+    "restore_source": null,
+    "stage_latency_s": null,
+    "pools": null,
+    "outcome": null
+   },
+   "device": {
+    "ttft_ms": 541.69,
+    "tpot_ms": 12.56,
+    "cached": 30720,
+    "tiers": {
+     "device": 30720,
+     "host": 0,
+     "storage": 0,
+     "storage_backend": "ExtentFileBackend"
+    },
+    "matched_source": null,
+    "restore_source": null,
+    "stage_latency_s": null,
+    "pools": null,
+    "outcome": null
+   },
+   "host_restore": {
+    "ttft_ms": 314.06,
+    "tpot_ms": 13.09,
+    "cached": 32512,
+    "tiers": {
+     "device": 0,
+     "host": 0,
+     "storage": 32512,
+     "storage_backend": "ExtentFileBackend"
+    },
+    "matched_source": null,
+    "restore_source": null,
+    "stage_latency_s": null,
+    "pools": null,
+    "outcome": null
+   },
+   "storage_restore": {
+    "ttft_ms": 167.1,
+    "tpot_ms": 12.44,
+    "cached": 32512,
+    "tiers": {
+     "device": 0,
+     "host": 32512,
+     "storage": 0,
+     "storage_backend": "ExtentFileBackend"
+    },
+    "matched_source": null,
+    "restore_source": null,
+    "stage_latency_s": null,
+    "pools": null,
+    "outcome": null
+   }
+  }
+ ]
+}
