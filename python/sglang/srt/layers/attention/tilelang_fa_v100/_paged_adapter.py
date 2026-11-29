@@ -570,6 +570,7 @@ def paged_forward(
     v_scale=1.0,
     max_seq_len_hint=None,
     logical_dense_kv=False,
+    max_tokens_hint=None,
 ):
     num_tokens, num_heads, D = q.shape
     heads_kv = num_kv_heads or k_cache.shape[2]
@@ -708,6 +709,17 @@ def paged_forward(
             sliding_window_size=sliding_window_size,
         )
 
+        # `max_tokens` is the per-sequence Q-tile extent: the kernel launches
+        # ceildiv(max_tokens, block_M) tiles for every batch row, so passing the
+        # total query-token count over-launches by the batch size (and reads Q
+        # rows belonging to other sequences). Use the largest single-row length.
+        max_extend_tokens = max_tokens_hint
+        if max_extend_tokens is None:
+            max_extend_tokens = (
+                int((query_start_loc[1:] - query_start_loc[:-1]).max().item())
+                if B > 0
+                else 0
+            )
         # Pass 4D cache directly + block_table as page indices. block_table[b, L]
         # maps each logical page to its physical cache page.
         result = kernel_compiled(
@@ -718,7 +730,7 @@ def paged_forward(
             seq_lens,
             query_start_loc,
             prefix_kv_lens,
-            num_tokens,
+            max_extend_tokens,
             softmax_scale * k_scale,
         )
 
