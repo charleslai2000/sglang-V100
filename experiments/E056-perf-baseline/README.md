@@ -42,3 +42,21 @@ stress/matrix/capacity/hotprefix 负载、配对 logprob 漂移、Yes/No 与 A/B
 - 瓶颈定位与可优化时间预算结论。
 
 这些都需要长时间在役服务与多次复测，本轮上下文预算已用尽，未执行即不报告数字。
+
+### 3. 首轮 A/B：chunked prefill 2048 → 8192（负结果，未采纳）
+
+配置其余项同 E054 生产（mf 0.82 / mamba 2048 / ratio 0.2），单次测量：
+
+| 长度 | 冷 prefill 基线(2048) | chunked 8192 | 变化 |
+|---|---|---|---|
+| 8K | 5,486 ms | 8,633 ms | **+57%** |
+| 16K | 20,329 ms | 20,403 ms | ±0 |
+| 32K | 77,964 ms | 77,154 ms | −1% |
+| 峰值 | ~15,405 MiB | 15,931 MiB | +526 MiB |
+
+结论：加大 chunk 既不缩短长上下文 prefill，又抬高显存峰值并劣化 8K。
+**不采纳**，维持 `--chunked-prefill-size 2048`。这说明 32K prefill 的超线性
+不是 chunk 切换开销，而是每 chunk 的注意力量随已缓存前缀线性增长
+（O(n²/ chunk)），需从注意力内核或 prefix 复用侧解决，属新算法范畴。
+
+证据：`e054_matrix_CH8K.json`。

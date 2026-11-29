@@ -1,0 +1,47 @@
+{
+ "label": "CH8K",
+ "rows": [
+  {
+   "len": 8192,
+   "prompt_tokens": 8192,
+   "length_ok": true,
+   "cached": 0,
+   "device": 0,
+   "host": 0,
+   "storage": 0,
+   "ttft_ms": 8296.3,
+   "total_ms": 8362.6,
+   "warm_ttft_ms": 8633.0,
+   "ids": [],
+   "peak_mib": 15931.0
+  },
+  {
+   "len": 16384,
+   "prompt_tokens": 16384,
+   "length_ok": true,
+   "cached": 8192,
+   "device": 0,
+   "host": 0,
+   "storage": 8192,
+   "ttft_ms": 20479.4,
+   "total_ms": 20555.2,
+   "warm_ttft_ms": 20402.7,
+   "ids": [],
+   "peak_mib": 15931.0
+  },
+  {
+   "len": 32768,
+   "prompt_tokens": 32768,
+   "length_ok": true,
+   "cached": 24576,
+   "device": 0,
+   "host": 0,
+   "storage": 24576,
+   "ttft_ms": 44750.2,
+   "total_ms": 44852.2,
+   "warm_ttft_ms": 77154.4,
+   "ids": [],
+   "peak_mib": 15931.0
+  }
+ ]
+}
