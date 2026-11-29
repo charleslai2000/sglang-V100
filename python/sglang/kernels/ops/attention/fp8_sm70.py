@@ -48,6 +48,28 @@ def fp8_e5m2_to_fp32(raw):
 
 
 @triton.jit
+def fp8_e5m2_bytes_to_fp16(raw):
+    """Exact E5M2 -> FP16 widening by bit placement.
+
+    E5M2 and IEEE FP16 share exponent width (5) and bias (15), and FP16 keeps
+    all of E5M2's mantissa bits in its top two positions, so
+    ``(byte << 8).view(float16)`` is exact for every encoding the cache can
+    hold: normals, subnormals, both zeros, and the saturating extremes. The
+    arithmetic decoder below agrees on normals but pays exp2 per element, so the
+    attention hot path uses this instead.
+    """
+    return (raw.to(tl.uint16) << 8).to(tl.float16, bitcast=True)
+
+
+@triton.jit
+def fp8_sm70_decode_fp16(raw, is_e5m2: tl.constexpr):
+    """Decode raw FP8 cache bytes straight to FP16 for the MMA operands."""
+    if is_e5m2:
+        return fp8_e5m2_bytes_to_fp16(raw)
+    return fp8_e4m3fn_to_fp32(raw).to(tl.float16)
+
+
+@triton.jit
 def fp8_sm70_to_fp32(raw, is_e5m2: tl.constexpr):
     if is_e5m2:
         return fp8_e5m2_to_fp32(raw)

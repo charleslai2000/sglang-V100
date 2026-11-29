@@ -28,6 +28,8 @@ import torch
 import triton
 import triton.language as tl
 
+from sglang.kernels.ops.attention.fp8_sm70 import fp8_sm70_decode_fp16
+
 from sglang.kernels.ops.attention.score_mod import unpack_aux_tensors
 from sglang.srt.environ import envs
 from sglang.srt.utils import (
@@ -236,6 +238,8 @@ def _fwd_kernel_stage1(
     Q,
     K_Buffer,
     V_Buffer,
+    SM70_FP8_KV: tl.constexpr,
+    SM70_FP8_E5M2: tl.constexpr,
     sm_scale_withk,
     kv_indptr,
     kv_indices,
@@ -427,6 +431,21 @@ def _fwd_kernel_stage1(
         )
 
 
+def _sm70_fp8_cache_flags(buffer) -> tuple[bool, bool]:
+    """(is_fp8_kv, is_e5m2) for a KV cache buffer on this device.
+
+    SM70 stores FP8 as raw bytes and decodes them in-kernel, so the dtype alone
+    decides the path: a FP16 SWA pool and a FP8 full pool can be served by the
+    same launcher without a model-level flag.
+    """
+    dtype = buffer.dtype
+    if dtype == torch.float8_e5m2:
+        return True, True
+    if dtype == torch.float8_e4m3fn:
+        return True, False
+    return False, False
+
+
 def _decode_att_m_fwd(
     q,
     k_buffer,
@@ -454,6 +473,12 @@ def _decode_att_m_fwd(
     Lv = v_buffer.shape[-1]
 
     kv_head_num = k_buffer.shape[-2]
+
+    sm70_fp8_kv, sm70_fp8_e5m2 = _sm70_fp8_cache_flags(k_buffer)
+    if sm70_fp8_kv:
+        # SM70 has no FP8 operand type: read the cache as raw bytes and decode.
+        k_buffer = k_buffer.view(torch.uint8)
+        v_buffer = v_buffer.view(torch.uint8)
 
     batch, head_num = q.shape[0], q.shape[1]
 
@@ -485,6 +510,8 @@ def _decode_att_m_fwd(
         q,
         k_buffer,
         v_buffer,
+        sm70_fp8_kv,
+        sm70_fp8_e5m2,
         sm_scale_withk,
         kv_indptr,
         kv_indices,
@@ -531,6 +558,8 @@ def _fwd_grouped_kernel_stage1(
     Q,
     K_Buffer,
     V_Buffer,
+    SM70_FP8_KV: tl.constexpr,
+    SM70_FP8_E5M2: tl.constexpr,
     sm_scale_withk,
     kv_indptr,
     kv_indices,
@@ -657,6 +686,8 @@ def _fwd_grouped_kernel_stage1(
         # TODO: remove this branch once the gfx1250 fp8 tl.dot issue is resolved.
         if IS_GFX1250:
             q_k = q
+        elif SM70_FP8_KV:
+            q_k = q.to(tl.float16)
         else:
             q_k = q.to(K_Buffer.dtype.element_ty)
         if BLOCK_DPE > 0:
@@ -686,6 +717,8 @@ def _fwd_grouped_kernel_stage1(
                 mask=(offs_n[None, :] < split_kv_end) & (mask_d[:, None]),
                 other=0.0,
             )
+            if SM70_FP8_KV:
+                k = fp8_sm70_decode_fp16(k, SM70_FP8_E5M2)
             if IS_GFX1250:
                 qk = tl.dot(q_k, k.to(q_k.dtype))
             else:
@@ -746,6 +779,8 @@ def _fwd_grouped_kernel_stage1(
                     mask=(offs_n[:, None] < split_kv_end) & (mask_dv[None, :]),
                     other=0.0,
                 )
+                if SM70_FP8_KV:
+                    v = fp8_sm70_decode_fp16(v, SM70_FP8_E5M2)
 
             n_e_max = tl.maximum(tl.max(qk, 1), e_max)
             re_scale = tl.exp(e_max - n_e_max)
@@ -844,6 +879,11 @@ def _decode_grouped_att_m_fwd(
     MAX_KV_SPLITS = max_kv_splits
     head_tiles = _grouped_head_tiles(head_num, kv_group_num)
 
+    sm70_fp8_kv, sm70_fp8_e5m2 = _sm70_fp8_cache_flags(k_buffer)
+    if sm70_fp8_kv:
+        k_buffer = k_buffer.view(torch.uint8)
+        v_buffer = v_buffer.view(torch.uint8)
+
     extra_kargs = {}
     num_stages = 2
     num_warps = 4
@@ -881,6 +921,8 @@ def _decode_grouped_att_m_fwd(
         q,
         k_buffer,
         v_buffer,
+        sm70_fp8_kv,
+        sm70_fp8_e5m2,
         sm_scale_withk,
         kv_indptr,
         kv_indices,

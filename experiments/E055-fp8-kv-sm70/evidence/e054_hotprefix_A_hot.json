@@ -1,0 +1,24 @@
+{
+ "label": "A_hot",
+ "prefix_len": 4096,
+ "rows": [
+  {
+   "extend_tokens": 5,
+   "ttft_median_ms": 169.3,
+   "ttft_min_ms": 168.6,
+   "cached_tokens": 4096
+  },
+  {
+   "extend_tokens": 8,
+   "ttft_median_ms": 169.3,
+   "ttft_min_ms": 168.9,
+   "cached_tokens": 4096
+  },
+  {
+   "extend_tokens": 10,
+   "ttft_median_ms": 169.6,
+   "ttft_min_ms": 169.2,
+   "cached_tokens": 4096
+  }
+ ]
+}

@@ -23,6 +23,8 @@ import torch
 import triton
 import triton.language as tl
 
+from sglang.kernels.ops.attention.fp8_sm70 import fp8_sm70_decode_fp16
+
 from sglang.kernels.ops.attention.decode_attention import _extract_kv_strides
 from sglang.kernels.ops.attention.score_mod import unpack_aux_tensors
 from sglang.srt.environ import envs
@@ -376,6 +378,8 @@ def _fwd_kernel(
     Q_Extend,
     K_Extend,
     V_Extend,
+    SM70_FP8_KV: tl.constexpr,
+    SM70_FP8_E5M2: tl.constexpr,
     O_Extend,
     LSE_Extend,
     K_Buffer,
@@ -606,6 +610,8 @@ def _fwd_kernel(
                 mask=(mask_n[None, :]) & (mask_d[:, None]),
                 other=0.0,
             )
+            if SM70_FP8_KV:
+                k = fp8_sm70_decode_fp16(k, SM70_FP8_E5M2)
             # gfx1250: triton tl.dot(fp8, fp8) returns garbage (~1e34+) for contraction
             # dim K>=128 (K=64 ok). This prefix read fires when a radix-cache prefix is
             # reused (prefill reads the cached fp8 KV), and the MLA nope dot has K=512,
@@ -699,6 +705,8 @@ def _fwd_kernel(
                 mask=mask_n[:, None] & mask_dv[None, :],
                 other=0.0,
             )
+            if SM70_FP8_KV:
+                v = fp8_sm70_decode_fp16(v, SM70_FP8_E5M2)
             if USE_FP8_PREFIX:
                 p_dot = (p * FP8_MAX).to(v.dtype)
                 acc = acc * re_scale[:, None] + tl.dot(p_dot, v) * (v_scale / FP8_MAX)
@@ -913,6 +921,16 @@ def _fwd_kernel(
         )
 
 
+def _sm70_fp8_cache_flags(buffer) -> tuple[bool, bool]:
+    """(is_fp8_kv, is_e5m2) for the KV cache this call reads."""
+    dtype = buffer.dtype
+    if dtype == torch.float8_e5m2:
+        return True, True
+    if dtype == torch.float8_e4m3fn:
+        return True, False
+    return False, False
+
+
 def extend_attention_fwd(
     q_extend,
     k_extend,
@@ -1092,10 +1110,18 @@ def extend_attention_fwd(
         score_mod, aux_tensors
     )
 
+    sm70_fp8_kv, sm70_fp8_e5m2 = _sm70_fp8_cache_flags(k_buffer)
+    if sm70_fp8_kv:
+        # SM70 reads the FP8 cache as raw bytes and decodes inside the kernel.
+        k_buffer = k_buffer.view(torch.uint8)
+        v_buffer = v_buffer.view(torch.uint8)
+
     _fwd_kernel[grid](
         q_extend,
         k_extend,
         v_extend,
+        sm70_fp8_kv,
+        sm70_fp8_e5m2,
         o_extend,
         lse_extend,
         k_buffer,
@@ -1174,6 +1200,8 @@ def _fwd_kernel_unified(
     O,
     K_Buffer,
     V_Buffer,
+    SM70_FP8_KV: tl.constexpr,
+    SM70_FP8_E5M2: tl.constexpr,
     qo_indptr,
     kv_indptr,
     kv_indices,
@@ -1600,11 +1628,18 @@ def extend_attention_fwd_unified(
         score_mod, aux_tensors
     )
 
+    sm70_fp8_kv, sm70_fp8_e5m2 = _sm70_fp8_cache_flags(k_buffer)
+    if sm70_fp8_kv:
+        k_buffer = k_buffer.view(torch.uint8)
+        v_buffer = v_buffer.view(torch.uint8)
+
     _fwd_kernel_unified[grid](
         q,
         o,
         k_buffer,
         v_buffer,
+        sm70_fp8_kv,
+        sm70_fp8_e5m2,
         qo_indptr,
         kv_indptr,
         kv_indices,
