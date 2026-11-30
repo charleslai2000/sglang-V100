@@ -36,7 +36,18 @@ _TL_DECODE_ENABLED = os.environ.get("SGLANG_TL_DECODE", "0") == "1"
 # stays on Triton instead of paying a fresh JIT.
 _TL_DECODE_BATCHES = (1, 2, 4, 8, 12, 16, 24, 32)
 _TL_DECODE_STATS = {"calls": 0, "skipped": 0}
+_TL_SHARED_VERIFY = os.environ.get("SGLANG_TL_SHARED_VERIFY", "0") == "1"
 _TL_DECODE_DEBUG = os.environ.get("SGLANG_TL_DECODE_DEBUG", "0") == "1"
+# Measurement-only: sample this many decode forwards and log the batch's real
+# physical page sharing. Off by default; it copies the page table to the host.
+_TL_DECODE_SHARE_STEPS = int(os.environ.get("SGLANG_TL_DECODE_SHARE_STEPS", "0"))
+_TL_SHARE_GROUP = 8
+# ---- E062: shared-prefix (Hydragen) decode, opt-in ----------------------
+# Groups of _TL_SHARE_GROUP consecutive requests that share physical KV pages
+# compute the common prefix once with 8 requests x GQA heads folded into one
+# 32-row tile. ``None`` batch sizes that are not a multiple of the group size
+# stay on the E061 per-request kernel.
+_TL_SHARED_ENABLED = os.environ.get("SGLANG_TL_SHARED_DECODE", "0") == "1"
 
 
 def _tl_decode_model_ok(model_config) -> bool:
@@ -258,8 +269,13 @@ class TritonAttnBackend(AttentionBackend):
         self._tl_decode_ok = _tl_decode_model_ok(
             getattr(model_runner, "model_config", None)
         )
+        self._tl_shared_ok = _TL_SHARED_ENABLED and self._tl_decode_ok
+        self._tl_shared_kernels = {}
+        self._tl_shared_state = {}
         self._tl_decode_kernels = {}
         self._tl_decode_states = {}
+        self._tl_decode_offsets = None
+        self._tl_decode_share_left = _TL_DECODE_SHARE_STEPS
         self._tl_decode_lut = None
         self._tl_decode_width = None
         self.model_config = getattr(model_runner, "model_config", None)
@@ -546,11 +562,33 @@ class TritonAttnBackend(AttentionBackend):
                 partial,
                 combine,
             )
+            # Same reason as the shared scratch below: capture allocations come
+            # from the graph's private pool, so the tables are created first.
+            self._tl_decode_state(rows, self.device)
+        if self._tl_shared_ok:
+            for rows in _TL_DECODE_BATCHES:
+                if rows >= _TL_SHARE_GROUP and rows % _TL_SHARE_GROUP == 0:
+                    self._tl_shared_kernels_for(rows)
+                    # Allocated here, never inside a graph capture: capture
+                    # allocations come from the graph's private pool.
+                    groups = rows // _TL_SHARE_GROUP
+                    self._tl_shared_state[rows] = {
+                        "start_pages": torch.zeros(
+                            rows, dtype=torch.int32, device=self.device
+                        ),
+                        "suffix_lens": torch.zeros(
+                            rows, dtype=torch.int32, device=self.device
+                        ),
+                        "shared_tokens": torch.zeros(
+                            groups, dtype=torch.int32, device=self.device
+                        ),
+                    }
         logger.info(
             "TileLang decode warmed %d batches (heads=%d kv_heads=%d dim=%d "
-            "pages=%d width=%d) in %.1fs",
+            "pages=%d width=%d, shared=%s) in %.1fs",
             len(_TL_DECODE_BATCHES), heads, heads_kv, dim, num_pages,
-            self._tl_decode_page_width(), _time.perf_counter() - started,
+            self._tl_decode_page_width(), self._tl_shared_ok,
+            _time.perf_counter() - started,
         )
 
     def get_num_kv_splits(
@@ -887,6 +925,17 @@ class TritonAttnBackend(AttentionBackend):
         forward_mode = forward_batch.forward_mode
         spec_info = forward_batch.spec_info
 
+        if self._tl_decode_ok and forward_mode.is_decode():
+            self._tl_decode_build_metadata(forward_batch)
+
+        if (
+            _TL_DECODE_SHARE_STEPS > 0
+            and self._tl_decode_share_left > 0
+            and forward_mode.is_decode()
+            and not in_capture
+        ):
+            self._tl_decode_measure_sharing(forward_batch)
+
         if in_capture:
             assert forward_batch.encoder_lens is None, "Not supported"
             # Multi-step spec decode: kv buffers come from spec_info, not the
@@ -997,6 +1046,8 @@ class TritonAttnBackend(AttentionBackend):
         # One page table / padding plan per forward, shared by every FULL layer.
         self._tl_prefill_ctx = None
         self._tl_prefill_ctx_batch = forward_batch
+        if self._tl_decode_ok and forward_batch.forward_mode.is_decode():
+            self._tl_decode_build_metadata(forward_batch)
 
         if self.dllm_attention is not None:
             self.dllm_attention.graph_mode = False
@@ -2366,6 +2417,148 @@ class TritonAttnBackend(AttentionBackend):
             self._tl_decode_width = -(-int(self.max_context_len) // page)
         return self._tl_decode_width
 
+    def _tl_decode_build_metadata(self, forward_batch):
+        """Build this step's page table once, outside the captured region.
+
+        A captured graph cannot refresh it: the buffers it would write are the
+        graph's own, so the decode step must publish the table from the live
+        per-step hook instead and let the captured kernels read the persistent
+        buffers. Every FULL layer shares one build; each still reads its own KV.
+        Only the first token slot of each page is gathered: with a static pool a
+        token slot is its own physical address, so the page id is that slot //
+        page_size and copying the full 36K-wide token table is waste.
+        """
+        rows = int(forward_batch.batch_size)
+        if rows not in _TL_DECODE_BATCHES:
+            return
+        page = self.page_size
+        width = self._tl_decode_page_width()
+        table, seq, kv_start = self._tl_decode_state(rows, self.device)
+        if self._tl_decode_offsets is None or self._tl_decode_offsets.numel() != width:
+            self._tl_decode_offsets = torch.arange(
+                0, width * page, page, dtype=torch.int64, device=self.device
+            )
+        row_index = forward_batch.req_pool_indices[:rows]
+        pages = self.req_to_token[
+            row_index[:, None], self._tl_decode_offsets[None, :]
+        ]
+        table.copy_((pages // page).to(torch.int32))
+        seq.copy_(forward_batch.seq_lens[:rows].to(torch.int32))
+        if self._tl_shared_batch_ok(rows):
+            state = self._tl_shared_state[rows]
+            from sglang.srt.layers.attention.tilelang_fa_v100._kernels_shared_decode import (
+                group_shared_pages,
+            )
+
+            shared_pages = group_shared_pages(
+                table, seq, rows // _TL_SHARE_GROUP, _TL_SHARE_GROUP, page
+            )
+            state["shared_tokens"].copy_(shared_pages * page)
+            state["start_pages"].copy_(
+                shared_pages.repeat_interleave(_TL_SHARE_GROUP)
+            )
+            state["suffix_lens"].copy_(
+                seq - shared_pages.repeat_interleave(_TL_SHARE_GROUP) * page
+            )
+
+    def _tl_decode_measure_sharing(self, forward_batch):
+        """Log the real in-batch physical page sharing of this decode batch.
+
+        Measurement only: it copies the page table to the host, so it runs from
+        the out-of-graph metadata hook (once per decode step, never during
+        capture) and only for SGLANG_TL_DECODE_SHARE_STEPS steps.
+        """
+        rows = int(forward_batch.batch_size)
+        padding = int(getattr(forward_batch, "num_padding", 0) or 0)
+        rows = max(rows - padding, 0)
+        # Below one group there is nothing to measure (and warm-up decodes are
+        # single-request steps).
+        if rows < _TL_SHARE_GROUP:
+            return
+        page = self.page_size
+        width = self._tl_decode_page_width()
+        if self._tl_decode_offsets is None or self._tl_decode_offsets.numel() != width:
+            self._tl_decode_offsets = torch.arange(
+                0, width * page, page, dtype=torch.int64, device=self.device
+            )
+        row_index = forward_batch.req_pool_indices[:rows]
+        pages = (
+            self.req_to_token[row_index[:, None], self._tl_decode_offsets[None, :]]
+            // page
+        ).cpu().tolist()
+        lens = forward_batch.seq_lens[:rows].to("cpu").tolist()
+        logical = 0
+        seen = set()
+        per_row_pages = []
+        for row in range(rows):
+            used = -(-int(lens[row]) // page)
+            row_pages = pages[row][:used]
+            per_row_pages.append(row_pages)
+            logical += used
+            seen.update(row_pages)
+        groups = -(-rows // _TL_SHARE_GROUP)
+        shared_pages = []
+        for group in range(groups):
+            members = [
+                per_row_pages[row]
+                for row in range(
+                    group * _TL_SHARE_GROUP,
+                    min((group + 1) * _TL_SHARE_GROUP, rows),
+                )
+                if lens[row] > 0
+            ]
+            if not members:
+                shared_pages.append(0)
+                continue
+            base = members[0]
+            shortest = min(len(member) for member in members)
+            common = 0
+            for index in range(shortest):
+                if all(member[index] == base[index] for member in members):
+                    common += 1
+                else:
+                    break
+            shared_pages.append(common)
+        shared_tokens = [count * page for count in shared_pages]
+        dedupable_reads = 0
+        total_reads = 0
+        for group in range(groups):
+            members = list(
+                range(
+                    group * _TL_SHARE_GROUP,
+                    min((group + 1) * _TL_SHARE_GROUP, rows),
+                )
+            )
+            for row in members:
+                total_reads += -(-int(lens[row]) // page)
+            # The shared prefix is one read per group instead of one per member.
+            dedupable_reads += shared_pages[group] * max(len(members) - 1, 0)
+        logger.warning(
+            "TLDECODE_SHARE %s",
+            {
+                "rows": rows,
+                "seq_tokens": sum(int(length) for length in lens),
+                "logical_pages": logical,
+                "distinct_pages": len(seen),
+                "page_reuse_ratio": round(1.0 - len(seen) / logical, 4)
+                if logical
+                else 0.0,
+                "group_size": _TL_SHARE_GROUP,
+                "groups": groups,
+                "group_shared_pages": shared_pages,
+                "group_shared_tokens": shared_tokens,
+                "group_coverage": round(
+                    sum(1 for count in shared_pages if count > 0) / groups, 3
+                ),
+                "shared_page_fraction_of_reads": round(
+                    dedupable_reads / total_reads, 4
+                )
+                if total_reads
+                else 0.0,
+            },
+        )
+        self._tl_decode_share_left -= 1
+
     def _tl_decode_state(self, rows, device):
         """Persistent page table + seq lengths for one decode batch size."""
         state = self._tl_decode_states.get(rows)
@@ -2374,24 +2567,158 @@ class TritonAttnBackend(AttentionBackend):
             state = (
                 torch.zeros(rows, width, dtype=torch.int32, device=device),
                 torch.zeros(rows, dtype=torch.int32, device=device),
+                torch.zeros(rows, dtype=torch.int32, device=device),
             )
             self._tl_decode_states[rows] = state
         return state
+
+    def _tl_shared_batch_ok(self, rows) -> bool:
+        """Shared-prefix grouping needs a whole number of 8-request groups."""
+        return (
+            self._tl_shared_ok
+            and rows >= _TL_SHARE_GROUP
+            and rows % _TL_SHARE_GROUP == 0
+        )
+
+    def _tl_shared_kernels_for(self, rows):
+        kernels = self._tl_shared_kernels.get(rows)
+        if kernels is not None:
+            return kernels
+        pool = self.token_to_kv_pool
+        page = self.page_size
+        heads = self.num_head
+        heads_kv = self.num_kv_head
+        dim = getattr(pool, "head_dim", self.v_head_dim)
+        num_pages = (int(pool.size) + page) // page
+        from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged_decode import (
+            _min_tokens_per_split,
+        )
+        from sglang.srt.layers.attention.tilelang_fa_v100._kernels_shared_decode import (
+            get_shared_decode_kernels,
+        )
+
+        # The private suffix keeps the E061 split count: one context split for
+        # a full 32-request batch, the same shape the per-request kernel uses.
+        suffix_splits = max(1, -(-80 // (rows * heads_kv)))
+        kernels = get_shared_decode_kernels(
+            batch=rows,
+            group_rows=_TL_SHARE_GROUP,
+            heads=heads,
+            heads_kv=heads_kv,
+            dim=dim,
+            page_size=page,
+            max_blocks=self._tl_decode_page_width(),
+            num_pages=num_pages,
+            suffix_splits=suffix_splits,
+            min_tokens_per_split=_min_tokens_per_split(),
+            suffix_block_m=32,
+            suffix_threads=256,
+        )
+        self._tl_shared_kernels[rows] = kernels
+        logger.info(
+            "TileLang shared decode compiled batches=%d groups=%d heads=%d "
+            "kv_heads=%d dim=%d pages=%d width=%d suffix_splits=%d",
+            rows, rows // _TL_SHARE_GROUP, heads, heads_kv, dim, num_pages,
+            self._tl_decode_page_width(), suffix_splits,
+        )
+        return kernels
+
+    def _tl_shared_forward(self, q, o, layer, forward_batch, rows, page, width):
+        """Hydragen path: grouped shared prefix + private suffix + FP32 merge.
+
+        The shared range is evaluated once per 8-request group over the pages all
+        members own; each member then decodes only its private suffix through the
+        E061 kernel; the two are combined with an exact FP32 log2-LSE merge.
+        """
+        _ = width
+        table, _seq, _kv_start = self._tl_decode_state(rows, q.device)
+        state = self._tl_shared_state[rows]
+        start_pages = state["start_pages"]
+        suffix_lens = state["suffix_lens"]
+        shared_tokens = state["shared_tokens"]
+        k_buf = self.token_to_kv_pool.get_key_buffer(layer.layer_id)
+        v_buf = self.token_to_kv_pool.get_value_buffer(layer.layer_id)
+        heads, dim, heads_kv = (
+            layer.tp_q_head_num,
+            layer.qk_head_dim,
+            layer.tp_k_head_num,
+        )
+        num_pages = k_buf.numel() // (page * heads_kv * dim)
+        prefix, suffix, merge = self._tl_shared_kernels_for(rows)
+        if self._tl_decode_lut is None:
+            self._tl_decode_lut = torch.empty(
+                256, dtype=torch.float16, device=q.device
+            )
+        k4 = k_buf.view(num_pages, page, heads_kv, dim)
+        v4 = v_buf.view(num_pages, page, heads_kv, dim)
+        q3 = q.view(rows, heads, dim)
+        scale = float(layer.scaling)
+        # Page-aligned suffix start in tokens: the prefix kernel owns [0, start).
+        start_tokens = (start_pages * page).to(torch.int32)
+        prefix_o, prefix_lse = prefix(q3, k4, v4, table, shared_tokens, scale)
+        suffix_o, suffix_lse = suffix(
+            q3, k4, v4, self._tl_decode_lut, table, suffix_lens, start_tokens,
+            scale, 1.0, 1.0,
+        )
+        out = merge(
+            prefix_o,
+            prefix_lse,
+            suffix_o,
+            suffix_lse,
+            suffix_lens,
+            shared_tokens,
+        )
+        if _TL_SHARED_VERIFY and not torch.cuda.is_current_stream_capturing():
+            self._tl_shared_verify(q3, o, layer, forward_batch, rows, out, state)
+        o.view(rows, heads, dim).copy_(out)
+        _TL_DECODE_STATS["calls"] += 1
+        return True
+
+    def _tl_shared_verify(self, q3, o, layer, forward_batch, rows, out, state):
+        """Debug-only: run the E061 kernel on the same layer and compare."""
+        page = self.page_size
+        heads, dim, heads_kv = (
+            layer.tp_q_head_num,
+            layer.qk_head_dim,
+            layer.tp_k_head_num,
+        )
+        k_buf = self.token_to_kv_pool.get_key_buffer(layer.layer_id)
+        v_buf = self.token_to_kv_pool.get_value_buffer(layer.layer_id)
+        num_pages = k_buf.numel() // (page * heads_kv * dim)
+        table, seq, kv_start = self._tl_decode_state(rows, q3.device)
+        base, combine = self._tl_decode_kernels[
+            (rows, heads, heads_kv, dim, num_pages)
+        ]
+        if self._tl_decode_lut is None:
+            self._tl_decode_lut = torch.empty(
+                256, dtype=torch.float16, device=q3.device
+            )
+        k4 = k_buf.view(num_pages, page, heads_kv, dim)
+        v4 = v_buf.view(num_pages, page, heads_kv, dim)
+        partial_o, partial_lse = base(
+            q3, k4, v4, self._tl_decode_lut, table, seq, kv_start,
+            float(layer.scaling), 1.0, 1.0,
+        )
+        ref = combine(partial_o, partial_lse, seq)
+        delta = (out.float() - ref.float()).abs().max().item()
+        logger.info(
+            "TLDECODE_VERIFY layer=%d rows=%d shared=%s suffix=%s seq=%s maxdiff=%.5f",
+            layer.layer_id, rows,
+            state["shared_tokens"][:2].tolist(),
+            state["suffix_lens"][:2].tolist(),
+            seq[:2].tolist(), delta,
+        )
 
     def _tl_decode_forward(self, q, o, layer, forward_batch) -> bool:
         """Grouped exact split-KV decode over this layer's own KV pool."""
         rows = int(q.shape[0])
         page = self.page_size
         width = self._tl_decode_page_width()
-        table, seq = self._tl_decode_state(rows, q.device)
-        # Static pool: a token slot is its physical address, so the page id is
-        # slot // page_size. These are CUDA-graph ops: the gather re-reads
-        # req_to_token at replay, so one captured graph follows the live rows.
-        slots = self.req_to_token[
-            forward_batch.req_pool_indices[:rows], : width * page
-        ]
-        table.copy_((slots.view(rows, width, page)[:, :, 0] // page).to(torch.int32))
-        seq.copy_(forward_batch.seq_lens[:rows].to(torch.int32))
+        if self._tl_shared_batch_ok(rows):
+            return self._tl_shared_forward(
+                q, o, layer, forward_batch, rows, page, width
+            )
+        table, seq, kv_start = self._tl_decode_state(rows, q.device)
 
         k_buf = self.token_to_kv_pool.get_key_buffer(layer.layer_id)
         v_buf = self.token_to_kv_pool.get_value_buffer(layer.layer_id)
@@ -2439,6 +2766,7 @@ class TritonAttnBackend(AttentionBackend):
             self._tl_decode_lut,
             table,
             seq,
+            kv_start,
             float(layer.scaling),
             1.0,
             1.0,

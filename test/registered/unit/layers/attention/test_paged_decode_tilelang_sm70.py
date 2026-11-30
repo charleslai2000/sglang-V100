@@ -115,8 +115,19 @@ def test_grouped_decode_lfm3_shape_matches_reference(block_m, threads):
         threads=threads,
     )
     lut = torch.empty(256, dtype=torch.float16, device="cuda")
+    # Decode reads the whole row: the window start (KvStart) is 0.
+    kv_start = torch.zeros_like(seq_lens)
     partial_o, partial_lse = partial(
-        q, k_cache, v_cache, lut, page_table, seq_lens, float(scale), 1.0, 1.0
+        q,
+        k_cache,
+        v_cache,
+        lut,
+        page_table,
+        seq_lens,
+        kv_start,
+        float(scale),
+        1.0,
+        1.0,
     )
     actual = combine(partial_o, partial_lse, seq_lens)
 

@@ -64,6 +64,7 @@ def _decode_partial_kernel(
         FP8Lut: T.Tensor([256], T.float16),
         PageTable: T.Tensor([batch, max_blocks], T.int32),
         SeqLens: T.Tensor([batch], T.int32),
+        KvStart: T.Tensor([batch], T.int32),
         SoftmaxScale: T.float32,
         KScale: T.float32,
         VScale: T.float32,
@@ -89,6 +90,11 @@ def _decode_partial_kernel(
             probability_sum = T.alloc_fragment([block_m], T.float32)
             rescale = T.alloc_fragment([block_m], T.float32)
 
+            # ``KvStart`` selects the row's own window of the page table: token 0
+            # of the window is physical position KvStart. Decode passes 0; the
+            # shared-prefix path passes the private suffix start, which is
+            # page aligned, so the page math stays the same.
+            kv_start = KvStart[batch_id]
             context = SeqLens[batch_id]
             active_splits = T.min(
                 max_splits,
@@ -117,8 +123,9 @@ def _decode_partial_kernel(
                     T.clear(k_shared)
                     for n, d in T.Parallel(block_n, dim):
                         token = tile_begin + n
-                        logical_page = T.floordiv(token, page_size)
-                        page_offset = token - logical_page * page_size
+                        physical = kv_start + token
+                        logical_page = T.floordiv(physical, page_size)
+                        page_offset = physical - logical_page * page_size
                         if token < split_end:
                             physical_page = PageTable[batch_id, logical_page]
                             if fp8_kv:
@@ -183,8 +190,9 @@ def _decode_partial_kernel(
                     T.clear(v_shared)
                     for n, d in T.Parallel(block_n, dim):
                         token = tile_begin + n
-                        logical_page = T.floordiv(token, page_size)
-                        page_offset = token - logical_page * page_size
+                        physical = kv_start + token
+                        logical_page = T.floordiv(physical, page_size)
+                        page_offset = physical - logical_page * page_size
                         if token < split_end:
                             physical_page = PageTable[batch_id, logical_page]
                             if fp8_kv:

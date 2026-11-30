@@ -470,6 +470,8 @@ def grouped_decode_forward(
         # The LUT is an ABI placeholder in the FP16 specialization.
         lut = torch.empty(256, dtype=torch.float16, device=q.device)
     seq_lens = seq_lens.to(dtype=torch.int32)
+    # No window: the whole table belongs to the row.
+    kv_start = torch.zeros_like(seq_lens)
     partial_o, partial_lse = partial(
         q,
         k_cache,
@@ -477,6 +479,7 @@ def grouped_decode_forward(
         lut,
         page_table,
         seq_lens,
+        kv_start,
         float(softmax_scale),
         float(k_scale),
         float(v_scale),

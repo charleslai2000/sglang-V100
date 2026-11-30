@@ -84,6 +84,14 @@
         "conv.kernel"
       ],
       [
+        "shared_prefix_kernel",
+        "attn.tl_shared_prefix"
+      ],
+      [
+        "shared_merge_kernel",
+        "attn.tl_shared_merge"
+      ],
+      [
         "main_kernel",
         "attn.tl_kernel"
       ],
