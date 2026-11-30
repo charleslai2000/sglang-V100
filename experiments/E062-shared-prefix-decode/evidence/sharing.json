@@ -1,0 +1,1433 @@
+[
+  {
+    "label": "32k-50-g1",
+    "ctx": 32768,
+    "shared_frac": 0.5,
+    "request_groups": 1,
+    "interleave": false,
+    "samples": 23,
+    "kept": 8,
+    "rows": 32,
+    "seq_tokens": 1065696,
+    "logical_pages": 4192,
+    "distinct_pages": 2208,
+    "page_reuse_ratio": 0.4733,
+    "group_shared_tokens": [
+      16384,
+      16384,
+      16384,
+      16384
+    ],
+    "group_coverage": 1.0,
+    "shared_page_fraction_of_reads": 0.4275,
+    "stable": true,
+    "raw": [
+      {
+        "rows": 32,
+        "seq_tokens": 1065472,
+        "logical_pages": 4192,
+        "distinct_pages": 2208,
+        "page_reuse_ratio": 0.4733,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065504,
+        "logical_pages": 4192,
+        "distinct_pages": 2208,
+        "page_reuse_ratio": 0.4733,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065536,
+        "logical_pages": 4192,
+        "distinct_pages": 2208,
+        "page_reuse_ratio": 0.4733,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065568,
+        "logical_pages": 4192,
+        "distinct_pages": 2208,
+        "page_reuse_ratio": 0.4733,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065600,
+        "logical_pages": 4192,
+        "distinct_pages": 2208,
+        "page_reuse_ratio": 0.4733,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065632,
+        "logical_pages": 4192,
+        "distinct_pages": 2208,
+        "page_reuse_ratio": 0.4733,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065664,
+        "logical_pages": 4192,
+        "distinct_pages": 2208,
+        "page_reuse_ratio": 0.4733,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065696,
+        "logical_pages": 4192,
+        "distinct_pages": 2208,
+        "page_reuse_ratio": 0.4733,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      }
+    ]
+  },
+  {
+    "label": "32k-75-g1",
+    "ctx": 32768,
+    "shared_frac": 0.75,
+    "request_groups": 1,
+    "interleave": false,
+    "samples": 23,
+    "kept": 8,
+    "rows": 32,
+    "seq_tokens": 1065696,
+    "logical_pages": 4192,
+    "distinct_pages": 1216,
+    "page_reuse_ratio": 0.7099,
+    "group_shared_tokens": [
+      24576,
+      24576,
+      24576,
+      24576
+    ],
+    "group_coverage": 1.0,
+    "shared_page_fraction_of_reads": 0.6412,
+    "stable": true,
+    "raw": [
+      {
+        "rows": 32,
+        "seq_tokens": 1065472,
+        "logical_pages": 4192,
+        "distinct_pages": 1216,
+        "page_reuse_ratio": 0.7099,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          96,
+          96,
+          96,
+          96
+        ],
+        "group_shared_tokens": [
+          24576,
+          24576,
+          24576,
+          24576
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6412
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065504,
+        "logical_pages": 4192,
+        "distinct_pages": 1216,
+        "page_reuse_ratio": 0.7099,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          96,
+          96,
+          96,
+          96
+        ],
+        "group_shared_tokens": [
+          24576,
+          24576,
+          24576,
+          24576
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6412
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065536,
+        "logical_pages": 4192,
+        "distinct_pages": 1216,
+        "page_reuse_ratio": 0.7099,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          96,
+          96,
+          96,
+          96
+        ],
+        "group_shared_tokens": [
+          24576,
+          24576,
+          24576,
+          24576
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6412
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065568,
+        "logical_pages": 4192,
+        "distinct_pages": 1216,
+        "page_reuse_ratio": 0.7099,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          96,
+          96,
+          96,
+          96
+        ],
+        "group_shared_tokens": [
+          24576,
+          24576,
+          24576,
+          24576
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6412
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065600,
+        "logical_pages": 4192,
+        "distinct_pages": 1216,
+        "page_reuse_ratio": 0.7099,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          96,
+          96,
+          96,
+          96
+        ],
+        "group_shared_tokens": [
+          24576,
+          24576,
+          24576,
+          24576
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6412
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065632,
+        "logical_pages": 4192,
+        "distinct_pages": 1216,
+        "page_reuse_ratio": 0.7099,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          96,
+          96,
+          96,
+          96
+        ],
+        "group_shared_tokens": [
+          24576,
+          24576,
+          24576,
+          24576
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6412
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065664,
+        "logical_pages": 4192,
+        "distinct_pages": 1216,
+        "page_reuse_ratio": 0.7099,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          96,
+          96,
+          96,
+          96
+        ],
+        "group_shared_tokens": [
+          24576,
+          24576,
+          24576,
+          24576
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6412
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065696,
+        "logical_pages": 4192,
+        "distinct_pages": 1216,
+        "page_reuse_ratio": 0.7099,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          96,
+          96,
+          96,
+          96
+        ],
+        "group_shared_tokens": [
+          24576,
+          24576,
+          24576,
+          24576
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6412
+      }
+    ]
+  },
+  {
+    "label": "16k-50-g1",
+    "ctx": 16384,
+    "shared_frac": 0.5,
+    "request_groups": 1,
+    "interleave": false,
+    "samples": 23,
+    "kept": 8,
+    "rows": 32,
+    "seq_tokens": 541408,
+    "logical_pages": 2144,
+    "distinct_pages": 1152,
+    "page_reuse_ratio": 0.4627,
+    "group_shared_tokens": [
+      8192,
+      8192,
+      8192,
+      8192
+    ],
+    "group_coverage": 1.0,
+    "shared_page_fraction_of_reads": 0.4179,
+    "stable": true,
+    "raw": [
+      {
+        "rows": 32,
+        "seq_tokens": 541184,
+        "logical_pages": 2144,
+        "distinct_pages": 1152,
+        "page_reuse_ratio": 0.4627,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          32,
+          32,
+          32,
+          32
+        ],
+        "group_shared_tokens": [
+          8192,
+          8192,
+          8192,
+          8192
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4179
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 541216,
+        "logical_pages": 2144,
+        "distinct_pages": 1152,
+        "page_reuse_ratio": 0.4627,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          32,
+          32,
+          32,
+          32
+        ],
+        "group_shared_tokens": [
+          8192,
+          8192,
+          8192,
+          8192
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4179
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 541248,
+        "logical_pages": 2144,
+        "distinct_pages": 1152,
+        "page_reuse_ratio": 0.4627,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          32,
+          32,
+          32,
+          32
+        ],
+        "group_shared_tokens": [
+          8192,
+          8192,
+          8192,
+          8192
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4179
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 541280,
+        "logical_pages": 2144,
+        "distinct_pages": 1152,
+        "page_reuse_ratio": 0.4627,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          32,
+          32,
+          32,
+          32
+        ],
+        "group_shared_tokens": [
+          8192,
+          8192,
+          8192,
+          8192
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4179
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 541312,
+        "logical_pages": 2144,
+        "distinct_pages": 1152,
+        "page_reuse_ratio": 0.4627,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          32,
+          32,
+          32,
+          32
+        ],
+        "group_shared_tokens": [
+          8192,
+          8192,
+          8192,
+          8192
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4179
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 541344,
+        "logical_pages": 2144,
+        "distinct_pages": 1152,
+        "page_reuse_ratio": 0.4627,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          32,
+          32,
+          32,
+          32
+        ],
+        "group_shared_tokens": [
+          8192,
+          8192,
+          8192,
+          8192
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4179
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 541376,
+        "logical_pages": 2144,
+        "distinct_pages": 1152,
+        "page_reuse_ratio": 0.4627,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          32,
+          32,
+          32,
+          32
+        ],
+        "group_shared_tokens": [
+          8192,
+          8192,
+          8192,
+          8192
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4179
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 541408,
+        "logical_pages": 2144,
+        "distinct_pages": 1152,
+        "page_reuse_ratio": 0.4627,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          32,
+          32,
+          32,
+          32
+        ],
+        "group_shared_tokens": [
+          8192,
+          8192,
+          8192,
+          8192
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4179
+      }
+    ]
+  },
+  {
+    "label": "16k-75-g1",
+    "ctx": 16384,
+    "shared_frac": 0.75,
+    "request_groups": 1,
+    "interleave": false,
+    "samples": 23,
+    "kept": 8,
+    "rows": 32,
+    "seq_tokens": 541408,
+    "logical_pages": 2144,
+    "distinct_pages": 656,
+    "page_reuse_ratio": 0.694,
+    "group_shared_tokens": [
+      12288,
+      12288,
+      12288,
+      12288
+    ],
+    "group_coverage": 1.0,
+    "shared_page_fraction_of_reads": 0.6269,
+    "stable": true,
+    "raw": [
+      {
+        "rows": 32,
+        "seq_tokens": 541184,
+        "logical_pages": 2144,
+        "distinct_pages": 656,
+        "page_reuse_ratio": 0.694,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          48,
+          48,
+          48,
+          48
+        ],
+        "group_shared_tokens": [
+          12288,
+          12288,
+          12288,
+          12288
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6269
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 541216,
+        "logical_pages": 2144,
+        "distinct_pages": 656,
+        "page_reuse_ratio": 0.694,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          48,
+          48,
+          48,
+          48
+        ],
+        "group_shared_tokens": [
+          12288,
+          12288,
+          12288,
+          12288
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6269
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 541248,
+        "logical_pages": 2144,
+        "distinct_pages": 656,
+        "page_reuse_ratio": 0.694,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          48,
+          48,
+          48,
+          48
+        ],
+        "group_shared_tokens": [
+          12288,
+          12288,
+          12288,
+          12288
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6269
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 541280,
+        "logical_pages": 2144,
+        "distinct_pages": 656,
+        "page_reuse_ratio": 0.694,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          48,
+          48,
+          48,
+          48
+        ],
+        "group_shared_tokens": [
+          12288,
+          12288,
+          12288,
+          12288
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6269
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 541312,
+        "logical_pages": 2144,
+        "distinct_pages": 656,
+        "page_reuse_ratio": 0.694,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          48,
+          48,
+          48,
+          48
+        ],
+        "group_shared_tokens": [
+          12288,
+          12288,
+          12288,
+          12288
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6269
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 541344,
+        "logical_pages": 2144,
+        "distinct_pages": 656,
+        "page_reuse_ratio": 0.694,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          48,
+          48,
+          48,
+          48
+        ],
+        "group_shared_tokens": [
+          12288,
+          12288,
+          12288,
+          12288
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6269
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 541376,
+        "logical_pages": 2144,
+        "distinct_pages": 656,
+        "page_reuse_ratio": 0.694,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          48,
+          48,
+          48,
+          48
+        ],
+        "group_shared_tokens": [
+          12288,
+          12288,
+          12288,
+          12288
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6269
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 541408,
+        "logical_pages": 2144,
+        "distinct_pages": 656,
+        "page_reuse_ratio": 0.694,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          48,
+          48,
+          48,
+          48
+        ],
+        "group_shared_tokens": [
+          12288,
+          12288,
+          12288,
+          12288
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.6269
+      }
+    ]
+  },
+  {
+    "label": "32k-00-g1",
+    "ctx": 32768,
+    "shared_frac": 0.0,
+    "request_groups": 1,
+    "interleave": false,
+    "samples": 46,
+    "kept": 8,
+    "rows": 13,
+    "seq_tokens": 432939,
+    "logical_pages": 1703,
+    "distinct_pages": 1703,
+    "page_reuse_ratio": 0.0,
+    "group_shared_tokens": [
+      0,
+      0
+    ],
+    "group_coverage": 0.0,
+    "shared_page_fraction_of_reads": 0.0,
+    "stable": true,
+    "raw": [
+      {
+        "rows": 13,
+        "seq_tokens": 432848,
+        "logical_pages": 1703,
+        "distinct_pages": 1703,
+        "page_reuse_ratio": 0.0,
+        "group_size": 8,
+        "groups": 2,
+        "group_shared_pages": [
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      },
+      {
+        "rows": 13,
+        "seq_tokens": 432861,
+        "logical_pages": 1703,
+        "distinct_pages": 1703,
+        "page_reuse_ratio": 0.0,
+        "group_size": 8,
+        "groups": 2,
+        "group_shared_pages": [
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      },
+      {
+        "rows": 13,
+        "seq_tokens": 432874,
+        "logical_pages": 1703,
+        "distinct_pages": 1703,
+        "page_reuse_ratio": 0.0,
+        "group_size": 8,
+        "groups": 2,
+        "group_shared_pages": [
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      },
+      {
+        "rows": 13,
+        "seq_tokens": 432887,
+        "logical_pages": 1703,
+        "distinct_pages": 1703,
+        "page_reuse_ratio": 0.0,
+        "group_size": 8,
+        "groups": 2,
+        "group_shared_pages": [
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      },
+      {
+        "rows": 13,
+        "seq_tokens": 432900,
+        "logical_pages": 1703,
+        "distinct_pages": 1703,
+        "page_reuse_ratio": 0.0,
+        "group_size": 8,
+        "groups": 2,
+        "group_shared_pages": [
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      },
+      {
+        "rows": 13,
+        "seq_tokens": 432913,
+        "logical_pages": 1703,
+        "distinct_pages": 1703,
+        "page_reuse_ratio": 0.0,
+        "group_size": 8,
+        "groups": 2,
+        "group_shared_pages": [
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      },
+      {
+        "rows": 13,
+        "seq_tokens": 432926,
+        "logical_pages": 1703,
+        "distinct_pages": 1703,
+        "page_reuse_ratio": 0.0,
+        "group_size": 8,
+        "groups": 2,
+        "group_shared_pages": [
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      },
+      {
+        "rows": 13,
+        "seq_tokens": 432939,
+        "logical_pages": 1703,
+        "distinct_pages": 1703,
+        "page_reuse_ratio": 0.0,
+        "group_size": 8,
+        "groups": 2,
+        "group_shared_pages": [
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      }
+    ]
+  },
+  {
+    "label": "32k-50-g4",
+    "ctx": 32768,
+    "shared_frac": 0.5,
+    "request_groups": 4,
+    "interleave": false,
+    "samples": 23,
+    "full_batch_samples": 23,
+    "kept": 8,
+    "rows": 32,
+    "seq_tokens": 1065696,
+    "logical_pages": 4192,
+    "distinct_pages": 2400,
+    "page_reuse_ratio": 0.4275,
+    "group_shared_tokens": [
+      16384,
+      16384,
+      16384,
+      16384
+    ],
+    "group_coverage": 1.0,
+    "shared_page_fraction_of_reads": 0.4275,
+    "stable": true,
+    "raw": [
+      {
+        "rows": 32,
+        "seq_tokens": 1065472,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065504,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065536,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065568,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065600,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065632,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065664,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065696,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "group_shared_tokens": [
+          16384,
+          16384,
+          16384,
+          16384
+        ],
+        "group_coverage": 1.0,
+        "shared_page_fraction_of_reads": 0.4275
+      }
+    ]
+  },
+  {
+    "label": "32k-50-g4i",
+    "ctx": 32768,
+    "shared_frac": 0.5,
+    "request_groups": 4,
+    "interleave": true,
+    "samples": 23,
+    "full_batch_samples": 23,
+    "kept": 8,
+    "rows": 32,
+    "seq_tokens": 1065696,
+    "logical_pages": 4192,
+    "distinct_pages": 2400,
+    "page_reuse_ratio": 0.4275,
+    "group_shared_tokens": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "group_coverage": 0.0,
+    "shared_page_fraction_of_reads": 0.0,
+    "stable": true,
+    "raw": [
+      {
+        "rows": 32,
+        "seq_tokens": 1065472,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065504,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065536,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065568,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065600,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065632,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065664,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      },
+      {
+        "rows": 32,
+        "seq_tokens": 1065696,
+        "logical_pages": 4192,
+        "distinct_pages": 2400,
+        "page_reuse_ratio": 0.4275,
+        "group_size": 8,
+        "groups": 4,
+        "group_shared_pages": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_shared_tokens": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "group_coverage": 0.0,
+        "shared_page_fraction_of_reads": 0.0
+      }
+    ]
+  }
+]

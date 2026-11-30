@@ -1,0 +1,353 @@
+{
+  "trace": "/var/tmp/e062_profile_shared/prof2-b32-ctx32768-TP-0.trace.json.gz",
+  "envelope_us": 376444.468,
+  "kernel_duration_sum_us": 365041.822,
+  "activity_union_us": 364112.087,
+  "gpu_busy_pct": 96.72,
+  "gpu_idle_us": 12332.381,
+  "idle_gap_count": 8694,
+  "largest_gaps_us": [
+    751.76,
+    518.293,
+    458.262,
+    430.135,
+    407.798
+  ],
+  "host_op_ms_total": 75.194,
+  "unattributed_kernel_ms": 0.0,
+  "steps": [
+    {
+      "step": "step[DECODE bs=32]",
+      "kernels": 2966,
+      "kernel_ms": 112.992,
+      "gpu_busy_pct_of_step": 1661.25
+    }
+  ],
+  "owners": [
+    {
+      "owner": "name:attn.tl_kernel",
+      "kernels": 72,
+      "kernel_ms": 232.093,
+      "kernel_share_pct": 63.58,
+      "envelope_share_pct": 61.65,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:attn.tl_kernel",
+          232.093
+        ]
+      ]
+    },
+    {
+      "owner": "name:gemm.cutlass",
+      "kernels": 1164,
+      "kernel_ms": 71.058,
+      "kernel_share_pct": 19.47,
+      "envelope_share_pct": 18.88,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:gemm.cutlass",
+          71.058
+        ]
+      ]
+    },
+    {
+      "owner": "name:attn.tl_shared_prefix",
+      "kernels": 72,
+      "kernel_ms": 25.061,
+      "kernel_share_pct": 6.87,
+      "envelope_share_pct": 6.66,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:attn.tl_shared_prefix",
+          25.061
+        ]
+      ]
+    },
+    {
+      "owner": "name:elementwise",
+      "kernels": 4007,
+      "kernel_ms": 14.096,
+      "kernel_share_pct": 3.86,
+      "envelope_share_pct": 3.74,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:elementwise",
+          14.096
+        ]
+      ]
+    },
+    {
+      "owner": "name:attn.decode_kernel",
+      "kernels": 60,
+      "kernel_ms": 7.206,
+      "kernel_share_pct": 1.97,
+      "envelope_share_pct": 1.91,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:attn.decode_kernel",
+          7.206
+        ]
+      ]
+    },
+    {
+      "owner": "name:norm",
+      "kernels": 1428,
+      "kernel_ms": 5.515,
+      "kernel_share_pct": 1.51,
+      "envelope_share_pct": 1.47,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:norm",
+          5.515
+        ]
+      ]
+    },
+    {
+      "owner": "name:other",
+      "kernels": 797,
+      "kernel_ms": 2.363,
+      "kernel_share_pct": 0.65,
+      "envelope_share_pct": 0.63,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:other",
+          2.363
+        ]
+      ]
+    },
+    {
+      "owner": "name:gemm.volta",
+      "kernels": 132,
+      "kernel_ms": 1.324,
+      "kernel_share_pct": 0.36,
+      "envelope_share_pct": 0.35,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:gemm.volta",
+          1.324
+        ]
+      ]
+    },
+    {
+      "owner": "name:conv.cat",
+      "kernels": 264,
+      "kernel_ms": 1.307,
+      "kernel_share_pct": 0.36,
+      "envelope_share_pct": 0.35,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:conv.cat",
+          1.307
+        ]
+      ]
+    },
+    {
+      "owner": "name:conv.kernel",
+      "kernels": 156,
+      "kernel_ms": 1.173,
+      "kernel_share_pct": 0.32,
+      "envelope_share_pct": 0.31,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:conv.kernel",
+          1.173
+        ]
+      ]
+    },
+    {
+      "owner": "name:mlp.act",
+      "kernels": 288,
+      "kernel_ms": 1.123,
+      "kernel_share_pct": 0.31,
+      "envelope_share_pct": 0.3,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:mlp.act",
+          1.123
+        ]
+      ]
+    },
+    {
+      "owner": "name:reduce",
+      "kernels": 48,
+      "kernel_ms": 0.876,
+      "kernel_share_pct": 0.24,
+      "envelope_share_pct": 0.23,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:reduce",
+          0.876
+        ]
+      ]
+    },
+    {
+      "owner": "name:gemm.splitk_reduce",
+      "kernels": 132,
+      "kernel_ms": 0.558,
+      "kernel_share_pct": 0.15,
+      "envelope_share_pct": 0.15,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:gemm.splitk_reduce",
+          0.558
+        ]
+      ]
+    },
+    {
+      "owner": "name:attn.tl_shared_merge",
+      "kernels": 72,
+      "kernel_ms": 0.412,
+      "kernel_share_pct": 0.11,
+      "envelope_share_pct": 0.11,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:attn.tl_shared_merge",
+          0.412
+        ]
+      ]
+    },
+    {
+      "owner": "name:attn.kv_store",
+      "kernels": 132,
+      "kernel_ms": 0.388,
+      "kernel_share_pct": 0.11,
+      "envelope_share_pct": 0.1,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:attn.kv_store",
+          0.388
+        ]
+      ]
+    },
+    {
+      "owner": "name:attn.decode_reduce",
+      "kernels": 60,
+      "kernel_ms": 0.332,
+      "kernel_share_pct": 0.09,
+      "envelope_share_pct": 0.09,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:attn.decode_reduce",
+          0.332
+        ]
+      ]
+    },
+    {
+      "owner": "name:memcpy",
+      "kernels": 72,
+      "kernel_ms": 0.157,
+      "kernel_share_pct": 0.04,
+      "envelope_share_pct": 0.04,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "name:memcpy",
+          0.157
+        ]
+      ]
+    }
+  ],
+  "top_ops": [
+    {
+      "op": "name:attn.tl_kernel",
+      "kernels": 72,
+      "kernel_ms": 232.093
+    },
+    {
+      "op": "name:gemm.cutlass",
+      "kernels": 1164,
+      "kernel_ms": 71.058
+    },
+    {
+      "op": "name:attn.tl_shared_prefix",
+      "kernels": 72,
+      "kernel_ms": 25.061
+    },
+    {
+      "op": "name:elementwise",
+      "kernels": 4007,
+      "kernel_ms": 14.096
+    },
+    {
+      "op": "name:attn.decode_kernel",
+      "kernels": 60,
+      "kernel_ms": 7.206
+    },
+    {
+      "op": "name:norm",
+      "kernels": 1428,
+      "kernel_ms": 5.515
+    },
+    {
+      "op": "name:other",
+      "kernels": 797,
+      "kernel_ms": 2.363
+    },
+    {
+      "op": "name:gemm.volta",
+      "kernels": 132,
+      "kernel_ms": 1.324
+    },
+    {
+      "op": "name:conv.cat",
+      "kernels": 264,
+      "kernel_ms": 1.307
+    },
+    {
+      "op": "name:conv.kernel",
+      "kernels": 156,
+      "kernel_ms": 1.173
+    },
+    {
+      "op": "name:mlp.act",
+      "kernels": 288,
+      "kernel_ms": 1.123
+    },
+    {
+      "op": "name:reduce",
+      "kernels": 48,
+      "kernel_ms": 0.876
+    },
+    {
+      "op": "name:gemm.splitk_reduce",
+      "kernels": 132,
+      "kernel_ms": 0.558
+    },
+    {
+      "op": "name:attn.tl_shared_merge",
+      "kernels": 72,
+      "kernel_ms": 0.412
+    },
+    {
+      "op": "name:attn.kv_store",
+      "kernels": 132,
+      "kernel_ms": 0.388
+    },
+    {
+      "op": "name:attn.decode_reduce",
+      "kernels": 60,
+      "kernel_ms": 0.332
+    },
+    {
+      "op": "name:memcpy",
+      "kernels": 72,
+      "kernel_ms": 0.157
+    }
+  ]
+}

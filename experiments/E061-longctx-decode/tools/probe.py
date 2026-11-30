@@ -268,12 +268,20 @@ def phase_report(batch, key_prefix=""):
     }
 
 
-def case(args, port, spans, ctx, shared_frac, batch):
+def case(args, port, spans, ctx, shared_frac, batch, groups=1):
     if batch is None:
         batch = args.batch
     shared_len = int(ctx * shared_frac)
     unique_len = ctx - shared_len
-    prefix = token_stream(shared_len, seed=args.seed + ctx * 7 + 1)
+    # ``groups`` disjoint shared prefixes of ceil(batch/groups) requests each;
+    # groups=1 means the whole batch shares one prefix.
+    per_group = -(-batch // groups)
+    prefixes = [
+        token_stream(shared_len, seed=args.seed + ctx * 7 + 1 + g)
+        if shared_len
+        else []
+        for g in range(groups)
+    ]
     suffixes = [
         token_stream(unique_len, seed=args.seed + ctx * 7 + 100 + i)
         for i in range(batch)
@@ -282,10 +290,19 @@ def case(args, port, spans, ctx, shared_frac, batch):
         token_stream(args.new_tokens, seed=args.seed + ctx * 7 + 1000 + i)
         for i in range(batch)
     ]
+    # Row -> prefix group. The decode batch keeps submission order, so an
+    # interleaved order puts 8 different prefixes inside one 8-row group.
+    row_prefix = [
+        (i % groups) if args.interleave else (i // per_group)
+        for i in range(batch)
+    ]
 
     harness.flush(port)
     time.sleep(1.5)
     record = {
+        "groups": groups,
+        "interleave": bool(args.interleave),
+        "row_prefix": row_prefix,
         "ctx": ctx,
         "shared_frac": shared_frac,
         "shared_tokens": shared_len,
@@ -302,7 +319,12 @@ def case(args, port, spans, ctx, shared_frac, batch):
     spans.drain()
     started = time.monotonic()
     shared_batch = run_batch(
-        port, [prefix + token_stream(8, seed=args.seed + 5)], max_new=1
+        port,
+        [
+            prefixes[g] + token_stream(8, seed=args.seed + 5 + g)
+            for g in range(groups)
+        ],
+        max_new=1,
     )
     ended = time.monotonic()
     record["warm"]["shared"] = phase_report(shared_batch)
@@ -314,7 +336,12 @@ def case(args, port, spans, ctx, shared_frac, batch):
     spans.drain()
     started = time.monotonic()
     history_batch = run_batch(
-        port, [prefix + suffix for suffix in suffixes], max_new=1
+        port,
+        [
+            prefixes[row_prefix[i]] + suffix
+            for i, suffix in enumerate(suffixes)
+        ],
+        max_new=1,
     )
     ended = time.monotonic()
     record["warm"]["history"] = phase_report(history_batch)
@@ -327,7 +354,8 @@ def case(args, port, spans, ctx, shared_frac, batch):
     # 3. Measured decode: every request extends <=1K new input tokens.
     for rep in range(args.reps):
         prompts = [
-            prefix + suffix + fresh[i] for i, suffix in enumerate(suffixes)
+            prefixes[row_prefix[i]] + suffix + fresh[i]
+            for i, suffix in enumerate(suffixes)
         ]
         spans.drain()
         time.sleep(args.settle)
@@ -449,7 +477,18 @@ def main():
     parser.add_argument(
         "--extra-case",
         default="32768:0.75",
-        help="comma separated ctx:shared_frac[:batch] extra cases",
+        help="comma separated ctx:shared_frac[:batch[:groups]] extra cases",
+    )
+    parser.add_argument(
+        "--interleave",
+        action="store_true",
+        help="round-robin the prefix groups so 8 neighbouring rows differ",
+    )
+    parser.add_argument(
+        "--prefix-groups",
+        type=int,
+        default=1,
+        help="independent shared prefixes in the default cases",
     )
     parser.add_argument("--new-tokens", type=int, default=512)
     parser.add_argument("--decode-tokens", type=int, default=64)
@@ -508,14 +547,18 @@ def main():
                     int(parts[0]),
                     float(parts[1]),
                     int(parts[2]) if len(parts) > 2 else None,
+                    int(parts[3]) if len(parts) > 3 else 1,
                 )
             )
         contexts = [int(value) for value in args.contexts.split(",") if value]
         planned = [
-            (ctx, args.shared_frac, args.batch) for ctx in contexts
+            (ctx, args.shared_frac, args.batch, args.prefix_groups)
+            for ctx in contexts
         ] + cases
-        for ctx, frac, batch in planned:
-            result["cases"].append(case(args, args.port, spans, ctx, frac, batch))
+        for ctx, frac, batch, groups in planned:
+            result["cases"].append(
+                case(args, args.port, spans, ctx, frac, batch, groups)
+            )
             # Flush after every case so a long matrix keeps its finished rows.
             with open(args.out, "w") as stream:
                 json.dump(result, stream, indent=2)

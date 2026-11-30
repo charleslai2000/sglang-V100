@@ -1,0 +1,28 @@
+{
+ "a": "off",
+ "b": "on",
+ "cases": [
+  {
+   "ctx": 16384,
+   "shared_tokens": 8192,
+   "batch": 32,
+   "tokens": 512,
+   "greedy_flips": 0,
+   "max_abs_logprob_delta": 0.01699099999999998,
+   "mean_abs_logprob_delta": 0.003078031250000014,
+   "errors_a": [],
+   "errors_b": []
+  },
+  {
+   "ctx": 32768,
+   "shared_tokens": 16384,
+   "batch": 32,
+   "tokens": 512,
+   "greedy_flips": 0,
+   "max_abs_logprob_delta": 0.0578059999999998,
+   "mean_abs_logprob_delta": 0.003415749999999998,
+   "errors_a": [],
+   "errors_b": []
+  }
+ ]
+}
