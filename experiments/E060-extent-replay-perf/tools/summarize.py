@@ -51,6 +51,17 @@ def main():
             f"{legacy['startup_s'] / current['startup_s']:.1f}x |"
         )
 
+    parser = load("backend_parser_ab_32m.json")
+    if parser:
+        print("\n## Parser isolation, same replay and frame reuse (`backend_parser_ab_32m.json`)\n")
+        print("| implementation | startup s | entries |")
+        print("|---|---|---|")
+        for leg in parser["legs"]:
+            print(
+                f"| {leg['implementation']} | {leg['startup_s']:.2f} | "
+                f"{leg['entries']} |"
+            )
+
     print("\n## Real server startup (`server_boot_ab_paired.json`, same restored fixture)\n")
     print("| leg | ready | wall s | peak MiB | cleanup GPU MiB |")
     print("|---|---|---|---|---|")

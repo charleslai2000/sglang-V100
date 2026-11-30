@@ -1,0 +1,24 @@
+{
+  "fixture": "new on-disk WAL fixture shaped like E059; not the deleted original store",
+  "data_file_size_bytes": 20000000000,
+  "data_file_allocated_bytes": 0,
+  "wal_bytes": 34623000,
+  "wal_frames": 85500,
+  "wal_generation": 1,
+  "legs": [
+    {
+      "implementation": "current",
+      "startup_s": 23.520401006011525,
+      "entries": 750000,
+      "next_batch_id": 7501,
+      "wal_generation": 1
+    },
+    {
+      "implementation": "current-quadratic-parser",
+      "startup_s": 239.15409607300535,
+      "entries": 750000,
+      "next_batch_id": 7501,
+      "wal_generation": 1
+    }
+  ]
+}

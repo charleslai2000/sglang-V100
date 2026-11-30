@@ -77,13 +77,16 @@ E059 harness 的停服改为先 SIGTERM 服务器进程树根、窗口内仍未�
 | Extent backend，20 GB sparse data + 2.2 MiB WAL | 9.67 s | 2.18 s | 4.4×，50,000 entries / next batch id 相同 |
 | Extent backend，20 GB sparse data + 33.0 MiB WAL | 1,374.13 s | 21.05 s | 65.3×，750,000 entries / next batch id 相同 |
 | replay 相同、关闭活动帧复用 | — | 32.88 s vs 22.80 s | 帧复用节省约 10.1 s |
+| replay/复用相同、仅换回旧 WAL parser | 239.15 s | 23.52 s | 10.2×，750,000 entries 相同 |
 | 真实 server，20 GB / 85,500 帧同一 restored fixture | 1,765.7 s | 103.1 s | 配对顺序运行，stop 后两腿 GPU 均为 3 MiB |
 | Decode GPU span，32K cached prefix | — | median 13.63 ms / P90 13.67 ms | DeviceTimer/FPM，31 spans |
 
-修复前的当前实现 startup 曾测得 227.71 s；profiling 显示其中约 210.61 s
-消耗在逐帧复制剩余 WAL。memoryview parser 后 backend 未插桩启动为 21.05 s。
-对比 profile 记录详见 `evidence/backend_current.prof.txt`；插桩总时长 37.64 s，
-不与未插桩 wall time 混用。
+已提交 commit `1e5450e0a0` 的信息把 227.71 s 与 21.05 s 直接并列，这是不严谨的：
+227.71 s 来自启用 cProfile 的 run，不能与未插桩 wall time 相比。后续补做了
+**无插桩**的同代码对照（`evidence/backend_parser_ab_32m.json`）：在同一 replay
+与帧复用实现下，仅把 parser 换回旧实现即 23.52 s → 239.15 s，恢复条数
+750,000 与 next batch id 7501 完全一致。profiling 记录仍保留在
+`evidence/backend_current.prof.txt`（插桩总时长 37.64 s，不与 wall time 混用）。
 
 ## 最终配置
 

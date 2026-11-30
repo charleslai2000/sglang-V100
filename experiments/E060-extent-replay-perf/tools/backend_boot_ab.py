@@ -116,7 +116,34 @@ def boot_once(implementation, profile_path=None):
     original_iter = backend_module.iter_segment_frames
     original_startup = backend_module.ExtentFileBackend._startup_metadata
     original_open = backend_module.ExtentFileBackend._open_active_wal
-    if implementation == "current-no-reuse":
+    if implementation == "current-quadratic-parser":
+        # Isolate the parser fix: current replay and recovery-frame reuse, but
+        # the pre-E060 iter_segment_frames that copied the remaining WAL tail
+        # per frame. Unprofiled, so it is directly comparable to "current".
+        def legacy_parser(*args, **kwargs):
+            frames = legacy.iter_segment_frames(*args, **kwargs)
+            tail = frames.torn_tail
+            return metadata.SegmentFrames(
+                [
+                    metadata.WalFrame(
+                        frame.frame_type,
+                        frame.seq,
+                        frame.payload,
+                        frame.offset,
+                        frame.consumed,
+                    )
+                    for frame in frames
+                ],
+                None
+                if tail is None
+                else metadata.TornTail(
+                    tail.last_valid_offset, tail.offset, tail.reason
+                ),
+            )
+
+        backend_module.replay_records = metadata.replay_records
+        backend_module.iter_segment_frames = legacy_parser
+    elif implementation == "current-no-reuse":
         def startup_without_reuse(instance):
             original_startup(instance)
             for name in (
@@ -210,6 +237,11 @@ def main():
         action="store_true",
         help="also time the indexed replay with active-WAL frame reuse disabled",
     )
+    parser.add_argument(
+        "--measure-parser",
+        action="store_true",
+        help="also time the indexed replay with the pre-E060 WAL parser",
+    )
     args = parser.parse_args()
     global BOOT_DIR
     BOOT_DIR = os.path.abspath(args.dir)
@@ -238,6 +270,8 @@ def main():
         )
         if args.measure_reuse:
             implementations.append("current-no-reuse")
+        if args.measure_parser:
+            implementations.append("current-quadratic-parser")
         for implementation in implementations:
             restore_metadata(backup, meta_files)
             leg = boot_once(implementation)
