@@ -1089,6 +1089,11 @@ class ExtentFileBackend(HiCacheStorage):
         self._wal_recovered_next_seq = max(
             replay.seen_max_seq, state.checkpoint_lsn
         ) + 1
+        active_index = active_generation - wal_range.generations.start
+        active_frames = segment_frames[active_index]
+        self._wal_recovered_active_generation = active_generation
+        self._wal_recovered_active_frames = active_frames
+        self._wal_recovered_max_batch_id = replay.max_batch_id
 
         persisted = state
         persisted.namespace_epoch = self._new_nonzero_epoch()
@@ -1113,10 +1118,21 @@ class ExtentFileBackend(HiCacheStorage):
         path = segment_path(self._storage_dir, self.config_suffix, generation)
         fd = os.open(path, os.O_RDWR)
         try:
-            frames = iter_segment_frames(fd, active=True)
-            if frames.torn_tail is not None:
-                repair_active_tail(path, frames.torn_tail.last_valid_offset)
+            recovered_generation = getattr(
+                self, "_wal_recovered_active_generation", None
+            )
+            if recovered_generation == generation:
+                frames = self._wal_recovered_active_frames
+                recovered_max_batch_id = self._wal_recovered_max_batch_id
+                del self._wal_recovered_active_generation
+                del self._wal_recovered_active_frames
+                del self._wal_recovered_max_batch_id
+            else:
                 frames = iter_segment_frames(fd, active=True)
+                recovered_max_batch_id = None
+                if frames.torn_tail is not None:
+                    repair_active_tail(path, frames.torn_tail.last_valid_offset)
+                    frames = iter_segment_frames(fd, active=True)
             self._wal_fd = fd
             self._wal_generation = generation
             self._wal_offset = os.fstat(fd).st_size
@@ -1128,15 +1144,27 @@ class ExtentFileBackend(HiCacheStorage):
             self._stats["wal_active_bytes"] = max(
                 0, self._wal_offset - SEGMENT_HEADER_SIZE
             )
-            max_batch_id = 0
-            for frame in frames:
-                if frame.frame_type == FRAME_SET:
-                    max_batch_id = max(max_batch_id, decode_set_payload(frame.payload).batch_id)
-                elif frame.frame_type == FRAME_BATCH_COMMIT:
-                    max_batch_id = max(
-                        max_batch_id,
-                        decode_batch_commit_payload(frame.payload).batch_id,
-                    )
+            # Startup replay already decoded every frame; reuse that result.
+            # Runtime checkpoint rotation creates an empty active segment, so
+            # this fallback remains bounded to that new segment.
+            if recovered_max_batch_id is not None:
+                max_batch_id = recovered_max_batch_id
+            elif frames:
+                max_batch_id = 0
+                for frame in frames:
+                    if frame.frame_type == FRAME_SET:
+                        max_batch_id = max(
+                            max_batch_id, decode_set_payload(frame.payload).batch_id
+                        )
+                    elif frame.frame_type == FRAME_BATCH_COMMIT:
+                        max_batch_id = max(
+                            max_batch_id,
+                            decode_batch_commit_payload(frame.payload).batch_id,
+                        )
+            else:
+                # Runtime checkpoint rotation opens an empty segment. Preserve
+                # the monotonic allocator rather than resetting it to batch 1.
+                max_batch_id = max(0, self._next_batch_id - 1)
             self._next_batch_id = max_batch_id + 1
         except Exception:
             os.close(fd)

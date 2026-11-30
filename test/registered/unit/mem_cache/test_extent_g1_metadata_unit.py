@@ -608,6 +608,37 @@ class TestRecoveryPersistence(CustomTestCase):
         )
         self.assertEqual(result.complete_groups, ((_EPOCH, 7),))
 
+    def test_drop_slot_removes_only_staged_members_and_invalidates_group(self):
+        records = self._group_records()
+        records[0] = (
+            FRAME_SET,
+            records[0][1],
+            encode_set_payload(
+                SetPayload(
+                    _EPOCH,
+                    7,
+                    10,
+                    0,
+                    1,
+                    [SetEntry(b"group-kv", 0, 0, 10, 1, 0)],
+                )
+            ),
+        )
+        records[-1] = (
+            FRAME_GROUP_COMMIT,
+            records[-1][1],
+            encode_group_commit_payload(GroupCommitPayload(_EPOCH, 7, 2)),
+        )
+        dropped = (
+            FRAME_DROP_SLOT,
+            len(records) + 1,
+            encode_drop_slot_payload(DropSlotPayload(0, 2)),
+        )
+        result = replay_records(records + [dropped], num_slots=2)
+        self.assertEqual(result.entries, [])
+        self.assertEqual(result.complete_groups, ())
+        self.assertEqual(result.generations[0], 2)
+
     def test_group_commit_early_marker_does_not_match_later_members(self):
         records = self._group_records(include_group_commit=False)
         early = (

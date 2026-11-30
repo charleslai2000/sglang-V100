@@ -24,6 +24,9 @@ register_cpu_ci(est_time=20, suite="base-a-test-cpu")
 
 import os
 import shutil
+import signal
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -1434,6 +1437,80 @@ class TestExtentV1(ExtentBackendTestBase):
         targets = [bytearray(len(value)) for value in post_values]
         self._assert_pages_equal(self.backend.batch_get(post_keys, targets), post_values)
 
+    def test_sigkill_recovers_durable_wal_without_close_checkpoint(self):
+        self.backend.close()
+        self.backend = None
+        script = r'''
+import os
+import signal
+import sys
+from sglang.srt.mem_cache.hicache_storage import HiCacheStorageConfig
+from sglang.srt.mem_cache.storage.extent.extent_file_backend import ExtentFileBackend
+config = HiCacheStorageConfig(
+    tp_rank=0, tp_size=1, pp_rank=0, pp_size=1, attn_cp_rank=0, attn_cp_size=1,
+    is_mla_model=False, enable_storage_metrics=False, is_page_first_layout=True,
+    model_name="testmodel",
+    extra_config={"storage_dir": sys.argv[1], "extent_size": "16Ki", "file_size": "64Ki"},
+)
+backend = ExtentFileBackend(config)
+assert backend.set("sigkill-durable", bytes(range(64)))
+os.kill(os.getpid(), signal.SIGKILL)
+'''
+        process = subprocess.run(
+            [sys.executable, "-c", script, self.tmpdir],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(process.returncode, -signal.SIGKILL, process.stderr.decode())
+        self.backend = ExtentFileBackend(
+            _make_config(
+                extra_config={
+                    "storage_dir": self.tmpdir,
+                    "extent_size": "16Ki",
+                    "file_size": "64Ki",
+                }
+            )
+        )
+        self.assertTrue(self.backend.exists("sigkill-durable"))
+        restored = bytearray(64)
+        self.assertIs(
+            self.backend.get("sigkill-durable", target_location=restored), restored
+        )
+        self.assertEqual(restored, bytes(range(64)))
+
+    def test_replay_restores_max_batch_id_and_checkpoint_keeps_it_monotonic(self):
+        self.assertTrue(self.backend.set("batch-before-checkpoint", self._page_bytes(21)))
+        last_batch_id = self.backend._next_batch_id - 1
+        self.backend._constructor_complete = False
+        self.backend.close()
+        self.backend = ExtentFileBackend(
+            _make_config(
+                extra_config={
+                    "storage_dir": self.tmpdir,
+                    "extent_size": "16Ki",
+                    "file_size": "64Ki",
+                }
+            )
+        )
+        self.assertEqual(self.backend._next_batch_id, last_batch_id + 1)
+        self.assertTrue(self.backend.checkpoint())
+        self.assertTrue(self.backend.set("batch-after-checkpoint", self._page_bytes(22)))
+        self.backend._constructor_complete = False
+        self.backend.close()
+        self.backend = ExtentFileBackend(
+            _make_config(
+                extra_config={
+                    "storage_dir": self.tmpdir,
+                    "extent_size": "16Ki",
+                    "file_size": "64Ki",
+                }
+            )
+        )
+        self.assertTrue(self.backend.exists("batch-before-checkpoint"))
+        self.assertTrue(self.backend.exists("batch-after-checkpoint"))
+
     def test_close_checkpoint_reopens_entries(self):
         keys = self._write_keys(3)
         self.backend.close()
@@ -2175,7 +2252,7 @@ class TestExtentV1V2KeyScope(ExtentBackendTestBase):
     Bug regression (3090 M3, storage_hit=0 for every prefetch): the engine
     writes pages through v1 batch_set (raw keys, backup_thread) but runs the
     hit query through v2 batch_exists_v2 (hybrid _storage_hit_query), which
-    scopes keys with config_suffix (e.g. "_qwen3.5-9b-gptq_0_1").  The v1
+    scopes keys with config_suffix (e.g. "_qwen3.5-9b-gptq_0_1_pf").  The v1
     surface used to look up bare keys, so the v2 query never matched anything
     the engine had written.  HiCacheFile applies the suffix on both v1 and v2;
     ExtentFileBackend must too.
@@ -2183,7 +2260,8 @@ class TestExtentV1V2KeyScope(ExtentBackendTestBase):
 
     def _engine_style_backend(self) -> ExtentFileBackend:
         # Same HiCacheStorageConfig fields the engine passes, with the
-        # Qwen3.5-9B model name of the 3090 repro: suffix "_qwen3.5-9b-gptq_0_1".
+        # Qwen3.5-9B model name of the 3090 repro: TP/PP identity followed by
+        # the E055 layout identity: "_qwen3.5-9b-gptq_0_1_pf".
         backend = ExtentFileBackend(
             _make_config(
                 model_name="qwen3.5-9b-gptq",
@@ -2194,7 +2272,7 @@ class TestExtentV1V2KeyScope(ExtentBackendTestBase):
                 },
             )
         )
-        self.assertEqual(backend.config_suffix, "_qwen3.5-9b-gptq_0_1")
+        self.assertEqual(backend.config_suffix, "_qwen3.5-9b-gptq_0_1_pf")
         return backend
 
     def _transfer(self, name, keys, indices=None, hit_policy=None):
@@ -2300,8 +2378,10 @@ class TestExtentV1V2KeyScope(ExtentBackendTestBase):
             backend.close()
 
     def test_cross_path_hits_with_minimal_suffix(self):
-        # The minimal suffix ("_" with an empty model name) must behave the
-        # same: key scoping must not depend on suffix length or content.
+        # The minimal suffix ("_" base with an empty model name) must behave the
+        # same: key scoping must not depend on suffix length or content.  The
+        # layout identity appended by E055 is part of that suffix by design, so
+        # page-first and page-last stores never share a data file.
         backend = ExtentFileBackend(
             _make_config(
                 model_name="",
@@ -2314,7 +2394,7 @@ class TestExtentV1V2KeyScope(ExtentBackendTestBase):
             )
         )
         try:
-            self.assertEqual(backend.config_suffix, "_")
+            self.assertEqual(backend.config_suffix, "__pf")
             keys = self._make_keys(2)
             values = [self._page_bytes(i) for i in range(2)]
             self.assertTrue(backend.batch_set(keys, values))

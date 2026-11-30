@@ -1321,6 +1321,7 @@ class ReplayResult:
     seen_max_seq: int
     clear_epochs: Tuple[int, ...] = ()
     dropped_tail: Optional[TornTail] = None
+    max_batch_id: int = 0
 
 
 def _state_value(state, name, default):
@@ -1349,13 +1350,7 @@ def replay_records(
     *,
     num_slots: Optional[int] = None,
 ) -> ReplayResult:
-    """Replay a validated frame stream with all-or-nothing batch/group rules.
-
-    The function deliberately returns allocator-shaped plain state and imports no
-    allocator/backend code.  ``checkpoint_state`` may be a ``ManifestState`` or
-    a dict containing its corresponding arrays.
-    """
-
+    """Replay WAL frames with indexed group and slot invalidation."""
     generations = list(_state_value(checkpoint_state, "generations", []))
     if num_slots is None:
         num_slots = _state_value(checkpoint_state, "num_slots", len(generations))
@@ -1373,86 +1368,146 @@ def replay_records(
         )
 
     installed: Dict[bytes, ManifestEntry] = {}
+    installed_by_slot: Dict[int, Set[bytes]] = {}
     for entry in _state_value(checkpoint_state, "entries", []):
+        previous = installed.get(entry.storage_key)
+        if previous is not None:
+            prior_slot_keys = installed_by_slot.get(previous.extent_id)
+            if prior_slot_keys is not None:
+                prior_slot_keys.discard(entry.storage_key)
+                if not prior_slot_keys:
+                    del installed_by_slot[previous.extent_id]
         installed[entry.storage_key] = entry
-    staged: Dict[int, List[Tuple[SetPayload, SetEntry]]] = {}
+        installed_by_slot.setdefault(entry.extent_id, set()).add(entry.storage_key)
+    # ``staged`` keeps member ids (WAL order per batch); ``member_data`` holds
+    # the payload/entry a member id refers to. Unique ids mean a DROP_SLOT only
+    # touches that slot's members instead of rescanning every staged batch, and
+    # each batch's member list is the single source of insertion order.
+    staged: Dict[int, List[int]] = {}
+    group_members: Dict[Tuple[bytes, int], Dict[int, List[int]]] = {}
+    batch_groups: Dict[int, Set[Tuple[bytes, int]]] = {}
+    batch_order: Dict[int, int] = {}
+    slot_members: Dict[int, Set[int]] = {}
+    member_data: List[Tuple[int, SetPayload, SetEntry]] = []
+    member_active: List[bool] = []
+    batch_active_count: Dict[int, int] = {}
+    next_batch_order = 0
+
     batch_complete = set()
-    # A commit closes a batch.  SET frames arriving after that point must not
-    # make the batch complete retroactively during the final fold.
     batch_commit_seen = set()
     batch_invalid = set()
     group_complete = set()
-    # ``None`` is a permanently rejected group; a list is the exact member
-    # snapshot present when GROUP_COMMIT was replayed.  Keeping that snapshot
-    # is the temporal barrier: later frames cannot repair an early marker.
     group_states: Dict[
         Tuple[bytes, int], Optional[List[Tuple[SetPayload, SetEntry]]]
     ] = {}
+    groups_by_slot: Dict[int, Set[Tuple[bytes, int]]] = {}
     clear_epochs = []
     expected_seq = _state_value(checkpoint_state, "checkpoint_lsn", 0) + 1
     max_seq = expected_seq - 1
+    max_batch_id = 0
+
+    def invalidate_group(group: Tuple[bytes, int]) -> None:
+        snapshot = group_states.get(group)
+        if snapshot is None:
+            return
+        group_states[group] = None
+        group_complete.discard(group)
+        for _, entry in snapshot:
+            slot_groups = groups_by_slot.get(entry.extent_id)
+            if slot_groups is not None:
+                slot_groups.discard(group)
+                if not slot_groups:
+                    del groups_by_slot[entry.extent_id]
+
+    def drop_batch(batch_id: int) -> None:
+        for member_id in staged.pop(batch_id, ()):
+            if not member_active[member_id]:
+                continue
+            member_active[member_id] = False
+            slot = member_data[member_id][2].extent_id
+            members = slot_members.get(slot)
+            if members is not None:
+                members.discard(member_id)
+                if not members:
+                    del slot_members[slot]
+        batch_order.pop(batch_id, None)
+        batch_active_count.pop(batch_id, None)
+        for group in batch_groups.pop(batch_id, ()):
+            per_batch = group_members.get(group)
+            if per_batch is not None:
+                per_batch.pop(batch_id, None)
+                if not per_batch:
+                    del group_members[group]
 
     def remove_slot(slot: int) -> None:
-        for key, entry in list(installed.items()):
-            if entry.extent_id == slot:
-                del installed[key]
-        for batch, values in list(staged.items()):
-            kept = [
-                (payload, entry)
-                for payload, entry in values
-                if entry.extent_id != slot
-            ]
-            if kept:
-                staged[batch] = kept
-            else:
-                del staged[batch]
+        for key in installed_by_slot.pop(slot, ()):
+            installed.pop(key, None)
+        for member_id in slot_members.pop(slot, ()):
+            if not member_active[member_id]:
+                continue
+            member_active[member_id] = False
+            batch_id = member_data[member_id][0]
+            batch_active_count[batch_id] -= 1
+            if batch_active_count[batch_id] == 0:
+                drop_batch(batch_id)
+        for group in groups_by_slot.pop(slot, ()):
+            invalidate_group(group)
         slot_bytes[slot] = 0
         cursors[slot] = 0
 
     def clear_index() -> None:
         installed.clear()
+        installed_by_slot.clear()
         staged.clear()
+        group_members.clear()
+        batch_groups.clear()
+        batch_order.clear()
+        slot_members.clear()
+        member_data.clear()
+        member_active.clear()
+        batch_active_count.clear()
+        groups_by_slot.clear()
         for index in range(num_slots):
             slot_bytes[index] = 0
             cursors[index] = 0
 
     for record in records:
         if isinstance(record, SegmentFrames):
-            if record.torn_tail is not None:
-                # The caller must repair before appending; replay still returns
-                # the valid prefix and retains explicit tail evidence.
-                torn_tail = record.torn_tail
-            else:
-                torn_tail = None
+            torn_tail = record.torn_tail
             iterable = record
         else:
-            iterable = (record,)
             torn_tail = None
+            iterable = (record,)
         for item in iterable:
             frame_type, seq, payload = _frame_parts(item)
             if expected_seq is not None and seq != expected_seq:
                 raise RecoveryError(
                     f"WAL sequence discontinuity: expected {expected_seq}, got {seq}",
-                    lsn=seq,
-                    failure_class="wal-sequence",
+                    lsn=seq, failure_class="wal-sequence",
                 )
             expected_seq = seq + 1
             max_seq = max(max_seq, seq)
             try:
                 if frame_type == FRAME_SET:
                     decoded = decode_set_payload(payload)
+                    max_batch_id = max(max_batch_id, decoded.batch_id)
                     if decoded.batch_id in batch_commit_seen:
                         batch_complete.discard(decoded.batch_id)
                         batch_invalid.add(decoded.batch_id)
-                    grouped = (decoded.group_epoch, decoded.group_seq)
-                    if grouped != (b"\x00" * 16, 0) and grouped in group_states:
-                        # A member after GROUP_COMMIT is reordered data, not a
-                        # late contribution that can extend the group.
-                        group_states[grouped] = None
-                        group_complete.discard(grouped)
-                    values = staged.setdefault(decoded.batch_id, [])
+                    group = (decoded.group_epoch, decoded.group_seq)
+                    if group != (b"\x00" * 16, 0) and group in group_states:
+                        invalidate_group(group)
+                    if decoded.batch_id not in staged:
+                        batch_order[decoded.batch_id] = next_batch_order
+                        next_batch_order += 1
                     if decoded.member_index >= decoded.member_count:
                         raise MetadataError("SET member_index outside member_count")
+                    if group != (b"\x00" * 16, 0):
+                        group_members.setdefault(group, {}).setdefault(
+                            decoded.batch_id, []
+                        )
+                        batch_groups.setdefault(decoded.batch_id, set()).add(group)
+                    members = staged.setdefault(decoded.batch_id, [])
                     for entry in decoded.entries:
                         if entry.extent_id >= num_slots:
                             raise MetadataError("SET slot outside checkpoint geometry")
@@ -1460,11 +1515,25 @@ def replay_records(
                             raise MetadataError(
                                 "SET generation is older than restored generation"
                             )
-                        values.append((decoded, entry))
+                        member_id = len(member_data)
+                        member_data.append((decoded.batch_id, decoded, entry))
+                        member_active.append(True)
+                        members.append(member_id)
+                        batch_active_count[decoded.batch_id] = (
+                            batch_active_count.get(decoded.batch_id, 0) + 1
+                        )
+                        slot_members.setdefault(entry.extent_id, set()).add(member_id)
+                        if group != (b"\x00" * 16, 0):
+                            group_members[group][decoded.batch_id].append(member_id)
                 elif frame_type == FRAME_BATCH_COMMIT:
                     decoded = decode_batch_commit_payload(payload)
+                    max_batch_id = max(max_batch_id, decoded.batch_id)
                     batch_commit_seen.add(decoded.batch_id)
-                    values = staged.get(decoded.batch_id, [])
+                    values = [
+                        (member_data[member_id][1], member_data[member_id][2])
+                        for member_id in staged.get(decoded.batch_id, ())
+                        if member_active[member_id]
+                    ]
                     grouped = {
                         (set_payload.group_epoch, set_payload.group_seq)
                         for set_payload, _ in values
@@ -1472,22 +1541,14 @@ def replay_records(
                         != (b"\x00" * 16, 0)
                     }
                     if any(group in group_states for group in grouped):
-                        # BATCH_COMMIT after GROUP_COMMIT is also a reordered
-                        # member and invalidates that group permanently.
                         for group in grouped:
-                            group_states[group] = None
-                            group_complete.discard(group)
+                            invalidate_group(group)
                     if decoded.batch_id not in batch_invalid:
-                        member_indexes = {
-                            set_payload.member_index for set_payload, _ in values
-                        }
-                        declared_counts = {
-                            set_payload.member_count
-                            for set_payload, _ in values
-                        }
+                        member_indexes = {p.member_index for p, _ in values}
+                        declared_counts = {p.member_count for p, _ in values}
                         if (
                             decoded.member_count > 0
-                            and len(values) > 0
+                            and values
                             and declared_counts == {decoded.member_count}
                             and member_indexes == set(range(decoded.member_count))
                         ):
@@ -1495,45 +1556,37 @@ def replay_records(
                 elif frame_type == FRAME_GROUP_COMMIT:
                     decoded = decode_group_commit_payload(payload)
                     group = (decoded.group_epoch, decoded.group_seq)
+                    indexed = group_members.get(group, {})
+                    ordered = sorted(indexed, key=batch_order.__getitem__)
                     if group in group_states:
-                        # Preserve the existing idempotent duplicate behavior
-                        # for an identical valid marker.  Any differing or
-                        # otherwise invalid duplicate fails closed.
                         previous = group_states[group]
                         if previous is None:
                             continue
                         current = [
-                            (set_payload, entry)
-                            for batch_id, values in staged.items()
-                            if batch_id in batch_complete
-                            for set_payload, entry in values
-                            if (set_payload.group_epoch, set_payload.group_seq) == group
+                            (member_data[mid][1], member_data[mid][2])
+                            for batch in ordered
+                            if batch in batch_complete
+                            for mid in indexed[batch]
+                            if member_active[mid]
                         ]
                         if len(current) != decoded.member_count or current != previous:
                             group_states[group] = None
                             group_complete.discard(group)
                         continue
-
                     group_batches = {
-                        batch_id
-                        for batch_id, values in staged.items()
-                        if any(
-                            (set_payload.group_epoch, set_payload.group_seq) == group
-                            for set_payload, _ in values
-                        )
+                        batch
+                        for batch in ordered
+                        if any(member_active[mid] for mid in indexed[batch])
                     }
                     group_values = [
-                        (set_payload, entry)
-                        for batch_id, values in staged.items()
-                        if batch_id in batch_complete
-                        for set_payload, entry in values
-                        if (set_payload.group_epoch, set_payload.group_seq) == group
+                        (member_data[mid][1], member_data[mid][2])
+                        for batch in ordered
+                        if batch in batch_complete
+                        for mid in indexed[batch]
+                        if member_active[mid]
                     ]
                     has_uncommitted_member = any(
-                        (set_payload.group_epoch, set_payload.group_seq) == group
-                        and batch_id not in batch_complete
-                        for batch_id, values in staged.items()
-                        for set_payload, _ in values
+                        batch not in batch_complete for batch in group_batches
                     )
                     if (
                         not group_values
@@ -1547,6 +1600,8 @@ def replay_records(
                     else:
                         group_states[group] = group_values
                         group_complete.add(group)
+                        for _, entry in group_values:
+                            groups_by_slot.setdefault(entry.extent_id, set()).add(group)
                 elif frame_type == FRAME_DROP_SLOT:
                     decoded = decode_drop_slot_payload(payload)
                     if (
@@ -1560,12 +1615,6 @@ def replay_records(
                         )
                     generations[decoded.slot] = decoded.new_generation
                     remove_slot(decoded.slot)
-                    for group, values in list(group_states.items()):
-                        if values is not None and any(
-                            entry.extent_id == decoded.slot for _, entry in values
-                        ):
-                            group_states[group] = None
-                            group_complete.discard(group)
                 elif frame_type == FRAME_CLEAR:
                     clear_epochs.append(decode_clear_payload(payload))
                     clear_index()
@@ -1584,14 +1633,14 @@ def replay_records(
                 ) from exc
 
     complete_entries: List[ManifestEntry] = []
-    for batch_id, values in staged.items():
+    for batch_id, members in staged.items():
         if batch_id not in batch_complete:
             continue
-        for payload, entry in values:
-            grouped = (payload.group_epoch, payload.group_seq)
-            if grouped != (b"\x00" * 16, 0):
-                # Grouped entries are folded from the commit-time snapshot
-                # below, never from a later final-state cardinality match.
+        for member_id in members:
+            if not member_active[member_id]:
+                continue
+            _, payload, entry = member_data[member_id]
+            if (payload.group_epoch, payload.group_seq) != (b"\x00" * 16, 0):
                 continue
             complete_entries.append(
                 ManifestEntry(
@@ -1605,7 +1654,7 @@ def replay_records(
                     group_seq=payload.group_seq,
                 )
             )
-    for group, values in group_states.items():
+    for values in group_states.values():
         if values is None:
             continue
         for payload, entry in values:
@@ -1621,7 +1670,6 @@ def replay_records(
                     group_seq=payload.group_seq,
                 )
             )
-    # A later SET for a key is the deterministic WAL-order winner.
     for entry in complete_entries:
         installed[entry.storage_key] = entry
     for index in range(num_slots):
@@ -1643,6 +1691,7 @@ def replay_records(
         seen_max_seq=max_seq,
         clear_epochs=tuple(clear_epochs),
         dropped_tail=locals().get("torn_tail"),
+        max_batch_id=max_batch_id,
     )
 
 
