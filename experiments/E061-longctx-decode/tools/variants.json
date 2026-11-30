@@ -1,0 +1,71 @@
+[
+  {
+    "label": "v_no_lean",
+    "env": {
+      "SGLANG_DISABLE_LEAN_ATTENTION": "1"
+    },
+    "contexts": "32768",
+    "extra": "",
+    "reps": 3
+  },
+  {
+    "label": "v_force_lean",
+    "args": [
+      "--enable-lean-attention"
+    ],
+    "contexts": "32768",
+    "extra": "",
+    "reps": 3
+  },
+  {
+    "label": "v_lean_mult2",
+    "env": {
+      "SGLANG_FORCE_LEAN_GRID_CU_MULT": "2.0"
+    },
+    "contexts": "32768",
+    "extra": "",
+    "reps": 3
+  },
+  {
+    "label": "v_splitk4",
+    "args": [
+      "--triton-attention-num-kv-splits",
+      "4"
+    ],
+    "contexts": "32768",
+    "extra": "",
+    "reps": 3
+  },
+  {
+    "label": "v_splitk16",
+    "args": [
+      "--triton-attention-num-kv-splits",
+      "16"
+    ],
+    "contexts": "32768",
+    "extra": "",
+    "reps": 3
+  },
+  {
+    "label": "v_static_splits16",
+    "env": {
+      "SGLANG_TRITON_DECODE_ATTN_STATIC_KV_SPLITS": "1"
+    },
+    "args": [
+      "--triton-attention-num-kv-splits",
+      "16"
+    ],
+    "contexts": "32768",
+    "extra": "",
+    "reps": 3
+  },
+  {
+    "label": "v_tl_decode",
+    "env": {
+      "SGLANG_TL_DECODE": "1"
+    },
+    "contexts": "1024,8192,16384,32768",
+    "extra": "32768:0.75,32768:0.5:8,8192:0.5:8,32768:0.5:1",
+    "reps": 3
+  }
+]
