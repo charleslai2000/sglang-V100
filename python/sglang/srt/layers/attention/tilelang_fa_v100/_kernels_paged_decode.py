@@ -326,6 +326,7 @@ def get_paged_decode_kernels(
     e5m2_kv: bool = False,
     min_tokens_per_split: int | None = None,
     block_m: int | None = None,
+    threads: int | None = None,
 ):
     assert heads % heads_kv == 0
     if min_tokens_per_split is None:
@@ -337,7 +338,13 @@ def get_paged_decode_kernels(
         block_m = int(os.environ.get("SGLANG_V100_DECODE_BLOCK_M", "64"))
     if block_m not in (16, 32, 64):
         raise ValueError("SGLANG_V100_DECODE_BLOCK_M must be 16, 32, or 64")
-    threads = block_m * 4
+    if threads is None:
+        threads = block_m * 4
+        threads_override = os.environ.get("SGLANG_V100_DECODE_THREADS")
+        if threads_override is not None:
+            threads = int(threads_override)
+    if threads % 32 or threads <= 0:
+        raise ValueError("decode threads must be a positive multiple of 32")
     key = (
         batch,
         heads,

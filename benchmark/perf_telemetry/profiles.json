@@ -84,6 +84,18 @@
         "conv.kernel"
       ],
       [
+        "main_kernel",
+        "attn.tl_kernel"
+      ],
+      [
+        "_lean_attention_decode_kernel",
+        "attn.lean_decode"
+      ],
+      [
+        "tl_paged",
+        "attn.tl_decode"
+      ],
+      [
         "_fwd_grouped_kernel_stage1",
         "attn.decode_kernel"
       ],
@@ -170,6 +182,14 @@
       [
         "memset",
         "memset"
+      ],
+      [
+        "mamba_ssm",
+        "conv.kernel"
+      ],
+      [
+        "_causal_conv1d",
+        "conv.kernel"
       ]
     ],
     "step_prefix": "step["

@@ -25,6 +25,29 @@ _TL_VERIFY_MAX_TOKENS = 10
 _TL_VERIFY_ENABLED = os.environ.get("SGLANG_TL_VERIFY", "0") == "1"
 _TL_PREFILL_DEBUG = os.environ.get("SGLANG_TL_PREFILL_DEBUG", "0") == "1"
 
+# ---- E061: TileLang SM70 FP16 FULL decode (opt-in) ----------------------
+# Off unless requested. The Triton grouped split-KV kernel stays the default;
+# on V100 the TileLang grouped decoder reaches the fp16 tensor cores while the
+# Triton grouped decode runs on the FMA path, which is worth ~1.7x on the
+# per-layer attention kernel at 32K context / b32 (E061).
+_TL_DECODE_ENABLED = os.environ.get("SGLANG_TL_DECODE", "0") == "1"
+# Exact decode batch sizes only: the kernel bakes its batch as a constant, and
+# these are the sizes SGLang captures decode CUDA graphs for. Any other batch
+# stays on Triton instead of paying a fresh JIT.
+_TL_DECODE_BATCHES = (1, 2, 4, 8, 12, 16, 24, 32)
+_TL_DECODE_STATS = {"calls": 0, "skipped": 0}
+_TL_DECODE_DEBUG = os.environ.get("SGLANG_TL_DECODE_DEBUG", "0") == "1"
+
+
+def _tl_decode_model_ok(model_config) -> bool:
+    """LFM3 on SM70 only, the same validated boundary as the prefill path."""
+    if not _TL_DECODE_ENABLED:
+        return False
+    if not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] != 7:
+        return False
+    hf = getattr(model_config, "hf_config", None)
+    return getattr(hf, "model_type", None) == "lfm3"
+
 
 def _tl_prefill_model_ok(model_config) -> bool:
     """LFM3 on SM70 only: the kernel's geometry and page identity were
@@ -232,6 +255,13 @@ class TritonAttnBackend(AttentionBackend):
         self._tl_prefill_warmed = False
         self._tl_prefill_ctx = None
         self._tl_prefill_ctx_batch = None
+        self._tl_decode_ok = _tl_decode_model_ok(
+            getattr(model_runner, "model_config", None)
+        )
+        self._tl_decode_kernels = {}
+        self._tl_decode_states = {}
+        self._tl_decode_lut = None
+        self._tl_decode_width = None
         self.model_config = getattr(model_runner, "model_config", None)
         self.decode_attention_fwd = torch.compiler.disable(decode_attention_fwd)
         # Work-Centric (Lean) Attention activation. None => auto-gate from host-side
@@ -475,6 +505,53 @@ class TritonAttnBackend(AttentionBackend):
 
             self.dllm_attention = DllmFlashAttention(self)
             self.supports_prefill_cuda_graph_max_context_size = True
+        if self._tl_decode_ok:
+            self._tl_decode_warm_all()
+
+    def _tl_decode_warm_all(self) -> None:
+        """Compile every decode kernel before graph capture starts.
+
+        A JIT inside decode-capture both violates the capture contract and cost
+        ~5 minutes of extra startup when E061 first tried it: each captured
+        batch size compiled its own kernel pair mid-capture.
+        """
+        import time as _time
+
+        from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged_decode import (
+            get_paged_decode_kernels,
+        )
+
+        pool = self.token_to_kv_pool
+        page = self.page_size
+        heads = self.num_head
+        heads_kv = self.num_kv_head
+        dim = getattr(pool, "head_dim", self.v_head_dim)
+        num_pages = (int(pool.size) + page) // page
+        started = _time.perf_counter()
+        for rows in _TL_DECODE_BATCHES:
+            partial, combine, _max_splits = get_paged_decode_kernels(
+                batch=rows,
+                heads=heads,
+                heads_kv=heads_kv,
+                dim=dim,
+                page_size=page,
+                num_pages=num_pages,
+                max_blocks=self._tl_decode_page_width(),
+                # 32 query rows x 256 threads is the measured V100 optimum: 64
+                # wastes twice the tensor-core M tiles, 16 cannot fill the warps.
+                block_m=32,
+                threads=256,
+            )
+            self._tl_decode_kernels[(rows, heads, heads_kv, dim, num_pages)] = (
+                partial,
+                combine,
+            )
+        logger.info(
+            "TileLang decode warmed %d batches (heads=%d kv_heads=%d dim=%d "
+            "pages=%d width=%d) in %.1fs",
+            len(_TL_DECODE_BATCHES), heads, heads_kv, dim, num_pages,
+            self._tl_decode_page_width(), _time.perf_counter() - started,
+        )
 
     def get_num_kv_splits(
         self,
@@ -2233,6 +2310,144 @@ class TritonAttnBackend(AttentionBackend):
             return self.dllm_attention.forward_extend(layer, *args, **kwargs)
         return self.extend_attention_fwd(*args, **kwargs)
 
+    # ---- TileLang SM70 FP16 FULL decode (E061) -------------------------
+    def _tl_decode_ready(self, layer, forward_batch, q) -> bool:
+        """Whether this call is a plain full-context FULL-layer decode."""
+        reason = self._tl_decode_blocker(layer, forward_batch, q)
+        if reason is not None:
+            _TL_DECODE_STATS["skipped"] += 1
+            if _TL_DECODE_DEBUG and _TL_DECODE_STATS["skipped"] % 64 == 1:
+                logger.warning(
+                    "TLDECODE skip layer=%d reason=%s", layer.layer_id, reason
+                )
+        return reason is None
+
+    def _tl_decode_blocker(self, layer, forward_batch, q):
+        """Why this decode may not use the TileLang kernel, or None if it may."""
+        if not self._tl_decode_ok:
+            return "disabled"
+        if self.forward_metadata is None:
+            return "meta"
+        if not forward_batch.forward_mode.is_decode():
+            return "not-decode"
+        if layer.qk_head_dim != layer.v_head_dim:
+            return "mla"
+        if layer.sliding_window_size is not None and layer.sliding_window_size > -1:
+            return "window"
+        if layer.logit_cap is not None and layer.logit_cap > 0:
+            return "logit-cap"
+        spec = getattr(self, "spec_algorithm", None)
+        if spec is not None and not spec.is_none():
+            return "spec"
+        if getattr(self, "enable_deterministic", False):
+            return "deterministic"
+        rows = int(q.shape[0])
+        if rows not in _TL_DECODE_BATCHES:
+            return "batch"
+        pool = self.token_to_kv_pool
+        if not hasattr(pool, "get_key_buffer"):
+            return "no-kv-buffer"
+        # Only the static page-first pool: the kernel bakes the page identity.
+        if getattr(pool, "page_size", self.page_size) != self.page_size:
+            return "page-size"
+        if self.page_size <= 1:
+            return "page-size-1"
+        k_buf = pool.get_key_buffer(layer.layer_id)
+        if k_buf.dtype != torch.float16 or k_buf.element_size() != 2:
+            return "dtype"
+        if self.req_to_token.shape[1] < self._tl_decode_page_width() * self.page_size:
+            return "req-to-token"
+        return None
+
+    def _tl_decode_page_width(self) -> int:
+        """Page-table width: the whole context, so one kernel fits every step."""
+        if self._tl_decode_width is None:
+            page = self.page_size
+            self._tl_decode_width = -(-int(self.max_context_len) // page)
+        return self._tl_decode_width
+
+    def _tl_decode_state(self, rows, device):
+        """Persistent page table + seq lengths for one decode batch size."""
+        state = self._tl_decode_states.get(rows)
+        if state is None:
+            width = self._tl_decode_page_width()
+            state = (
+                torch.zeros(rows, width, dtype=torch.int32, device=device),
+                torch.zeros(rows, dtype=torch.int32, device=device),
+            )
+            self._tl_decode_states[rows] = state
+        return state
+
+    def _tl_decode_forward(self, q, o, layer, forward_batch) -> bool:
+        """Grouped exact split-KV decode over this layer's own KV pool."""
+        rows = int(q.shape[0])
+        page = self.page_size
+        width = self._tl_decode_page_width()
+        table, seq = self._tl_decode_state(rows, q.device)
+        # Static pool: a token slot is its physical address, so the page id is
+        # slot // page_size. These are CUDA-graph ops: the gather re-reads
+        # req_to_token at replay, so one captured graph follows the live rows.
+        slots = self.req_to_token[
+            forward_batch.req_pool_indices[:rows], : width * page
+        ]
+        table.copy_((slots.view(rows, width, page)[:, :, 0] // page).to(torch.int32))
+        seq.copy_(forward_batch.seq_lens[:rows].to(torch.int32))
+
+        k_buf = self.token_to_kv_pool.get_key_buffer(layer.layer_id)
+        v_buf = self.token_to_kv_pool.get_value_buffer(layer.layer_id)
+        heads, dim, heads_kv = layer.tp_q_head_num, layer.qk_head_dim, layer.tp_k_head_num
+        num_pages = k_buf.numel() // (page * heads_kv * dim)
+        key = (rows, heads, heads_kv, dim, num_pages)
+        kernels = self._tl_decode_kernels.get(key)
+        if kernels is None:
+            from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged_decode import (
+                get_paged_decode_kernels,
+            )
+
+            # 32 query rows x 256 threads is the measured V100 optimum: 64
+            # wastes twice the tensor-core M tiles, 16 cannot fill the warps.
+            partial, combine, _max_splits = get_paged_decode_kernels(
+                batch=rows,
+                heads=heads,
+                heads_kv=heads_kv,
+                dim=dim,
+                page_size=page,
+                num_pages=num_pages,
+                max_blocks=width,
+                block_m=32,
+                threads=256,
+            )
+            kernels = (partial, combine)
+            self._tl_decode_kernels[key] = kernels
+            logger.info(
+                "TileLang decode compiled batches=%d heads=%d kv_heads=%d dim=%d "
+                "pages=%d width=%d (missed warm-up)",
+                rows, heads, heads_kv, dim, num_pages, width,
+            )
+        partial, combine = kernels
+        if self._tl_decode_lut is None:
+            # ABI placeholder in the FP16 specialization.
+            self._tl_decode_lut = torch.empty(
+                256, dtype=torch.float16, device=q.device
+            )
+        k4 = k_buf.view(num_pages, page, heads_kv, dim)
+        v4 = v_buf.view(num_pages, page, heads_kv, dim)
+        partial_o, partial_lse = partial(
+            q.view(rows, heads, dim),
+            k4,
+            v4,
+            self._tl_decode_lut,
+            table,
+            seq,
+            float(layer.scaling),
+            1.0,
+            1.0,
+        )
+        out = combine(partial_o, partial_lse, seq)
+        o.view(rows, heads, dim).copy_(out[:rows])
+        _TL_DECODE_STATS["calls"] += 1
+        return True
+
     def _dense_one_shot_kv_indptr_for(self, forward_batch: ForwardBatch):
         """Cumulative full sequence lengths addressing the one-shot K/V rows.
 
@@ -2781,6 +2996,10 @@ class TritonAttnBackend(AttentionBackend):
             )
             o = cp_lse_ag_out_rs_mha(o_for_decode, local_lse, group)
             return o.reshape(-1, layer.tp_q_head_num * layer.v_head_dim).to(q.dtype)
+
+        if self._tl_decode_ready(layer, forward_batch, q):
+            if self._tl_decode_forward(q, o, layer, forward_batch):
+                return o
 
         self.decode_attention_fwd(
             q.view(-1, layer.tp_q_head_num, layer.qk_head_dim),

@@ -60,3 +60,80 @@ def test_grouped_decode_matches_paged_reference(cache_dtype):
     expected = torch.softmax(scores, dim=-1) @ dense_v
 
     torch.testing.assert_close(actual.float(), expected, atol=2e-3, rtol=2e-3)
+
+
+@pytest.mark.parametrize("block_m,threads", [(32, 256)])
+def test_grouped_decode_lfm3_shape_matches_reference(block_m, threads):
+    """LFM3 FULL-attention decode geometry, including CUDA-graph bucket padding.
+
+    The Triton backend's TileLang decode path compiles exactly this shape
+    (GQA 16/4, head_dim 128, page 256) with block_m=32/threads=256, and relies
+    on zero-length rows producing zero output so a padded batch bucket is safe.
+    """
+    from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged_decode import (
+        get_paged_decode_kernels,
+    )
+
+    torch.manual_seed(17)
+    lengths = [1536, 777, 300, 1, 0]
+    batch = 8
+    page_size = 256
+    heads, heads_kv, dim = 16, 4, 128
+    group = heads // heads_kv
+    max_blocks = 8
+    num_pages = 8 * batch
+    scale = dim**-0.5
+
+    k_cache = torch.randn(
+        num_pages, page_size, heads_kv, dim, device="cuda", dtype=torch.float16
+    ) * 0.1
+    v_cache = torch.randn(
+        num_pages, page_size, heads_kv, dim, device="cuda", dtype=torch.float16
+    ) * 0.1
+    q = torch.randn(batch, heads, dim, device="cuda", dtype=torch.float16)
+
+    page_table = torch.zeros(batch, max_blocks, device="cuda", dtype=torch.int32)
+    cursor = 0
+    for row, length in enumerate(lengths):
+        pages = -(-length // page_size)
+        page_table[row, :pages] = torch.arange(
+            cursor, cursor + pages, device="cuda", dtype=torch.int32
+        )
+        cursor += pages
+    seq_lens = torch.zeros(batch, device="cuda", dtype=torch.int32)
+    seq_lens[: len(lengths)] = torch.tensor(lengths, device="cuda", dtype=torch.int32)
+
+    partial, combine, _max_splits = get_paged_decode_kernels(
+        batch=batch,
+        heads=heads,
+        heads_kv=heads_kv,
+        dim=dim,
+        page_size=page_size,
+        num_pages=num_pages,
+        max_blocks=max_blocks,
+        block_m=block_m,
+        threads=threads,
+    )
+    lut = torch.empty(256, dtype=torch.float16, device="cuda")
+    partial_o, partial_lse = partial(
+        q, k_cache, v_cache, lut, page_table, seq_lens, float(scale), 1.0, 1.0
+    )
+    actual = combine(partial_o, partial_lse, seq_lens)
+
+    expected = torch.zeros(batch, heads, dim, device="cuda", dtype=torch.float32)
+    for row, length in enumerate(lengths):
+        if length == 0:
+            continue
+        pages = page_table[row, : -(-length // page_size)].long()
+        k = k_cache[pages].flatten(0, 1)[:length].float()
+        v = v_cache[pages].flatten(0, 1)[:length].float()
+        for head in range(heads):
+            kv_head = head // group
+            scores = (q[row, head].float() @ k[:, kv_head].T) * scale
+            expected[row, head] = torch.softmax(scores, dim=-1) @ v[:, kv_head]
+
+    valid = seq_lens > 0
+    torch.testing.assert_close(
+        actual.float()[valid], expected[valid], atol=2e-3, rtol=2e-3
+    )
+    assert torch.equal(actual[~valid], torch.zeros_like(actual[~valid]))
