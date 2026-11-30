@@ -149,11 +149,9 @@ P=/data/t011/venv/sglang/bin/python               # test/harness python
 R=/data/t011/repos/marlin_v100-g002/source/.venv/bin/python   # server python
 export E059_PYTHON=$R E059_MODEL=/var/tmp/lfm3
 
-# sharing degree (writes per-step page statistics to the server log)
-$P experiments/E061-longctx-decode/tools/probe.py --label share --port 30720 \
-  --batch 32 --contexts 32768 --shared-frac 0.5 --prefix-groups 4 --interleave \
-  --env="SGLANG_TL_DECODE=1;SGLANG_TL_DECODE_SHARE_STEPS=200" --out /tmp/share.json
-$P experiments/E062-shared-prefix-decode/tools/share_extract.py /tmp/share.json
+# sharing degree: whole matrix (server log sampling + extraction into
+# evidence/sharing.json); --only <labels> for a subset
+$P experiments/E062-shared-prefix-decode/tools/share_matrix.py
 
 # A/B (drop SGLANG_TL_SHARED_DECODE for the baseline)
 $P experiments/E061-longctx-decode/tools/probe.py --label sh --port 30721 \
