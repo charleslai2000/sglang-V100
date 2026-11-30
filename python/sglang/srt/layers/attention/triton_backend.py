@@ -2997,7 +2997,7 @@ class TritonAttnBackend(AttentionBackend):
             o = cp_lse_ag_out_rs_mha(o_for_decode, local_lse, group)
             return o.reshape(-1, layer.tp_q_head_num * layer.v_head_dim).to(q.dtype)
 
-        if self._tl_decode_ready(layer, forward_batch, q):
+        if self._tl_decode_ok and self._tl_decode_ready(layer, forward_batch, q):
             if self._tl_decode_forward(q, o, layer, forward_batch):
                 return o
 
