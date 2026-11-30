@@ -328,7 +328,9 @@ class TestFrames(CustomTestCase):
         offset = 0
         seen = []
         while offset < len(blobs):
-            frame_type, seq, _payload, consumed = decode_frame(blobs[offset:])
+            frame_type, seq, _payload, consumed = decode_frame(
+                memoryview(blobs)[offset:]
+            )
             seen.append((frame_type, seq))
             offset += consumed
         self.assertEqual([t for t, _ in seen], [t for t, _ in self._frames()])

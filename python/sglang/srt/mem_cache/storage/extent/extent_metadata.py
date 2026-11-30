@@ -771,7 +771,7 @@ def encode_frame(
 
 
 def decode_frame(
-    data: bytes,
+    data: Union[bytes, bytearray, memoryview],
     *,
     wal_max_record_bytes: int = DEFAULT_WAL_MAX_RECORD_BYTES,
 ) -> Tuple[int, int, bytes, int]:
@@ -806,9 +806,11 @@ def decode_frame(
             f"declared {payload_len}"
         )
     stored_crc = struct.unpack_from("<I", data, FRAME_CRC_OFFSET)[0]
-    payload = data[FRAME_HEADER_SIZE:total]
+    payload = bytes(data[FRAME_HEADER_SIZE:total])
     # CRC covers header[0..22) only, excluding the CRC field at bytes 22-25.
-    if crc32c(data[0:FRAME_CRC_OFFSET] + payload) != stored_crc:
+    # Convert only the bounded header slice when ``data`` is a memoryview; frame
+    # payload copying remains O(total WAL bytes), not O(frames * remaining WAL).
+    if crc32c(bytes(data[0:FRAME_CRC_OFFSET]) + payload) != stored_crc:
         raise MetadataError("frame crc32c mismatch")
     return frame_type, seq, payload, total
 
@@ -1239,10 +1241,13 @@ def iter_segment_frames(
         raise _recovery_frame_error(path, 0, None, str(exc)) from exc
     del header
     frames = []
+    data_view = memoryview(data)
     offset = start_offset
     expected_seq = None
     while offset < len(data):
-        remaining = data[offset:]
+        # Slice a view, not the remaining bytes: a bytes slice here copies the
+        # whole tail for every frame and makes large WAL scans quadratic.
+        remaining = data_view[offset:]
         if len(remaining) < FRAME_HEADER_SIZE:
             if active:
                 return SegmentFrames(
