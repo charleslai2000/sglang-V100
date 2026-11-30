@@ -1,0 +1,11 @@
+{
+ "report": {
+  "batches": 500,
+  "frames": 5700,
+  "wal_mb": 2.2,
+  "legacy_s": 8.75,
+  "current_s": 0.8,
+  "identical": true
+ },
+ "frames": 5700
+}

@@ -1,0 +1,20 @@
+{
+ "report": {
+  "cases": 400,
+  "batches": 12,
+  "slots": 8,
+  "seed": 11,
+  "mismatches": 0,
+  "coverage": {
+   "with_entries": 257,
+   "with_complete_batches": 400,
+   "with_complete_groups": 67,
+   "with_multiple_generations": 308,
+   "with_clear": 108,
+   "with_drop": 308,
+   "with_group_marker": 388
+  },
+  "first_mismatch": null
+ },
+ "all": []
+}

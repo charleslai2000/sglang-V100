@@ -90,46 +90,163 @@ def _pids_on_port(port):
     listening socket and the GPU allocation can live in different pids; both
     must go or the next boot runs out of device memory.
     """
-    needle = f"--port {port}"
     pids = []
     for entry in os.listdir("/proc"):
-        if not entry.isdigit():
+        if not entry.isdigit() or int(entry) == os.getpid():
             continue
         try:
             with open(f"/proc/{entry}/cmdline", "rb") as fh:
-                cmd = fh.read().replace(b"\x00", b" ").decode(errors="replace")
+                argv = [
+                    part.decode(errors="replace")
+                    for part in fh.read().split(b"\x00")
+                    if part
+                ]
         except OSError:
             continue
-        if needle in cmd and ("sglang" in cmd or "pt_main_thread" in cmd):
+        try:
+            port_arg = argv.index("--port")
+        except ValueError:
+            continue
+        is_server = (
+            "sglang.launch_server" in argv
+            or "legacy_replay_patch" in argv
+            or any("pt_main_thread" in arg for arg in argv)
+        )
+        if is_server and port_arg + 1 < len(argv) and argv[port_arg + 1] == str(port):
             pids.append(int(entry))
     return pids
 
 
-def stop(port, wait=40):
-    """Stop the whole server tree holding `port` without matching our shell."""
-    subprocess.run(["fuser", "-k", f"{port}/tcp"], capture_output=True)
-    for _ in range(wait):
-        for pid in _pids_on_port(port):
+def _parent_pid(pid):
+    try:
+        with open(f"/proc/{pid}/status") as status_file:
+            ppid_line = next(
+                line for line in status_file if line.startswith("PPid:")
+            )
+        return int(ppid_line.split()[1])
+    except (OSError, StopIteration, ValueError):
+        return None
+
+
+def _alive(pid):
+    """True only for a live (non-zombie) process."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as stat_file:
+            state = stat_file.read().rsplit(b")", 1)[1].split()[0]
+    except (OSError, IndexError):
+        return False
+    return state != b"Z"
+
+
+def _descendants(roots):
+    """Return roots plus their current /proc descendants."""
+    children = {}
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        pid = int(entry)
+        parent = _parent_pid(pid)
+        if parent is not None:
+            children.setdefault(parent, []).append(pid)
+    result = set(roots)
+    frontier = list(roots)
+    while frontier:
+        for child in children.get(frontier.pop(), ()):
+            if child not in result:
+                result.add(child)
+                frontier.append(child)
+    return result
+
+
+def _gpu_memory_used_mib():
+    try:
+        output = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=memory.used",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip().splitlines()[0]
+        return float(output)
+    except (OSError, subprocess.SubprocessError, IndexError, ValueError):
+        return None
+
+
+def stop(port, wait=180, root_pid=None, gpu_baseline_mib=None):
+    """Stop the server tree gracefully, escalating only after the grace window.
+
+    Only the tree root gets SIGTERM: the launcher closes storage (Extent
+    checkpoint) through its own shutdown path before its workers exit. SIGKILL
+    is reserved for a root that is still alive when the window expires, because
+    killing a scheduler mid-checkpoint is what loses the durable state.
+    """
+    import signal
+
+    if gpu_baseline_mib is None:
+        gpu_baseline_mib = _gpu_memory_used_mib()
+    gpu_release_limit = (
+        max(1500.0, gpu_baseline_mib + 512.0)
+        if gpu_baseline_mib is not None
+        else None
+    )
+    pids = set(_pids_on_port(port))
+    if root_pid is not None and _alive(root_pid):
+        roots = [root_pid]
+    else:
+        roots = [pid for pid in pids if _parent_pid(pid) not in pids]
+        if not roots:
+            roots = list(pids)
+    # Snapshot the entire tree before shutdown can orphan workers by reparenting
+    # them. Keep these PIDs in the cleanup set even after the listener exits.
+    tracked = _descendants(roots)
+    for pid in roots:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        tracked.update(_descendants(roots))
+        alive = {pid for pid in tracked if _alive(pid)}
+        used = _gpu_memory_used_mib()
+        if not alive and used is not None and gpu_release_limit is not None and used <= gpu_release_limit:
+            time.sleep(2)  # let the driver finish releasing allocations
+            used = _gpu_memory_used_mib()
+            if used is not None and used <= gpu_release_limit:
+                return {"alive_pids": [], "gpu_memory_mib": used}
+        time.sleep(1)
+
+    # Graceful shutdown did not complete in time: kill the remaining process
+    # tree, then require both process exit and GPU release before another boot.
+    tracked.update(_descendants(roots))
+    for pid in tracked:
+        if _alive(pid):
             try:
                 os.kill(pid, signal.SIGKILL)
             except OSError:
                 pass
-        if not _port_open(port):
-            break
+    cleanup_deadline = time.monotonic() + 120
+    while time.monotonic() < cleanup_deadline:
+        tracked.update(_descendants(roots))
+        alive = {pid for pid in tracked if _alive(pid)}
+        used = _gpu_memory_used_mib()
+        if not alive and used is not None and gpu_release_limit is not None and used <= gpu_release_limit:
+            return {"alive_pids": [], "gpu_memory_mib": used}
         time.sleep(1)
-    # wait for the device memory to come back (a stale pool OOMs the next boot)
-    for _ in range(60):
-        try:
-            used = float(subprocess.run(
-                ["nvidia-smi", "--query-gpu=memory.used",
-                 "--format=csv,noheader,nounits"],
-                capture_output=True, text=True).stdout.strip().splitlines()[0])
-        except Exception:
-            used = 0.0
-        if used < 1500:
-            break
-        time.sleep(2)
-    time.sleep(2)
+    raise RuntimeError(
+        f"server cleanup failed for port {port}: alive={sorted(alive)}, "
+        f"gpu_memory_mib={used}"
+    )
 
 
 class PeakSampler:
@@ -160,22 +277,36 @@ class PeakSampler:
         self._stop.set()
 
 
-def boot(label, port, tier, extra_args=(), log_dir="/var/tmp"):
-    """Launch one server for `tier`; returns its metrics dict."""
-    args = [PYTHON, "-m", "sglang.launch_server", "--port", str(port)] + BASE_ARGS
+def boot(label, port, tier, extra_args=(), log_dir="/var/tmp", entry=None,
+         env_extra=None, deadline=900, startup_grace_s=0):
+    """Launch one server for `tier`; returns its metrics dict.
+
+    ``entry`` replaces the ``-m sglang.launch_server`` program (E060 uses it to
+    boot the same store under the legacy replay implementation). ``deadline``
+    bounds the readiness wait, which a large un-checkpointed WAL can exceed.
+    """
+    args = [PYTHON, *(entry or ["-m", "sglang.launch_server"]),
+            "--port", str(port)] + BASE_ARGS
     args += TIERS[tier] + list(extra_args)
     env = dict(os.environ, **BASE_ENV)
+    gpu_baseline_mib = _gpu_memory_used_mib()
     env["PYTHONPATH"] = "python"
+    if env_extra:
+        env.update(env_extra)
     log_path = os.path.join(log_dir, f"e059_srv_{label}.log")
     log = open(log_path, "w")
     started = time.perf_counter()
     proc = subprocess.Popen(
         args, stdout=log, stderr=subprocess.STDOUT, env=env, cwd=REPO
     )
+    if startup_grace_s:
+        # Give large legacy WALs time to pass ExtentFileBackend construction
+        # before polling readiness or applying the startup deadline.
+        time.sleep(startup_grace_s)
     ok, ready = False, None
     with PeakSampler() as sampler:
-        deadline = time.time() + 900
-        while time.time() < deadline:
+        deadline_at = time.time() + deadline
+        while time.time() < deadline_at:
             if proc.poll() is not None:
                 break
             try:
@@ -188,7 +319,8 @@ def boot(label, port, tier, extra_args=(), log_dir="/var/tmp"):
                 time.sleep(2)
     return {"label": label, "tier": tier, "port": port, "ok": ok,
             "ready_s": round(ready, 1) if ready else None,
-            "peak_mib": sampler.peak, "log": log_path, "pid": proc.pid}
+            "peak_mib": sampler.peak, "log": log_path, "pid": proc.pid,
+            "gpu_baseline_mib": gpu_baseline_mib}
 
 
 def req(port, path, payload=None, timeout=1800):

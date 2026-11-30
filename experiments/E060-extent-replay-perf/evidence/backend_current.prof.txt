@@ -1,0 +1,38 @@
+         39000643 function calls (39000632 primitive calls) in 34.718 seconds
+
+   Ordered by: internal time
+   List reduced from 197 to 30 due to restriction <30>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    8.292    8.292   23.482   23.482 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_metadata.py:1352(replay_records)
+    85504    7.095    0.000    7.095    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_metadata.py:202(crc32c)
+        1    2.362    2.362    3.437    3.437 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_file_backend.py:867(_restore_allocator)
+   750000    2.116    0.000    8.771    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_metadata.py:448(_decode_index_entry)
+    75000    1.953    0.000   11.981    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_metadata.py:882(decode_set_payload)
+  5648450    1.755    0.000    2.549    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_metadata.py:301(_need)
+  2410817    1.543    0.000    3.194    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_metadata.py:324(u32)
+  4585501    1.132    0.000    1.132    0.000 {method 'append' of 'list' objects}
+  7737982    1.123    0.000    1.123    0.000 {built-in method builtins.len}
+  4328454    1.096    0.000    1.096    0.000 {built-in method _struct.unpack_from}
+  2341501    0.960    0.000    0.960    0.000 {method 'add' of 'set' objects}
+   911131    0.600    0.000    1.293    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_metadata.py:330(u64)
+  1800000    0.555    0.000    0.555    0.000 {method 'setdefault' of 'dict' objects}
+   826502    0.506    0.000    0.876    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_metadata.py:336(raw)
+   750000    0.493    0.000    1.024    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_metadata.py:318(u16)
+  1668005    0.475    0.000    0.475    0.000 {built-in method builtins.max}
+   750000    0.344    0.000    0.664    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_metadata.py:312(u8)
+        1    0.307    0.307   35.183   35.183 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_file_backend.py:964(_startup_metadata)
+   825006    0.294    0.000    0.402    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_metadata.py:308(remaining)
+   750000    0.273    0.000    0.273    0.000 {method 'decode' of 'bytes' objects}
+        1    0.258    0.258    7.944    7.944 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_metadata.py:1211(iter_segment_frames)
+    85500    0.257    0.000    7.428    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_metadata.py:773(decode_frame)
+   759015    0.223    0.000    0.223    0.000 {method 'get' of 'dict' objects}
+      2/1    0.134    0.067    0.000    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_file_backend.py:496(__init__)
+   750001    0.132    0.000    0.132    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_file_backend.py:961(<genexpr>)
+   750001    0.104    0.000    0.104    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_file_backend.py:952(<genexpr>)
+        1    0.081    0.081    0.185    0.185 {method 'extend' of 'list' objects}
+    85500    0.066    0.000    0.086    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_metadata.py:1342(_frame_parts)
+    85501    0.033    0.000    0.044    0.000 /data/workspace/3rdparty/sglang-V100/python/sglang/srt/mem_cache/storage/extent/extent_metadata.py:342(require_end)
+        1    0.025    0.025    0.025    0.025 {built-in method posix.pread}
+
+

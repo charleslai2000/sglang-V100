@@ -1,0 +1,32 @@
+{
+  "fixture": "rebuilt E059-shaped store; the original E059 store was deleted",
+  "wal_bytes": 34623000,
+  "wal_frames": 85500,
+  "host_fraction": "0.6",
+  "legs": [
+    {
+      "leg": "current",
+      "ok": true,
+      "ready_s": 103.1,
+      "peak_mib": 15229.0,
+      "wall_s": 103.1,
+      "log": "/var/tmp/e059_srv_E060_boot_current.log",
+      "cleanup": {
+        "alive_pids": [],
+        "gpu_memory_mib": 3.0
+      }
+    },
+    {
+      "leg": "legacy",
+      "ok": true,
+      "ready_s": 1765.7,
+      "peak_mib": 15229.0,
+      "wall_s": 1765.7,
+      "log": "/var/tmp/e059_srv_E060_boot_legacy.log",
+      "cleanup": {
+        "alive_pids": [],
+        "gpu_memory_mib": 3.0
+      }
+    }
+  ]
+}
