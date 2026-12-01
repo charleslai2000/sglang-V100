@@ -2042,13 +2042,25 @@ class UnifiedRadixCache(BasePrefixCache):
             self.inc_host_lock_ref(node_id).to_dec_params(),
         )
 
+    # A streaming session's slot stands in for its record with a virtual node:
+    # it has no arena entry, so any node-id lookup on it raises. The scheduler's
+    # storage prefetch asks these three questions about the request's
+    # last_host_node, which is the virtual node for a session turn, so answer
+    # them here instead of reaching into the tree (E064: L3 + streaming sessions
+    # crashed the scheduler with KeyError: <_VirtualNode>).
     def is_backuped(self, node_id: NodeId) -> bool:
+        if is_virtual_node(node_id):
+            return False
         return self.tree_core.is_backuped(node_id)
 
     def is_root(self, node_id: NodeId) -> bool:
+        if is_virtual_node(node_id):
+            return False
         return self.tree_core.is_root(node_id)
 
     def get_last_hash_value(self, node_id: NodeId) -> Optional[str]:
+        if is_virtual_node(node_id):
+            return None
         return self.tree_core.get_last_hash_value(node_id)
 
     def get_prefix_hash_values(self, node_id: NodeId) -> list[str]:
