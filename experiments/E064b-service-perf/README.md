@@ -104,6 +104,8 @@ extend 内核要 10.4 ms/层（同批层 Decode 只要 0.12 ms），占全热服
 export PYTHONPATH=/var/tmp/stubs:$PWD/python
 export E059_PYTHON=/data/t011/repos/marlin_v100-g002/source/.venv/bin/python
 export E059_MODEL=/var/tmp/lfm3
+# 全套证据：ab | tiers | latency | residency | profile | ncu
+bash experiments/E064b-service-perf/tools/run_evidence.sh ab
 # 单形状三负载
 /data/t011/venv/sglang/bin/python experiments/E064b-service-perf/tools/run.py \
   --label opt-32K50-L1 --port 31100 --tier L1 --ctx 32768 --shared-frac 0.5 \
