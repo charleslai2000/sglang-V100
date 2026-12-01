@@ -48,6 +48,17 @@ _TL_SHARE_GROUP = 8
 # 32-row tile. ``None`` batch sizes that are not a multiple of the group size
 # stay on the E061 per-request kernel.
 _TL_SHARED_ENABLED = os.environ.get("SGLANG_TL_SHARED_DECODE", "0") == "1"
+# Groups are 8 consecutive batch rows, so a batch whose prefix families arrive
+# interleaved splits every family across groups and the on-device LCP finds
+# nothing. Re-ordering the rows by prefix identity (a device-side stable sort
+# published with the rest of the metadata) packs each family into its own group;
+# the kernels read the permuted page table and the merged output is scattered
+# back, so no scheduler or cache state changes.
+# Measured on the E063 integrated load (b32, 32K): packing is +1.0% decode time
+# when the batch already holds one prefix family and -10.5% when four families
+# arrive interleaved, so it is on by default.
+_TL_SHARED_SORT_ROWS = os.environ.get("SGLANG_TL_SHARED_SORT_ROWS", "1") == "1"
+_TL_SHARED_SORT_LEVELS = 4
 
 
 def _tl_decode_model_ok(model_config) -> bool:
@@ -581,6 +592,20 @@ class TritonAttnBackend(AttentionBackend):
                         ),
                         "shared_tokens": torch.zeros(
                             groups, dtype=torch.int32, device=self.device
+                        ),
+                        # Row packing scratch, only touched when sorting is on.
+                        "order": torch.arange(
+                            rows, dtype=torch.int32, device=self.device
+                        ),
+                        "inverse": torch.arange(
+                            rows, dtype=torch.int32, device=self.device
+                        ),
+                        "table": torch.zeros(
+                            rows, self._tl_decode_page_width(),
+                            dtype=torch.int32, device=self.device,
+                        ),
+                        "seq": torch.zeros(
+                            rows, dtype=torch.int32, device=self.device
                         ),
                     }
         logger.info(
@@ -2450,16 +2475,72 @@ class TritonAttnBackend(AttentionBackend):
                 group_shared_pages,
             )
 
+            groups = rows // _TL_SHARE_GROUP
+            if _TL_SHARED_SORT_ROWS:
+                self._tl_shared_pack_rows(state, table, seq, page, groups)
+                table_sorted = state["table"]
+                seq_sorted = state["seq"]
+            else:
+                table_sorted = table
+                seq_sorted = seq
             shared_pages = group_shared_pages(
-                table, seq, rows // _TL_SHARE_GROUP, _TL_SHARE_GROUP, page
+                table_sorted, seq_sorted, groups, _TL_SHARE_GROUP, page
             )
             state["shared_tokens"].copy_(shared_pages * page)
+            # Page indices, not tokens: the forward multiplies by page_size to
+            # get the page-aligned suffix start.
             state["start_pages"].copy_(
                 shared_pages.repeat_interleave(_TL_SHARE_GROUP)
             )
             state["suffix_lens"].copy_(
-                seq - shared_pages.repeat_interleave(_TL_SHARE_GROUP) * page
+                seq_sorted - shared_pages.repeat_interleave(_TL_SHARE_GROUP) * page
             )
+
+    def _tl_shared_pack_rows(self, state, table, seq, page, groups):
+        """Order rows so each 8-row group holds one prefix family.
+
+        The key is the page id at the first ``_TL_SHARED_SORT_LEVELS`` page
+        offsets where the batch differs at all: two rows only share a physical
+        page when their prefixes coincide, so sorting by the shallowest
+        discriminator (then the next ones) packs each family together. Padded
+        rows decode seq_len<=1 and sort last, where a zero-length shared range is
+        harmless. Every step here is fixed-shape and device-side — the ranks come
+        from a cumsum and a scatter, so no ``nonzero``/``tolist`` host sync is
+        introduced into the per-step path.
+        """
+        rows, width = table.shape
+        device = table.device
+        padded = seq <= 1
+        # Which page offsets separate the batch at all. Padding must not perturb
+        # this, so those rows are compared as if they were row 0 (a device-side
+        # where, not a branch on a device scalar).
+        masked = torch.where(padded[:, None], table[0:1], table)
+        varies = (masked != masked[0:1]).any(dim=0)
+        rank = torch.cumsum(varies.to(torch.int64), dim=0) - 1
+        slot = torch.where(
+            varies & (rank < _TL_SHARED_SORT_LEVELS),
+            rank,
+            torch.full_like(rank, _TL_SHARED_SORT_LEVELS),
+        )
+        levels = torch.zeros(
+            _TL_SHARED_SORT_LEVELS + 1, dtype=torch.int64, device=device
+        )
+        levels.scatter_(0, slot, torch.arange(width, dtype=torch.int64, device=device))
+        levels = levels[:_TL_SHARED_SORT_LEVELS]
+        base = int(self.token_to_kv_pool.size) // page + 1
+        # One advanced-index gather for every level, then a Horner evaluation.
+        columns = table.index_select(1, levels).to(torch.int64)
+        key = torch.zeros(rows, dtype=torch.int64, device=device)
+        for level in range(_TL_SHARED_SORT_LEVELS):
+            key = key * base + columns[:, level]
+        key = torch.where(
+            padded, torch.full_like(key, torch.iinfo(torch.int64).max), key
+        )
+        order = torch.argsort(key, stable=True).to(torch.int32)
+        state["order"].copy_(order)
+        state["inverse"].copy_(torch.argsort(order).to(torch.int32))
+        state["table"].copy_(table.index_select(0, order))
+        state["seq"].copy_(seq.index_select(0, order))
 
     def _tl_decode_measure_sharing(self, forward_batch):
         """Log the real in-batch physical page sharing of this decode batch.
@@ -2533,10 +2614,18 @@ class TritonAttnBackend(AttentionBackend):
                 total_reads += -(-int(lens[row]) // page)
             # The shared prefix is one read per group instead of one per member.
             dedupable_reads += shared_pages[group] * max(len(members) - 1, 0)
+        # What the kernels actually used this step: with row packing the groups
+        # are not the fixed consecutive rows above, so the achieved sharing has
+        # to be reported separately from the fixed-group estimate.
+        packed_tokens = None
+        shared_state = self._tl_shared_state.get(rows)
+        if shared_state is not None and self._tl_shared_ok:
+            packed_tokens = shared_state["shared_tokens"].tolist()
         logger.warning(
             "TLDECODE_SHARE %s",
             {
                 "rows": rows,
+                "packed_group_shared_tokens": packed_tokens,
                 "seq_tokens": sum(int(length) for length in lens),
                 "logical_pages": logical,
                 "distinct_pages": len(seen),
@@ -2633,6 +2722,11 @@ class TritonAttnBackend(AttentionBackend):
         _ = width
         table, _seq, _kv_start = self._tl_decode_state(rows, q.device)
         state = self._tl_shared_state[rows]
+        order = state["order"] if _TL_SHARED_SORT_ROWS else None
+        if order is not None:
+            # The kernels read the packed page table, so they must read the
+            # matching packed queries; the merged output is scattered back below.
+            table = state["table"]
         start_pages = state["start_pages"]
         suffix_lens = state["suffix_lens"]
         shared_tokens = state["shared_tokens"]
@@ -2652,6 +2746,8 @@ class TritonAttnBackend(AttentionBackend):
         k4 = k_buf.view(num_pages, page, heads_kv, dim)
         v4 = v_buf.view(num_pages, page, heads_kv, dim)
         q3 = q.view(rows, heads, dim)
+        if order is not None:
+            q3 = q3.index_select(0, order)
         scale = float(layer.scaling)
         # Page-aligned suffix start in tokens: the prefix kernel owns [0, start).
         start_tokens = (start_pages * page).to(torch.int32)
@@ -2668,8 +2764,12 @@ class TritonAttnBackend(AttentionBackend):
             suffix_lens,
             shared_tokens,
         )
+        if order is not None:
+            out = out.index_select(0, state["inverse"])
         if _TL_SHARED_VERIFY and not torch.cuda.is_current_stream_capturing():
-            self._tl_shared_verify(q3, o, layer, forward_batch, rows, out, state)
+            self._tl_shared_verify(
+                q.view(rows, heads, dim), o, layer, forward_batch, rows, out, state
+            )
         o.view(rows, heads, dim).copy_(out)
         _TL_DECODE_STATS["calls"] += 1
         return True

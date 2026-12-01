@@ -92,3 +92,81 @@ def test_group_shared_pages_reports_no_share_for_interleaved_rows():
     seq = torch.full((GROUP_ROWS,), pages * PAGE, dtype=torch.int32, device="cuda")
     shared = group_shared_pages(table, seq, 1, GROUP_ROWS, PAGE)
     assert shared.tolist() == [0]
+
+
+def _pack_rows():
+    from sglang.srt.layers.attention.triton_backend import TritonAttnBackend
+
+    return TritonAttnBackend._tl_shared_pack_rows
+
+
+def _pack_state(rows, width):
+    return {
+        "order": torch.zeros(rows, dtype=torch.int32, device="cuda"),
+        "inverse": torch.zeros(rows, dtype=torch.int32, device="cuda"),
+        "table": torch.zeros(rows, width, dtype=torch.int32, device="cuda"),
+        "seq": torch.zeros(rows, dtype=torch.int32, device="cuda"),
+    }
+
+
+class _FakeBackend:
+    """Only the two attributes `_tl_shared_pack_rows` reads."""
+
+    def __init__(self, pages, page_size=PAGE):
+        self.device = "cuda"
+        self.page_size = page_size
+        self.token_to_kv_pool = type("Pool", (), {"size": pages * page_size * 8})()
+
+
+def test_pack_rows_groups_one_prefix_family_per_group():
+    """Round-robin families must be repacked into homogeneous 8-row groups."""
+    pack = _pack_rows()
+    group_shared_pages = _group_shared_pages()
+    rows, width, groups = 32, 60, 4
+    shared_pages, private_pages = 16, 24
+    table = torch.zeros(rows, width, dtype=torch.int32, device="cuda")
+    seq = torch.full((rows,), 32 * PAGE, dtype=torch.int32, device="cuda")
+    family = [row % groups for row in range(rows)]
+    cursor = groups * shared_pages
+    for row in range(rows):
+        base = family[row] * shared_pages
+        table[row, :shared_pages] = torch.arange(
+            base, base + shared_pages, dtype=torch.int32, device="cuda"
+        )
+        table[row, shared_pages : shared_pages + private_pages] = torch.arange(
+            cursor, cursor + private_pages, dtype=torch.int32, device="cuda"
+        )
+        cursor += private_pages
+        # Stale tail beyond the row's own length, as the live table has.
+        table[row, shared_pages + private_pages :] = 777
+    state = _pack_state(rows, width)
+    backend = _FakeBackend(pages=width * 8)
+    for _ in range(3):  # stable across repeats, i.e. no dependence on history
+        pack(backend, state, table, seq, PAGE, groups)
+        order = state["order"].tolist()
+        packed_families = [family[row] for row in order]
+        assert all(
+            len(set(packed_families[g * 8 : (g + 1) * 8])) == 1 for g in range(groups)
+        )
+        assert torch.equal(torch.argsort(state["order"]), state["inverse"])
+        shared = group_shared_pages(state["table"], state["seq"], groups, 8, PAGE)
+        assert shared.tolist() == [shared_pages] * groups
+
+
+def test_pack_rows_sends_padding_last_and_keeps_inverse():
+    pack = _pack_rows()
+    rows, width, groups = 16, 40, 2
+    table = torch.zeros(rows, width, dtype=torch.int32, device="cuda")
+    seq = torch.full((rows,), 20 * PAGE, dtype=torch.int32, device="cuda")
+    # 14 live rows over two families, 2 padded rows with seq_len 1.
+    for row in range(rows):
+        table[row, :8] = (row % 2) * 8 + torch.arange(8, device="cuda")
+        table[row, 8:] = 100 + row
+    seq[14:] = 1
+    state = _pack_state(rows, width)
+    pack(_FakeBackend(pages=width * 8), state, table, seq, PAGE, groups)
+    order = state["order"].tolist()
+    assert sorted(order[14:]) == [14, 15], "padding rows must sort last"
+    assert torch.equal(torch.argsort(state["order"]), state["inverse"])
+    # The permutation is a bijection over the batch.
+    assert sorted(order) == list(range(rows))

@@ -29,6 +29,21 @@ def samples(path):
     return out
 
 
+def _packed_fraction(sample):
+    """Fraction of the batch's page reads the kernels actually shared."""
+    packed = sample.get("packed_group_shared_tokens")
+    logical = sample.get("logical_pages")
+    rows = sample.get("rows")
+    if not packed or not logical or not rows:
+        return None
+    group = sample.get("group_size", 8)
+    total = 0.0
+    for index, tokens in enumerate(packed):
+        members = min(group, rows - index * group)
+        total += (tokens / 256.0) * max(members - 1, 0)
+    return round(total / logical, 4)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--log", required=True)
@@ -72,6 +87,11 @@ def main():
         "shared_page_fraction_of_reads": kept[-1][
             "shared_page_fraction_of_reads"
         ],
+        # What the decode kernels actually grouped (E063 row packing): with
+        # packing on, the achieved sharing differs from the fixed consecutive
+        # rows above, so it is reported separately instead of being inferred.
+        "packed_group_shared_tokens": kept[-1].get("packed_group_shared_tokens"),
+        "packed_shared_page_fraction_of_reads": _packed_fraction(kept[-1]),
         "stable": len(
             {
                 json.dumps(
