@@ -1,0 +1,28 @@
+==PROF== Connected to process 848976 (/usr/bin/python3.12)
+==PROF== Target process 848983 terminated before first instrumented API call.
+==PROF== Target process 848985 terminated before first instrumented API call.
+==PROF== Target process 848986 terminated before first instrumented API call.
+==PROF== Profiling "main_kernel": 0%....50%....100% - 19 passes
+{'batch': 32, 'ctx': 32768, 'repeat_page': True, 'kv_gib': 2.0, 'block_m': 32, 'threads': 256, 'max_splits': 1}
+==PROF== Disconnected from process 848976
+[848976] python3.12@127.0.0.1
+  main_kernel (4, 1, 32)x(256, 1, 1), Context 1, Stream 7, Device 0, CC 7.0
+    Section: Command line profiler metrics
+    ---------------------------------------------------------------------- --------------- ------------
+    Metric Name                                                                Metric Unit Metric Value
+    ---------------------------------------------------------------------- --------------- ------------
+    dram__throughput.avg.pct_of_peak_sustained_elapsed                                   %         0.01
+    gpu__time_duration.sum                                                         msecond         5.86
+    l1tex__throughput.avg.pct_of_peak_sustained_elapsed                                  %        61.53
+    launch__occupancy_limit_registers                                                block            2
+    launch__occupancy_limit_shared_mem                                               block            2
+    launch__occupancy_limit_warps                                                    block            8
+    launch__registers_per_thread                                           register/thread          104
+    launch__waves_per_multiprocessor                                                               0.80
+    lts__throughput.avg.pct_of_peak_sustained_elapsed                                    %        10.36
+    sm__pipe_tensor_op_hmma_cycles_active.avg.pct_of_peak_sustained_active               %        12.24
+    sm__throughput.avg.pct_of_peak_sustained_elapsed                                     %        24.50
+    sm__warps_active.avg.pct_of_peak_sustained_active                                    %        20.83
+    smsp__inst_executed.avg.per_cycle_active                                    inst/cycle         0.27
+    ---------------------------------------------------------------------- --------------- ------------
+
