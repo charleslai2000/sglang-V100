@@ -1,0 +1,88 @@
+##### trace C
+{"db": "/var/tmp/e064_C.db", "events": 241544, "sync_rows": 665}
+# GPU kernels, total 569.0 ms
+     154.2 ms        5   27.1%  _fwd_kernel
+     136.8 ms     2242   24.0%  void cutlass::Kernel2<cutlass_70_wmma_tensorop_f16_s161616gemm_f16_32x32_64x2_tn_align8>(cutlass_70_wmma_tensorop_f16_s161616gemm_f16_32x32_64x2_tn_align8::Params)
+      90.5 ms      144   15.9%  main_kernel
+      48.0 ms      138    8.4%  shared_prefix_kernel
+      32.4 ms       48    5.7%  void cutlass::Kernel2<cutlass_70_tensorop_f16_s884gemm_relu_f16_128x128_tn_align8>(cutlass_70_tensorop_f16_s884gemm_relu_f16_128x128_tn_align8::Params)
+      13.9 ms      115    2.4%  _fwd_grouped_kernel_stage1
+      13.8 ms       24    2.4%  volta_fp16_s884gemm_fp16_128x256_ldg8_f2f_tn
+      10.4 ms     2328    1.8%  void sglang::rmsnorm_hf_scalar_kernel<2048l, false, __half>(sglang::RMSNormHFParams)
+       5.1 ms     1320    0.9%  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float, float, float, at::native::binary_internal::MulFunctor<float> > >(at::TensorIteratorBase&, at::native::BinaryFunctor<float, float, float, at::native::binary_internal::MulFunctor<float> > const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float, float, float, at::native::binary_internal::MulFunctor<float> > >(at::TensorIteratorBase&, at::native::BinaryFunctor<float, float, float, at::native::binary_internal::MulFunctor<float> > const&)::{lambda(int)#1})
+       4.3 ms      576    0.8%  void sglang::act_and_mul_kernel<__half, (sglang::ActivationKind)0, false, false, false, false, false, false>(sglang::ActivationParams)
+
+# CUDA runtime sync calls
+   190.13 ms      26  cudaStreamSynchronize
+    11.37 ms     633  cudaMemcpyAsync
+     0.85 ms       1  cudaDeviceSynchronize
+     0.15 ms       5  cudaHostAlloc
+
+# 99 GPU step windows
+kind                   window ms  kernel ms   busy  kernels
+scheduler.get_next_bat     17.55       0.11     1%       44
+scheduler.run_batch       315.52     291.65    92%      873
+step[EXTEND bs=3 toks=    313.43     291.54    93%      860
+scheduler.process_batc     16.02       0.08     1%       42
+copy_result_to_cpu          0.00       0.01   107%        4
+scheduler.get_next_bat     12.40       0.05     0%       23
+scheduler.run_batch        23.02      11.92    52%      799
+step[DECODE bs=32]         19.33      11.72    61%      789
+scheduler.process_batc     17.39       5.69    33%      342
+copy_result_to_cpu          0.00       0.00    60%        2
+scheduler.get_next_bat      2.14       0.03     1%       16
+scheduler.run_batch        21.01      12.06    57%      806
+step[DECODE bs=32]         18.60      11.86    64%      796
+scheduler.get_next_bat      1.99       2.02   101%      136
+
+# 1456 GPU idle gaps > 50.0 us, total 234.38 ms
+   11.20 ms  at ts=5260836237084.9
+    6.24 ms  at ts=5260836592874.6
+    5.17 ms  at ts=5260836639214.6
+    4.57 ms  at ts=5260836586985.0
+    4.18 ms  at ts=5260836633790.2
+
+##### trace A
+{"db": "/var/tmp/e064_A.db", "events": 71969, "sync_rows": 909}
+# GPU kernels, total 2349.6 ms
+    1250.6 ms       30   53.2%  _fwd_kernel
+     562.4 ms       72   23.9%  main_kernel
+     255.6 ms      353   10.9%  void cutlass::Kernel2<cutlass_70_tensorop_f16_s884gemm_relu_f16_128x128_tn_align8>(cutlass_70_tensorop_f16_s884gemm_relu_f16_128x128_tn_align8::Params)
+      99.9 ms      144    4.3%  volta_fp16_s884gemm_fp16_128x256_ldg8_f2f_tn
+      37.5 ms      648    1.6%  void cutlass::Kernel2<cutlass_70_wmma_tensorop_f16_s161616gemm_f16_32x32_64x2_tn_align8>(cutlass_70_wmma_tensorop_f16_s161616gemm_f16_32x32_64x2_tn_align8::Params)
+      16.5 ms       55    0.7%  volta_fp16_s884gemm_fp16_128x128_ldg8_f2f_stages_32x1_tn
+      16.4 ms      288    0.7%  void sglang::act_and_mul_kernel<__half, (sglang::ActivationKind)0, false, false, false, false, false, false>(sglang::ActivationParams)
+      15.8 ms     1164    0.7%  void sglang::rmsnorm_hf_scalar_kernel<2048l, false, __half>(sglang::RMSNormHFParams)
+      12.5 ms       36    0.5%  shared_prefix_kernel
+       9.5 ms      576    0.4%  void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3ul> >(int, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3ul>)
+
+# CUDA runtime sync calls
+  1723.72 ms     181  cudaStreamSynchronize
+    13.60 ms     722  cudaMemcpyAsync
+     4.71 ms       1  cudaDeviceSynchronize
+     0.19 ms       5  cudaHostAlloc
+
+# 56 GPU step windows
+kind                   window ms  kernel ms   busy  kernels
+scheduler.get_next_bat     12.61       0.10     1%       49
+scheduler.run_batch       415.08     396.60    96%      867
+step[EXTEND bs=4 toks=    413.80     396.50    96%      854
+scheduler.process_batc      2.96       0.10     3%       42
+copy_result_to_cpu          0.00       0.00    61%        2
+scheduler.get_next_bat     11.64       0.10     1%       49
+scheduler.run_batch       415.84     397.67    96%      867
+step[EXTEND bs=4 toks=    414.58     397.57    96%      854
+scheduler.process_batc      1.24       0.08     7%       42
+copy_result_to_cpu          0.01       0.01   136%        3
+scheduler.get_next_bat     11.70       0.10     1%       49
+scheduler.run_batch       415.57     396.69    95%      867
+step[EXTEND bs=4 toks=    414.28     396.59    96%      854
+scheduler.process_batc      1.28       0.08     6%       42
+
+# 1046 GPU idle gaps > 50.0 us, total 225.21 ms
+    6.63 ms  at ts=5261043761209.0
+    5.97 ms  at ts=5261044194620.5
+    5.68 ms  at ts=5261045057639.5
+    5.67 ms  at ts=5261044626380.8
+    5.52 ms  at ts=5261045487484.0
+
