@@ -1397,6 +1397,15 @@ class Scheduler(
         if sizer.profile_and_fit():
             self.dynamic_chunk_sizer = sizer
 
+    def _waiting_held_rows(self) -> int:
+        """Rows the waiting requests already hold (streaming-session borrowers)."""
+        session_cache = getattr(self.tree_cache, "session", None)
+        if session_cache is None or not self.waiting_queue:
+            return 0
+        return sum(
+            1 for req in self.waiting_queue if session_cache.will_lend_record(req)
+        )
+
     def _should_defer_prefill(self, running_batch: ScheduleBatch) -> bool:
         if self._prefill_decode_interval_remaining == 0:
             return False
@@ -4101,6 +4110,11 @@ class Scheduler(
             return None, running_batch
 
         running_bs = len(running_batch.reqs)
+        # A streaming-session turn runs on the record its slot already owns: it
+        # needs no free row, so the waiting borrowers are part of the budget.
+        # Without them, N sessions at max_running_requests N hold every row and
+        # the next turn is never scheduled (the queue would stall forever).
+        waiting_held_rows = self._waiting_held_rows()
         # Skipped during a chunked prefill: that pass must proceed regardless.
         if (
             self.min_free_slots_delayer is not None
@@ -4108,7 +4122,9 @@ class Scheduler(
             and self.min_free_slots_delayer.should_delay(
                 running_bs=running_bs,
                 num_allocatable_reqs=self.get_num_allocatable_reqs(
-                    running_bs, running_batch=running_batch
+                    running_bs,
+                    running_batch=running_batch,
+                    num_held_rows=waiting_held_rows,
                 ),
             )
         ):
@@ -4118,7 +4134,12 @@ class Scheduler(
         # chunks, and under PP it (or a dllm request) may finish in another
         # microbatch, so holding it back here would leak its memory.
         if (
-            self.get_num_allocatable_reqs(running_bs, running_batch=running_batch) <= 0
+            self.get_num_allocatable_reqs(
+                running_bs,
+                running_batch=running_batch,
+                num_held_rows=waiting_held_rows,
+            )
+            <= 0
             and self.chunked_req is None
             and not self.enable_priority_preemption
         ):
@@ -4222,7 +4243,17 @@ class Scheduler(
             candidate_beam_width = (
                 req.beam_group.beam_width if req.beam_group is not None else None
             )
-            num_held_rows = sum(r.kv.holds_kv for r in adder.can_run_list)
+            # A streaming-session turn runs on the record its slot already owns,
+            # so admitting it takes no new row. Count the candidate as held, or
+            # a batch that has lent every row to sessions can never continue
+            # (N sessions at max_running_requests N would stall forever).
+            session_cache = getattr(self.tree_cache, "session", None)
+            candidate_holds_row = (
+                session_cache is not None and session_cache.will_lend_record(req)
+            )
+            num_held_rows = sum(r.kv.holds_kv for r in adder.can_run_list) + int(
+                candidate_holds_row
+            )
             if len(adder.can_run_list) >= self.get_num_allocatable_reqs(
                 running_bs,
                 candidate_beam_width,
