@@ -17,6 +17,7 @@ cache for cache-level logic, but the TreeCore itself never touches it.
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import time
 from array import array
@@ -28,6 +29,10 @@ import msgspec
 import torch
 
 from sglang.srt.disaggregation.kv_events import StorageMedium
+
+# E064-C: per-node record of the match walk, to see which component clamps the
+# device frontier. Off by default; only the traced run pays for it.
+_E064C_WALK_TRACE = os.environ.get("SGLANG_E064C_TRACE_CACHE", "0") == "1"
 from sglang.srt.environ import envs
 from sglang.srt.mem_cache.base_prefix_cache import (
     DecLockRefParams,
@@ -968,6 +973,8 @@ class UnifiedTreeCore(UnifiedTreeCoreInterface):
                 best_match_device_value_len = len(value)
                 best_match_device_node = node
 
+        _trace = _E064C_WALK_TRACE
+        _path = [] if _trace else None
         while key_offset < len(key) and child_key in node.children:
             child = node.children[child_key]
 
@@ -976,6 +983,28 @@ class UnifiedTreeCore(UnifiedTreeCoreInterface):
                 break
 
             prefix_len = child.key.match_at(key, key_offset, page_size=self.page_size)
+            if _trace:
+                _cd = child.component_data[BASE_COMPONENT_TYPE]
+                _aux = [
+                    (comp.component_type.name,
+                     child.component_data[comp.component_type].value is not None)
+                    for comp in self.components
+                    if comp.component_type != BASE_COMPONENT_TYPE
+                ]
+                _path.append(
+                    (
+                        child.id, prefix_len, len(child.key), child.evicted,
+                        child.backuped, _all_valid(device_validators, child),
+                        _all_valid(validators, child),
+                        _cd.value is not None if _cd is not None else None,
+                        (
+                            getattr(_cd, "host_value", None) is not None
+                            if _cd is not None
+                            else None
+                        ),
+                        tuple(_aux),
+                    )
+                )
             full_kv_hit_length += prefix_len
             if prefix_len < len(child.key):
                 node, action = self._split_node(child.key, child, prefix_len)
@@ -992,6 +1021,22 @@ class UnifiedTreeCore(UnifiedTreeCoreInterface):
             if key_offset < len(key):
                 child_key = key.child_key_at(key_offset, self.page_size)
 
+        if _trace and _path:
+            dev_toks = sum(e[2] for e in _path[:best_match_device_value_len])
+            logger.warning(
+                "E064C walk rid=%s nodes=%d toks=%d dev_nodes=%d dev_toks=%d "
+                "ok_nodes=%d noval=%d nohost=%d auxnone=%s tail=%s",
+                getattr(params.req, "rid", "?") if params.req is not None else "?",
+                len(_path), sum(e[2] for e in _path), best_match_device_value_len,
+                dev_toks, sum(1 for e in _path if e[6]),
+                sum(1 for e in _path if e[7] is False),
+                sum(1 for e in _path if e[8] is False),
+                {
+                    name: sum(1 for e in _path if dict(e[9]).get(name) is False)
+                    for name in (dict(_path[0][9]) if _path else {})
+                },
+                [(e[0], e[2], e[5], e[6], dict(e[9])) for e in _path[-2:]],
+            )
         return self._match_post_processor(
             params,
             value,

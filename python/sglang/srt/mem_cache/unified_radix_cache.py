@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import atexit
 import logging
+import os
 import threading
 import time
 from array import array
@@ -162,6 +163,25 @@ COMPONENT_REGISTRY: dict[ComponentType, type[TreeComponent]] = {
 
 
 logger = logging.getLogger(__name__)
+
+# E064-C diagnosis (default off): per-request insert/match trace for the hybrid
+# cache. Prints which component clamped an insert and what the match returned,
+# which is how a private suffix that was donated but not matched is located.
+_E064C_TRACE_CACHE = os.environ.get("SGLANG_E064C_TRACE_CACHE", "0") == "1"
+
+
+def _e064c_avail(cache):
+    try:
+        return int(cache.token_to_kv_pool.available_size())
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _e064c_node_id(node):
+    """Node handles are either nodes, ids, or None depending on the tree core."""
+    if node is None:
+        return None
+    return getattr(node, "id", node)
 
 
 class _OngoingWriteThrough(NamedTuple):
@@ -646,7 +666,40 @@ class UnifiedRadixCache(BasePrefixCache):
         # Apply the walk's actions (e.g. a pending write-through relocation on
         # a split) before the finalizers, which can evict or raise.
         self._apply_cache_actions(result.cache_actions)
-        return self._finalize_match_result(params, result)
+        final = self._finalize_match_result(params, result)
+        if _E064C_TRACE_CACHE and params.req is not None:
+            logger.warning(
+                "E064C match rid=%s key=%d dev=%d full=%d host=%d "
+                "swa_host=%d swa_branch=%s mamba_branch=%s best=%s visited=%s",
+                getattr(params.req, "rid", "?"), len(params.key),
+                final.device_prefix_len, final.full_kv_hit_length,
+                final.host_hit_length, final.swa_host_hit_length,
+                final.swa_branching_seqlen, final.mamba_branching_seqlen,
+                _e064c_node_id(final.best_match_node),
+                final.last_visited_node_id,
+            )
+            last = final.last_device_node
+            kids = getattr(last, "children", None)
+            if kids:
+                logger.warning(
+                    "E064C frontier rid=%s node=%s key=%d evicted=%s backuped=%s "
+                    "children=%s avail=%s",
+                    getattr(params.req, "rid", "?"), _e064c_node_id(last),
+                    len(getattr(last, "key", [])),
+                    getattr(last, "evicted", None),
+                    getattr(last, "backuped", None),
+                    [
+                        (
+                            _e064c_node_id(k),
+                            len(getattr(k, "key", [])),
+                            getattr(k, "evicted", None),
+                            getattr(k, "backuped", None),
+                        )
+                        for k in list(kids.values())[:4]
+                    ],
+                    _e064c_avail(self),
+                )
+        return final
 
     def _finalize_match_result(
         self, params: MatchPrefixParams, result: MatchResult
@@ -1211,6 +1264,7 @@ class UnifiedRadixCache(BasePrefixCache):
             rotation_base=req.kv_rotation_base,
         )
         effective_cache_len = len(token_ids)
+        _clamps = {}
         for comp in self._components_tuple:
             cl = comp.prepare_for_caching_req(
                 req=req,
@@ -1218,6 +1272,7 @@ class UnifiedRadixCache(BasePrefixCache):
                 token_ids_len=len(token_ids),
                 is_finished=is_finished,
             )
+            _clamps[comp.component_type.name] = cl
             if cl is not None:
                 effective_cache_len = min(effective_cache_len, cl)
 
@@ -1259,6 +1314,16 @@ class UnifiedRadixCache(BasePrefixCache):
         insert_params.key = radix_key
         insert_params.value = values
         result = self.insert(insert_params)
+        if _E064C_TRACE_CACHE:
+            logger.warning(
+                "E064C insert rid=%s tok=%d eff=%d page_aligned=%d prev=%d "
+                "clamps=%s -> prefix=%d last_dev=%s swa_branch=%s",
+                getattr(req, "rid", "?"), len(token_ids), effective_cache_len,
+                page_aligned_len, insert_params.prev_prefix_len, _clamps,
+                result.prefix_len,
+                _e064c_node_id(result.last_device_node),
+                getattr(result, "swa_branch_inserted", None),
+            )
 
         if result.rotation_tail_declined:
             # Rotation-base discontinuity with the matched chain (pipelined

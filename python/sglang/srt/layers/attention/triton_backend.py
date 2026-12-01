@@ -37,6 +37,30 @@ _TL_PREFILL_VERIFY_PAGES = os.environ.get("SGLANG_TL_PREFILL_VERIFY_PAGES", "0")
 _TL_PREFILL_NO_REUSE = os.environ.get("SGLANG_TL_PREFILL_NO_REUSE", "0") == "1"
 _TL_PREFILL_NO_INPLACE = os.environ.get("SGLANG_TL_PREFILL_NO_INPLACE", "0") == "1"
 
+# ---- E064-C: sliding-window extend fast paths ---------------------------
+# The generic Triton extend kernel gives every SWA query the last `window`
+# prefix keys plus all of its local predecessors, so a 2048-token chunk reads
+# 255+2047 keys per query and a 1-token extend still pays a grid of
+# (bs, heads, 1) blocks. Both fast paths below read exactly the model window
+# (window_size + 1 keys, the query token included) from the SWA pool:
+#   * <= _SWA_EXTEND_DECODE_MAX new tokens: the split-KV decode kernel, one row
+#     per new token (its own window rail);
+#   * more than that: the TileLang paged kernel, one page table row per request
+#     covering only the window plus the new tokens.
+_SWA_EXTEND_ENABLED = os.environ.get("SGLANG_TL_SWA_EXTEND", "1") == "1"
+# The paged kernel bakes its batch extent, so the multi-token extend path hands
+# it a bucket instead of the exact batch size.
+_SWA_PAGED_BUCKETS = (1, 2, 4, 8, 16, 32)
+_SWA_EXTEND_DECODE_MAX = int(
+    os.environ.get("SGLANG_TL_SWA_EXTEND_DECODE_MAX", "64")
+)
+_SWA_EXTEND_DEBUG = os.environ.get("SGLANG_TL_SWA_EXTEND_DEBUG", "0") == "1"
+# Verification mode: prove every rail slot still holds live SWA KV (costs a
+# device readback) before trusting the fast path on a workload.
+_SWA_EXTEND_VERIFY = os.environ.get("SGLANG_TL_SWA_EXTEND_VERIFY", "0") == "1"
+_SWA_EXTEND_STATS = {"decode_calls": 0, "paged_calls": 0, "skipped": 0,
+                     "rail_build": 0, "dead_slots": 0}
+
 # ---- E061: TileLang SM70 FP16 FULL decode (opt-in) ----------------------
 # Off unless requested. The Triton grouped split-KV kernel stays the default;
 # on V100 the TileLang grouped decoder reaches the fp16 tensor cores while the
@@ -295,6 +319,16 @@ class TritonAttnBackend(AttentionBackend):
         self._tl_plan_buffers = {}
         self._tl_table_buffers = {}
         self._tl_prefill_pages_proven = False
+        # E064-C SWA extend: per-forward rail (decode path) and page table
+        # (paged path), both reused by every sliding-window layer of the forward.
+        self._swa_extend_state = None
+        self._swa_extend_batch = None
+        self._swa_extend_window = None
+        self._swa_extend_split_bufs = {}
+        self._swa_extend_paged = None
+        self._swa_stage = {}
+        self._swa_extend_paged_warmed = False
+        self._swa_extend_ok = _SWA_EXTEND_ENABLED
         self._tl_decode_ok = _tl_decode_model_ok(
             getattr(model_runner, "model_config", None)
         )
@@ -2134,6 +2168,75 @@ class TritonAttnBackend(AttentionBackend):
             if handled:
                 return o
 
+        # E064-C: a sliding-window extend has a bounded key set (its own
+        # window), so it never needs the full-history extend kernel.
+        swa_reason = (
+            self._swa_extend_blocker(
+                layer, forward_batch, causal, sinks, score_mod, aux_tensors
+            )
+            if self._swa_extend_ok
+            else "disabled"
+        )
+        swa_fast = swa_reason is None
+        if _SWA_EXTEND_DEBUG and swa_reason is not None:
+            seen = _SWA_EXTEND_STATS.setdefault("reasons", set())
+            key = (layer.layer_id, swa_reason)
+            if key not in seen:
+                seen.add(key)
+                logger.warning(
+                    "E064C swa skip layer=%d reason=%s mode=%s",
+                    layer.layer_id, swa_reason,
+                    forward_batch.forward_mode.name,
+                )
+        if swa_fast and _SWA_EXTEND_VERIFY:
+            # Diagnostic A/B: the generic kernel writes the reference output,
+            # the window path writes `o`, and the two are compared per layer.
+            self._forward_extend_kernel(
+                layer,
+                q.view(-1, layer.tp_q_head_num, layer.qk_head_dim),
+                k.contiguous() if self.dllm_attention is None else k,
+                v.contiguous() if self.dllm_attention is None else v,
+                o.view(-1, layer.tp_q_head_num, layer.v_head_dim),
+                self.token_to_kv_pool.get_key_buffer(layer.layer_id),
+                self.token_to_kv_pool.get_value_buffer(layer.layer_id),
+                self.forward_metadata.qo_indptr,
+                kv_indptr,
+                kv_indices,
+                self.forward_metadata.custom_mask,
+                causal,
+                self.forward_metadata.mask_indptr,
+                self.forward_metadata.max_extend_len,
+                k_descale,
+                v_descale,
+                layer.scaling,
+                logit_cap=logits_soft_cap,
+                sliding_window_size=sliding_window_size,
+                sinks=sinks,
+                window_kv_offsets=window_kv_offsets,
+                xai_temperature_len=layer.xai_temperature_len,
+                page_size=self.page_size,
+                score_mod=score_mod,
+                aux_tensors=aux_tensors,
+                extend_seq_lens_cpu=forward_batch.extend_seq_lens_cpu,
+            )
+            fast = torch.empty_like(o)
+            ran = self._swa_extend_decode_forward(
+                q, fast, layer, forward_batch, logits_soft_cap
+            ) or self._swa_extend_paged_forward(q, fast, layer, forward_batch)
+            if ran:
+                self._swa_extend_verify(layer, fast, o)
+                return o
+            _SWA_EXTEND_STATS["skipped"] += 1
+            return o
+        if swa_fast:
+            if self._swa_extend_decode_forward(
+                q, o, layer, forward_batch, logits_soft_cap
+            ):
+                return o
+            if self._swa_extend_paged_forward(q, o, layer, forward_batch):
+                return o
+            _SWA_EXTEND_STATS["skipped"] += 1
+
         self._forward_extend_kernel(
             layer,
             q.view(-1, layer.tp_q_head_num, layer.qk_head_dim),
@@ -2164,6 +2267,486 @@ class TritonAttnBackend(AttentionBackend):
         )
         return o
 
+
+    # ---- E064-C: sliding-window extend fast paths -----------------------
+    def _swa_extend_blocker(
+        self, layer, forward_batch, causal, sinks, score_mod, aux_tensors
+    ):
+        """Why this extend may not take a window-bounded SWA path, or None."""
+        if not self._swa_extend_ok:
+            return "disabled"
+        if self.forward_metadata is None:
+            return "meta"
+        if self.sliding_window_size is None or self.sliding_window_size <= 0:
+            return "no-window"
+        if layer.sliding_window_size is None or layer.sliding_window_size <= 0:
+            return "not-swa"
+        if not isinstance(self.token_to_kv_pool, BaseSWAKVPool):
+            return "not-swa-pool"
+        if not causal:
+            return "non-causal"
+        if sinks is not None or score_mod is not None or aux_tensors is not None:
+            return "sinks"
+        if not forward_batch.forward_mode.is_extend():
+            return "not-extend"
+        spec = getattr(self, "spec_algorithm", None)
+        if spec is not None and not spec.is_none():
+            return "spec"
+        if getattr(self, "enable_deterministic", False):
+            return "deterministic"
+        if self.dcp_size > 1:
+            return "dcp"
+        if layer.qk_head_dim != layer.v_head_dim:
+            return "head-dim"
+        if layer.logit_cap is not None and layer.logit_cap > 0:
+            return "logit-cap"
+        meta = self.forward_metadata
+        if getattr(meta, "custom_mask", None) is not None:
+            return "custom-mask"
+        if getattr(meta, "mask_indptr", None) is not None:
+            return "mask-indptr"
+        if (
+            getattr(forward_batch, "extend_seq_lens_cpu", None) is None
+            or getattr(forward_batch, "seq_lens_cpu", None) is None
+        ):
+            return "no-host-lens"
+        k_buf = self.token_to_kv_pool.get_key_buffer(layer.layer_id)
+        if k_buf.dtype != torch.float16:
+            return "dtype"
+        return None
+
+    def _swa_window_keys(self, layer) -> int:
+        """Keys a query sees under the model's sliding window (query included).
+
+        SGLang stores the max q-kv *distance* (window - 1 in HF token counts),
+        so the key set is ``distance + 1`` tokens: 256 for LFM3's window=256.
+        The SWA cache retains at least ``ceil_align(max(window, page), page)``
+        trailing tokens, so every one of them is live.
+        """
+        return int(layer.sliding_window_size) + 1
+
+    def _swa_h2d(self, array, dtype, device):
+        """Pinned-staged async H2D for a small index vector (no stream sync).
+
+        The staging buffers are cached: a fresh ``pin_memory`` allocation
+        page-locks on every call (~ms, and it stalls the stream), which is more
+        expensive than the 16-byte payload being copied.
+        """
+        import numpy as np
+
+        host = torch.from_numpy(np.ascontiguousarray(array)).to(dtype)
+        target = torch.device(device)
+        if target.type != "cuda":
+            return host.to(target)
+        key = (tuple(host.shape), host.dtype)
+        stage = self._swa_stage.get(key)
+        if stage is None:
+            if len(self._swa_stage) >= 64:
+                self._swa_stage.clear()
+            stage = torch.empty(
+                host.shape, dtype=host.dtype, pin_memory=True
+            )
+            self._swa_stage[key] = stage
+        stage.copy_(host)
+        return stage.to(device, non_blocking=True)
+
+    def _swa_extend_rail(self, forward_batch, window, device):
+        """One window rail per new token, over the SWA pool (once per forward).
+
+        Row ``r`` is the ``r``-th new token of the batch in q order and reads the
+        last ``min(pos + 1, window)`` slots ending at its own position, i.e. the
+        model's sliding window with the query token included. Rows are laid out
+        back to back (``row_len`` slots each), so the rail holds at most
+        ``rows * window`` slot ids -- bounded by the new tokens, never by the
+        history -- and each row reads exactly its own window.
+
+        Consecutive rows of one request overlap in the *cache*, but the rail is a
+        flat list of slot ids per row: ``kv_indptr`` has to be monotone, so the
+        overlapping slots are simply listed twice. At 256 keys per row that is
+        2 KB of index per new token.
+        """
+        import numpy as np
+
+        cached = self._swa_extend_state
+        if (
+            cached is not None
+            and self._swa_extend_batch is forward_batch
+            and self._swa_extend_window == window
+        ):
+            return cached
+
+        bs = forward_batch.batch_size
+        # Both host lens can be a list or a CPU tensor depending on who built
+        # the batch, so go through numpy rather than .numpy() directly.
+        ext = np.asarray(forward_batch.extend_seq_lens_cpu[:bs], dtype=np.int64)
+        seq = np.asarray(forward_batch.seq_lens_cpu[:bs], dtype=np.int64)
+        pref = seq - ext
+        rows = int(ext.sum())
+        q_off = np.concatenate(([0], np.cumsum(ext)))
+        req_of_row = np.repeat(np.arange(bs), ext)
+        local = np.arange(rows) - np.repeat(q_off[:bs], ext)
+        pos = pref[req_of_row] + local
+        win_start = np.maximum(0, pos - (window - 1))
+        row_len = (pos + 1 - win_start).astype(np.int64)
+        dst_off = np.concatenate(([0], np.cumsum(row_len)))
+        total = int(dst_off[rows])
+        indptr = dst_off.astype(np.int32)
+        flat_req = np.repeat(req_of_row, row_len)
+        flat_pos = np.repeat(win_start, row_len) + (
+            np.arange(total) - np.repeat(dst_off[:rows], row_len)
+        )
+
+        # req_to_token is indexed by the request's pool row, not by its position
+        # in the batch; reading the batch index silently returns a zero row.
+        req_rows = np.asarray(
+            forward_batch.req_pool_indices[:bs].tolist(), dtype=np.int64
+        )
+        req_idx = self._swa_h2d(req_rows[flat_req], torch.int64, device)
+        slot_idx = self._swa_h2d(flat_pos, torch.int64, device)
+        slots = self.req_to_token_pool.req_to_token[req_idx, slot_idx].to(
+            torch.int64
+        )
+        kv_indices = self.token_to_kv_pool.translate_loc_from_full_to_swa(slots)
+        indptr_t = self._swa_h2d(indptr, torch.int32, device)
+        lens_t = self._swa_h2d(row_len.astype(np.int32), torch.int32, device)
+        max_splits = min(int(self.max_kv_splits), 8)
+        splits = torch.clamp(
+            (lens_t + 63) // 64, min=1, max=max_splits
+        ).to(torch.int32)
+        heads = int(self.num_head)
+        bufs = self._swa_extend_split_buffers(rows, heads, max_splits, device)
+        state = {
+            "rows": rows,
+            "window": window,
+            "indptr": indptr_t,
+            "kv_indices": kv_indices,
+            "lens": lens_t,
+            "splits": splits,
+            "logits": bufs[0],
+            "lse": bufs[1],
+            "max_splits": max_splits,
+        }
+        self._swa_extend_state = state
+        self._swa_extend_batch = forward_batch
+        self._swa_extend_window = window
+        _SWA_EXTEND_STATS["rail_build"] += 1
+        if _SWA_EXTEND_DEBUG and _SWA_EXTEND_STATS["rail_build"] % 32 == 0:
+            logger.warning(
+                "E064C swa rail rows=%d total=%d window=%d lens[min,max]=[%d,%d]",
+                rows, total, window, int(row_len.min()), int(row_len.max()),
+            )
+        return state
+
+    def _swa_extend_table_width(self, layer) -> int:
+        """Fixed page-table width for the SWA rail.
+
+        The TileLang kernel bakes ``max_blocks``, so a width that followed the
+        batch's extend length would recompile on almost every forward. Size it
+        for the largest extend the scheduler can hand over (one chunk) and let
+        anything longer fall back to the generic kernel.
+        """
+        page = self.page_size
+        window_pages = (self._swa_window_keys(layer) - 1 + page - 1) // page
+        chunk = 0
+        schedule = None
+        try:
+            schedule = get_schedule()
+        except Exception:  # noqa: BLE001
+            schedule = None
+        if schedule is not None:
+            chunk = int(getattr(schedule, "chunked_prefill_size", 0) or 0)
+        if chunk <= 0:
+            chunk = 2048
+        return window_pages + (chunk + page - 1) // page + 1
+
+    def _swa_extend_paged_ctx(self, forward_batch, layer):
+        """Page table + padding plan for a window-bounded SWA extend.
+
+        One table row per request, covering only the pages that hold the window
+        plus the new tokens (``ceil((window - 1 + extend) / page)`` rows of
+        pages, i.e. ~10 for a 2048-token chunk against 128 for the whole
+        context). Entries are the SWA pool's own page ids, and the rail starts
+        page-aligned so rail index 0 is a page boundary.
+        """
+        import numpy as np
+
+        window = self._swa_window_keys(layer)
+        cached = self._swa_extend_paged
+        if (
+            cached is not None
+            and cached[0] is forward_batch
+            and cached[1] == window
+        ):
+            return cached[2]
+
+        page = self.page_size
+        bs = forward_batch.batch_size
+        ext = np.asarray(forward_batch.extend_seq_lens_cpu[:bs], dtype=np.int64)
+        seq = np.asarray(forward_batch.seq_lens_cpu[:bs], dtype=np.int64)
+        pref = seq - ext
+        # Rail start: page-aligned floor of the oldest key any row reads.
+        start = (np.maximum(0, pref - (window - 1)) // page) * page
+        rail = seq - start
+        pages = (rail + page - 1) // page
+        width = int(pages.max())
+        if width <= 0:
+            return None
+        table_width = self._swa_extend_table_width(layer)
+        if width > table_width:
+            return None
+        width = table_width
+        # Rectangular gather: column c of row i is the page at start_i + c*page,
+        # clamped to that row's last real page so the padded columns stay in
+        # range and are masked out below.
+        cols = np.arange(width)
+        page_of = np.minimum(cols[None, :], pages[:, None] - 1)
+        slot_idx = start[:, None] + page_of * page
+        device = self.req_to_token_pool.req_to_token.device
+        req_rows = np.asarray(
+            forward_batch.req_pool_indices[:bs].tolist(), dtype=np.int64
+        )
+        req_idx = self._swa_h2d(
+            np.repeat(req_rows, width), torch.int64, device
+        )
+        slot_t = self._swa_h2d(slot_idx.reshape(-1), torch.int64, device)
+        full_slots = self.req_to_token_pool.req_to_token[req_idx, slot_t].to(
+            torch.int64
+        )
+        swa_slots = self.token_to_kv_pool.translate_loc_from_full_to_swa(full_slots)
+        if _SWA_EXTEND_VERIFY:
+            off = int((swa_slots % page).abs().sum().item())
+            if off:
+                logger.warning(
+                    "E064C swa page table is not page aligned (%d); keeping the "
+                    "generic extend kernel for SWA layers", off,
+                )
+                self._swa_extend_paged = (forward_batch, window, None)
+                return None
+        swa_pages = (swa_slots // page).to(torch.int32).view(bs, width)
+        table = torch.zeros((bs, width), dtype=torch.int32, device=device)
+        mask = torch.arange(width, device=device).unsqueeze(0) < torch.as_tensor(
+            pages, dtype=torch.int32, device=device
+        ).unsqueeze(1)
+        table[mask] = swa_pages[mask]
+
+        # The paged kernel bakes ``batch``, so hand it a bucket and pad the pad
+        # rows with q_len = 0 (the kernel's own guard skips them). Without this
+        # every distinct batch size pays a fresh compile inside a served step.
+        bucket = next((b for b in _SWA_PAGED_BUCKETS if b >= bs), None)
+        if bucket is None:
+            self._swa_extend_paged = (forward_batch, window, None)
+            return None
+        if bucket != bs:
+            pad = bucket - bs
+            table = torch.cat(
+                [table, torch.zeros((pad, width), dtype=torch.int32, device=device)]
+            )
+            rail = np.concatenate([rail, np.zeros(pad, dtype=np.int64)])
+            pref = np.concatenate([pref, np.zeros(pad, dtype=np.int64)])
+            ext = np.concatenate([ext, np.zeros(pad, dtype=np.int64)])
+
+        seq_t = self._swa_h2d(rail, torch.int32, device)
+        pref_t = self._swa_h2d(pref - np.concatenate(
+            [start, np.zeros(bucket - bs, dtype=np.int64)]
+        ), torch.int32, device)
+        qsl = np.concatenate(([0], np.cumsum(ext))).astype(np.int32)
+        qsl_t = self._swa_h2d(qsl, torch.int32, device)
+        if torch.device(device).type == "cuda":
+            self._swa_extend_paged_warm(bucket, width, layer)
+        ctx = (
+            table, seq_t, pref_t, qsl_t,
+            int(rail.max()), int(ext.max()),
+        )
+        self._swa_extend_paged = (forward_batch, window, ctx)
+        return ctx
+
+    def _swa_extend_paged_forward(self, q, o, layer, forward_batch) -> bool:
+        """TileLang paged kernel over the window rail (multi-token extends)."""
+        import time as _time
+
+        if int(q.shape[0]) < int(forward_batch.batch_size):
+            return False
+        _t0 = _time.perf_counter() if _SWA_EXTEND_DEBUG else 0.0
+        ctx = self._swa_extend_paged_ctx(forward_batch, layer)
+        if ctx is None:
+            return False
+        table, seq_t, pref_t, qsl_t, max_seq, max_tokens = ctx
+        page = self.page_size
+        heads, dim = layer.tp_q_head_num, layer.qk_head_dim
+        heads_kv = layer.tp_k_head_num
+        k_buf = self.token_to_kv_pool.get_key_buffer(layer.layer_id)
+        v_buf = self.token_to_kv_pool.get_value_buffer(layer.layer_id)
+        if k_buf.dtype != torch.float16 or v_buf.dtype != torch.float16:
+            return False
+        num_pages = k_buf.numel() // (page * heads_kv * dim)
+        k4 = k_buf.view(num_pages, page, heads_kv, dim)
+        v4 = v_buf.view(num_pages, page, heads_kv, dim)
+        if _SWA_EXTEND_DEBUG:
+            torch.cuda.synchronize()
+        _t1 = _time.perf_counter() if _SWA_EXTEND_DEBUG else 0.0
+        paged_forward(
+            q.view(-1, heads, dim),
+            k4,
+            v4,
+            table,
+            seq_t,
+            qsl_t,
+            pref_t,
+            out=o.view(-1, heads, layer.v_head_dim),
+            block_size=page,
+            num_kv_heads=heads_kv,
+            softmax_scale=layer.scaling,
+            causal=True,
+            sliding_window_size=self._swa_window_keys(layer) - 1,
+            max_tokens_hint=max_tokens,
+            max_seq_len_hint=max_seq,
+        )
+        if _SWA_EXTEND_DEBUG:
+            torch.cuda.synchronize()
+            _now = _time.perf_counter()
+            if _now - _t1 > 0.25:
+                logger.warning(
+                    "E064C swa paged slow layer=%d bs=%d toks=%d rail=%d "
+                    "ctx=%.1fms call=%.1fms total=%.1fms",
+                    layer.layer_id, int(forward_batch.batch_size),
+                    int(q.shape[0]), int(max_seq), (_t1 - _t0) * 1e3,
+                    (_now - _t1) * 1e3, (_now - _t0) * 1e3,
+                )
+        _SWA_EXTEND_STATS["paged_calls"] += 1
+        return True
+
+    def _swa_extend_verify(self, layer, fast, ref):
+        """Compare the window path with the generic extend kernel, per layer."""
+        delta = (fast.float() - ref.float()).abs()
+        scale = ref.float().abs().max().clamp_min(1e-6)
+        rel = float(delta.max() / scale)
+        _SWA_EXTEND_STATS["verify_calls"] = (
+            _SWA_EXTEND_STATS.get("verify_calls", 0) + 1
+        )
+        worst = _SWA_EXTEND_STATS.get("verify_worst", 0.0)
+        if rel > worst:
+            worst = rel
+            _SWA_EXTEND_STATS["verify_worst"] = rel
+        if _SWA_EXTEND_STATS["verify_calls"] <= 3:
+            logger.warning(
+                "E064C swa verify detail layer=%d rows=%d lens=%s splits=%s "
+                "|fast|max=%.4f |ref|max=%.4f kv0=%s",
+                layer.layer_id, int(fast.shape[0]),
+                self._swa_extend_state["lens"][:4].tolist(),
+                self._swa_extend_state["splits"][:4].tolist(),
+                float(fast.abs().max()), float(ref.abs().max()),
+                self._swa_extend_state["kv_indices"][:4].tolist(),
+            )
+        if _SWA_EXTEND_STATS["verify_calls"] % 32 == 1:
+            logger.warning(
+                "E064C swa verify layer=%d mode=%s max|d|=%.3e rel=%.3e "
+                "(worst rel %.3e over %d calls) bypass=%d",
+                layer.layer_id, "extend", float(delta.max()), rel,
+                worst, _SWA_EXTEND_STATS["verify_calls"],
+                _SWA_EXTEND_STATS["skipped"],
+            )
+
+    def _swa_extend_split_buffers(self, rows, heads, max_splits, device):
+        """Split-KV scratch shared by every SWA layer of the forward."""
+        bucket = 1
+        while bucket < rows:
+            bucket *= 2
+        key = (bucket, heads, max_splits, str(device))
+        bufs = self._swa_extend_split_bufs.get(key)
+        if bufs is None:
+            bufs = (
+                torch.empty(
+                    (bucket, heads, max_splits, 128),
+                    dtype=torch.float32,
+                    device=device,
+                ),
+                torch.empty(
+                    (bucket, heads, max_splits), dtype=torch.float32, device=device
+                ),
+            )
+            self._swa_extend_split_bufs[key] = bufs
+        return bufs
+
+    def _swa_extend_paged_warm(self, bucket, width, layer) -> None:
+        """Compile every batch bucket once so a served step never compiles."""
+        if self._swa_extend_paged_warmed:
+            return
+        import time as _time
+
+        started = _time.perf_counter()
+        page = self.page_size
+        heads, dim = layer.tp_q_head_num, layer.qk_head_dim
+        heads_kv = layer.tp_k_head_num
+        k_buf = self.token_to_kv_pool.get_key_buffer(layer.layer_id)
+        num_pages = k_buf.numel() // (page * heads_kv * dim)
+        for size in _SWA_PAGED_BUCKETS:
+            get_paged_kernel(
+                batch=size,
+                heads=heads,
+                heads_kv=heads_kv,
+                dim=dim,
+                block_size=page,
+                num_pages=num_pages,
+                max_blocks=width,
+                causal=True,
+                sliding_window_size=self._swa_window_keys(layer) - 1,
+            )
+        self._swa_extend_paged_warmed = True
+        logger.info(
+            "TileLang SWA extend warmed %d buckets (window=%d width=%d "
+            "pages=%d) in %.1fs",
+            len(_SWA_PAGED_BUCKETS), self._swa_window_keys(layer), width,
+            num_pages, _time.perf_counter() - started,
+        )
+
+    def _swa_extend_decode_forward(
+        self, q, o, layer, forward_batch, logits_soft_cap=0.0
+    ) -> bool:
+        """Window-bounded split-KV decode over this layer's own SWA pool."""
+        # Check the size before building anything: a chunked prefill has more new
+        # tokens than this path is meant to carry and must not pay for the rail.
+        rows = int(q.shape[0])
+        if rows > _SWA_EXTEND_DECODE_MAX or rows == 0:
+            return False
+        state = self._swa_extend_rail(
+            forward_batch, self._swa_window_keys(layer), q.device
+        )
+        if state is None:
+            return False
+        if state["logits"].shape[3] != layer.v_head_dim:
+            return False
+        rows = state["rows"]
+        heads, dim = layer.tp_q_head_num, layer.qk_head_dim
+        if int(q.shape[0]) != rows:
+            return False
+        k_buf = self.token_to_kv_pool.get_key_buffer(layer.layer_id)
+        v_buf = self.token_to_kv_pool.get_value_buffer(layer.layer_id)
+        self.decode_attention_fwd(
+            q.view(rows, heads, dim),
+            k_buf,
+            v_buf,
+            o.view(rows, heads, layer.v_head_dim),
+            state["indptr"],
+            state["kv_indices"],
+            state["logits"][:rows],
+            state["lse"][:rows],
+            state["splits"],
+            state["max_splits"],
+            float(layer.scaling),
+            1.0,
+            1.0,
+            logit_cap=logits_soft_cap,
+            xai_temperature_len=layer.xai_temperature_len,
+            page_size=self.page_size,
+        )
+        _SWA_EXTEND_STATS["decode_calls"] += 1
+        if _SWA_EXTEND_DEBUG and _SWA_EXTEND_STATS["decode_calls"] <= 8:
+            logger.warning(
+                "E064C swa decode calls=%d rows=%d skipped=%d rail_builds=%d",
+                _SWA_EXTEND_STATS["decode_calls"], rows,
+                _SWA_EXTEND_STATS["skipped"], _SWA_EXTEND_STATS["rail_build"],
+            )
+        return True
 
     # ---- TileLang SM70 FP16 FULL prefill (E057) -------------------------
     def _tl_prefill_ready(

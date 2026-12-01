@@ -352,6 +352,9 @@ def build_kv_cache(
     # SWA the tree does not own must not gate prefix matching: a per-request ring,
     # or paged SWA beside the target's encoder-replay request window, which then
     # only the draft uses.
+    import os as _os
+
+    _gate_override = _os.environ.get("SGLANG_E064C_SWA_GATES")
     swa_gates_prefix_match = not (
         is_swa_req_ring(token_to_kv_pool_allocator)
         or (
@@ -359,6 +362,12 @@ def build_kv_cache(
             and token_to_kv_pool.request_window is not None
         )
     )
+    if _gate_override is not None:
+        # E064-C diagnostic: does the SWA gate clamp the FULL match frontier?
+        swa_gates_prefix_match = _gate_override not in ("0", "false", "False")
+        logger.warning(
+            "E064C swa_gates_prefix_match overridden to %s", swa_gates_prefix_match
+        )
 
     retraction_backup = resolve_decode_retraction_backup(tp_worker=tp_worker)
 
