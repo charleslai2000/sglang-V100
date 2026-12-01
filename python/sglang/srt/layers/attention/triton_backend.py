@@ -12,7 +12,8 @@ _TL_PREFILL_BUCKETS = (1, 2, 4, 8, 16, 32)
 # Fixed page-table width (context_length / page_size) so a forward never
 # changes the kernel's specialization.
 _TL_PREFILL_TABLE_WIDTH = int(os.environ.get("SGLANG_TL_PREFILL_TABLE_WIDTH", "144"))
-_TL_PREFILL_STATS = {"calls": 0, "verify_calls": 0}
+_TL_PREFILL_STATS = {"calls": 0, "verify_calls": 0, "ctx_calls": 0, "ctx_us": 0.0,
+                     "ctx_sync_calls": 0}
 # Extends at or below this many new tokens stay on the Triton path.
 _TL_PREFILL_MICRO_EXTEND_MAX = 10
 # Micro-extend: the grouped split-KV verify kernel takes 1..10 new tokens.
@@ -23,7 +24,18 @@ _TL_VERIFY_MAX_TOKENS = 10
 # request, so it measured as parity end to end while costing ~45 s of startup
 # JIT; it stays available for shapes where the kernel dominates.
 _TL_VERIFY_ENABLED = os.environ.get("SGLANG_TL_VERIFY", "0") == "1"
+_E064B_DEBUG_EXTEND = os.environ.get("SGLANG_E064B_DEBUG_EXTEND", "0") == "1"
 _TL_PREFILL_DEBUG = os.environ.get("SGLANG_TL_PREFILL_DEBUG", "0") == "1"
+# E064-B: the legacy extend-context builder copies the whole token address table
+# and reads two device scalars per forward. Kept only so the two paths can be
+# measured against each other in one binary.
+_TL_PREFILL_LEGACY_CTX = os.environ.get("SGLANG_TL_PREFILL_LEGACY_CTX", "0") == "1"
+# Debug-only page-range validation for the gathered page table (costs a sync).
+_TL_PREFILL_VERIFY_PAGES = os.environ.get("SGLANG_TL_PREFILL_VERIFY_PAGES", "0") == "1"
+# Isolation switches for the A/B runs: allocate fresh scratch per forward and
+# write the attention output through a private buffer instead of in place.
+_TL_PREFILL_NO_REUSE = os.environ.get("SGLANG_TL_PREFILL_NO_REUSE", "0") == "1"
+_TL_PREFILL_NO_INPLACE = os.environ.get("SGLANG_TL_PREFILL_NO_INPLACE", "0") == "1"
 
 # ---- E061: TileLang SM70 FP16 FULL decode (opt-in) ----------------------
 # Off unless requested. The Triton grouped split-KV kernel stays the default;
@@ -277,6 +289,12 @@ class TritonAttnBackend(AttentionBackend):
         self._tl_prefill_warmed = False
         self._tl_prefill_ctx = None
         self._tl_prefill_ctx_batch = None
+        # Reused per-shape scratch: page-first column offsets, the [3, bucket+1]
+        # padding plan buffer and the [bucket, width] page table.
+        self._tl_page_offsets = {}
+        self._tl_plan_buffers = {}
+        self._tl_table_buffers = {}
+        self._tl_prefill_pages_proven = False
         self._tl_decode_ok = _tl_decode_model_ok(
             getattr(model_runner, "model_config", None)
         )
@@ -2036,6 +2054,17 @@ class TritonAttnBackend(AttentionBackend):
             kv_indices = self.forward_metadata.kv_indices
             window_kv_offsets = None
 
+        if _E064B_DEBUG_EXTEND:
+            # E064-B diagnosis: what each extend call actually reads.
+            bs = forward_batch.batch_size
+            rails = kv_indptr[: bs + 1].tolist() if kv_indptr is not None else []
+            lens = [rails[i + 1] - rails[i] for i in range(bs)] if rails else []
+            logger.warning(
+                "E064B extend layer=%d sw=%s q=%s kv_lens=%s mode=%s",
+                layer.layer_id, sliding_window_size, tuple(q.shape), lens,
+                forward_batch.forward_mode.name,
+            )
+
         if layer.k_scale is not None and layer.v_scale is not None:
             k_descale = layer.k_scale_float
             v_descale = layer.v_scale_float
@@ -2193,9 +2222,120 @@ class TritonAttnBackend(AttentionBackend):
 
 
     def _tl_prefill_page_table(self, forward_batch, bucket, width, num_pages):
-        """[bucket, width] physical page ids; padding rows stay zero-length."""
+        """[bucket, width] physical page ids; padding rows stay zero-length.
+
+        Only the first token slot of every page is gathered, so the per-forward
+        cost is ``bs * pages`` elements instead of ``bs * pages * page_size``
+        (32x128 vs 32x128x256 at b32/32K), and the batch's page count comes from
+        the host sequence lengths so no device scalar has to be read back.
+        """
+        if _TL_PREFILL_LEGACY_CTX:
+            return self._tl_prefill_page_table_legacy(
+                forward_batch, bucket, width, num_pages
+            )
+        bs = forward_batch.batch_size
+        pages = self._tl_prefill_host_pages(forward_batch)
+        if pages is None or pages > width:
+            return None
+        if pages == 0:
+            return None
+        device = self.req_to_token_pool.req_to_token.device
+        offsets = self._tl_page_offsets.get(pages)
+        if offsets is None:
+            offsets = torch.arange(
+                pages, dtype=torch.long, device=device
+            ) * self.page_size
+            self._tl_page_offsets[pages] = offsets
+        req_idx = forward_batch.req_pool_indices[:bs].to(torch.long)
+        # One advanced-index gather: rows are never materialized, and the page
+        # id is the slot's integer quotient (static pool: slot == address).
+        slots = self.req_to_token_pool.req_to_token[
+            req_idx.unsqueeze(1), offsets.unsqueeze(0)
+        ]
+        key = (bucket, width, device)
+        table = None if _TL_PREFILL_NO_REUSE else self._tl_table_buffers.get(key)
+        if table is None:
+            table = torch.zeros(bucket, width, dtype=torch.int32, device=device)
+            if not _TL_PREFILL_NO_REUSE:
+                self._tl_table_buffers[key] = table
+        # Clear the regions the kernel may read but this batch does not fill.
+        if pages < width:
+            table[:bs, pages:] = 0
+        if bucket > bs:
+            table[bs:] = 0
+        table[:bs, :pages] = (slots // self.page_size).to(torch.int32)
+        if _TL_PREFILL_VERIFY_PAGES:
+            _TL_PREFILL_STATS["ctx_sync_calls"] += 1
+            if int(table.max().item()) >= num_pages:
+                return None
+        elif not self._tl_prefill_pages_proven:
+            # Invariant that makes the per-forward check unnecessary: every page
+            # id is a token slot of this pool divided by page_size, and the page
+            # count is derived from the same pool's K buffer. Prove it once; if
+            # the pool is larger than the arena, keep the syncing check instead.
+            size = getattr(self.token_to_kv_pool, "size", None)
+            if size is None or int(size) > num_pages * self.page_size:
+                _TL_PREFILL_STATS["ctx_sync_calls"] += 1
+                if int(table.max().item()) >= num_pages:
+                    return None
+            else:
+                self._tl_prefill_pages_proven = True
+        return table
+
+    def _tl_prefill_check_equivalence(self, forward_batch, bucket, width,
+                                      num_pages, table, plan):
+        """Debug: the gathered metadata must equal the legacy builder's exactly."""
+        legacy_table = self._tl_prefill_page_table_legacy(
+            forward_batch, bucket, width, num_pages
+        )
+        legacy_plan = self._tl_prefill_padding_plan_legacy(
+            forward_batch, bucket, table.device
+        )
+        if legacy_table is None or legacy_plan is None:
+            return
+        bs = forward_batch.batch_size
+        pages = self._tl_prefill_host_pages(forward_batch) or 0
+        checks = {
+            "table_rows": torch.equal(
+                legacy_table[:bs, :pages], table[:bs, :pages]
+            ),
+            "table_pad_cols": torch.equal(
+                legacy_table[:bs, pages:], table[:bs, pages:]
+            ),
+            "table_pad_rows": torch.equal(legacy_table[bs:], table[bs:]),
+            "seq": torch.equal(legacy_plan[0][:bs], plan[0][:bs]),
+            "prefix": torch.equal(legacy_plan[1][:bs], plan[1][:bs]),
+            "qsl": torch.equal(legacy_plan[2][:bs + 1], plan[2][:bs + 1]),
+        }
+        _TL_PREFILL_STATS["equiv_checks"] = (
+            _TL_PREFILL_STATS.get("equiv_checks", 0) + 1
+        )
+        if not all(checks.values()):
+            _TL_PREFILL_STATS["equiv_failures"] = (
+                _TL_PREFILL_STATS.get("equiv_failures", 0) + 1
+            )
+            logger.warning("TLPREFILL ctx mismatch bs=%d pages=%d %s",
+                           bs, pages, {k: v for k, v in checks.items() if not v})
+
+    def _tl_prefill_host_pages(self, forward_batch):
+        """Page count for this extend batch, from host sequence lengths."""
+        bs = forward_batch.batch_size
+        if bs == 0:
+            return 0
+        seq_lens_cpu = getattr(forward_batch, "seq_lens_cpu", None)
+        if seq_lens_cpu is not None and len(seq_lens_cpu) >= bs:
+            max_len = int(seq_lens_cpu[:bs].max())
+        else:
+            # Defensive fallback for extend batches built without host lens.
+            _TL_PREFILL_STATS["ctx_sync_calls"] += 1
+            max_len = int(forward_batch.seq_lens[:bs].max().item())
+        return (max_len + self.page_size - 1) // self.page_size
+
+    def _tl_prefill_page_table_legacy(self, forward_batch, bucket, width, num_pages):
+        """The pre-E064-B builder: full token address table plus two readbacks."""
         bs = forward_batch.batch_size
         seq_lens = forward_batch.seq_lens[:bs].to(torch.int32)
+        _TL_PREFILL_STATS["ctx_sync_calls"] += 1
         max_len = int(seq_lens.max().item())
         pages = (max_len + self.page_size - 1) // self.page_size
         if pages > width:
@@ -2210,6 +2350,7 @@ class TritonAttnBackend(AttentionBackend):
         table[:bs, :pages] = (rows // self.page_size).view(
             bs, pages, self.page_size
         )[:, :, 0]
+        _TL_PREFILL_STATS["ctx_sync_calls"] += 1
         if int(table.max().item()) >= num_pages:
             return None
         return table
@@ -2241,22 +2382,45 @@ class TritonAttnBackend(AttentionBackend):
                 heads, dim, int(table.shape[0]),
             )
         q3 = q.view(-1, heads, dim)
-        out, _ = paged_forward(
-            q3,
-            k4,
-            v4,
-            table,
-            seq,
-            qsl,
-            pref,
-            block_size=self.page_size,
-            num_kv_heads=heads_kv,
-            softmax_scale=layer.scaling,
-            causal=True,
-            max_tokens_hint=int(self.forward_metadata.max_extend_len),
-        )
-        o.view(-1, heads, dim).copy_(out[: q3.shape[0]])
+        # The kernel writes into the layer's own output buffer; without this the
+        # adapter allocates a full [tokens, heads, dim] tensor and this path
+        # copies it again (8 MB per layer for a 2048-token chunk).
+        if _TL_PREFILL_NO_INPLACE:
+            out, _ = paged_forward(
+                q3, k4, v4, table, seq, qsl, pref,
+                block_size=self.page_size,
+                num_kv_heads=heads_kv,
+                softmax_scale=layer.scaling,
+                causal=True,
+                max_tokens_hint=int(self.forward_metadata.max_extend_len),
+            )
+            o.view(-1, heads, dim).copy_(out[: q3.shape[0]])
+        else:
+            paged_forward(
+                q3, k4, v4, table, seq, qsl, pref,
+                out=o.view(-1, heads, dim),
+                block_size=self.page_size,
+                num_kv_heads=heads_kv,
+                softmax_scale=layer.scaling,
+                causal=True,
+                max_tokens_hint=int(self.forward_metadata.max_extend_len),
+            )
         _TL_PREFILL_STATS["calls"] += 1
+        if _TL_PREFILL_DEBUG and _TL_PREFILL_STATS["calls"] % 64 == 0:
+            calls = max(_TL_PREFILL_STATS["ctx_calls"], 1)
+            logger.warning(
+                "TLPREFILL calls=%d ctx=%d ctx_avg_us=%.1f "
+                "table_avg_us=%.1f plan_avg_us=%.1f ctx_sync_calls=%d "
+                "legacy_ctx=%s verify_calls=%d equiv=%s/%s",
+                _TL_PREFILL_STATS["calls"], _TL_PREFILL_STATS["ctx_calls"],
+                _TL_PREFILL_STATS["ctx_us"] / calls,
+                _TL_PREFILL_STATS.get("ctx_table_us", 0.0) / calls,
+                _TL_PREFILL_STATS.get("ctx_plan_us", 0.0) / calls,
+                _TL_PREFILL_STATS["ctx_sync_calls"], _TL_PREFILL_LEGACY_CTX,
+                _TL_PREFILL_STATS["verify_calls"],
+                _TL_PREFILL_STATS.get("equiv_checks", 0),
+                _TL_PREFILL_STATS.get("equiv_failures", 0),
+            )
         return True
 
     def _tl_verify_forward(self, q, layer, forward_batch, o) -> bool:
@@ -2285,7 +2449,7 @@ class TritonAttnBackend(AttentionBackend):
                 heads, int(table.shape[0]),
             )
         q3 = q.view(-1, heads, dim)
-        out, _ = paged_forward(
+        paged_forward(
             q3,
             k4,
             v4,
@@ -2293,6 +2457,7 @@ class TritonAttnBackend(AttentionBackend):
             seq,
             qsl,
             pref,
+            out=o.view(-1, heads, dim),
             block_size=self.page_size,
             num_kv_heads=heads_kv,
             softmax_scale=layer.scaling,
@@ -2300,12 +2465,17 @@ class TritonAttnBackend(AttentionBackend):
             linear_verify=True,
             max_tokens_hint=int(self.forward_metadata.max_extend_len),
         )
-        o.view(-1, heads, dim).copy_(out[: q3.shape[0]])
         _TL_PREFILL_STATS["verify_calls"] += 1
         return True
 
     def _tl_prefill_build_ctx(self, q, layer, forward_batch):
         """Page table + padding plan for this forward, built once."""
+        import time as _time
+
+        # The one-off JIT warmup below takes seconds; it must not be charged to
+        # the steady-state per-forward cost, so only warmed builds are timed.
+        was_warm = self._tl_prefill_warmed
+        started = _time.perf_counter()
         pool = self.token_to_kv_pool
         k_buf = pool.get_key_buffer(layer.layer_id)
         v_buf = pool.get_value_buffer(layer.layer_id)
@@ -2321,23 +2491,94 @@ class TritonAttnBackend(AttentionBackend):
         )
         if table is None:
             return None
+        mid = _time.perf_counter()
+        plan = self._tl_prefill_padding_plan(forward_batch, bucket, q.device)
+        if plan is None:
+            return None
+        if was_warm:
+            _TL_PREFILL_STATS["ctx_table_us"] = (
+                _TL_PREFILL_STATS.get("ctx_table_us", 0.0) + (mid - started) * 1e6
+            )
+            _TL_PREFILL_STATS["ctx_plan_us"] = (
+                _TL_PREFILL_STATS.get("ctx_plan_us", 0.0)
+                + (_time.perf_counter() - mid) * 1e6
+            )
+        seq, pref, qsl = plan
+        heads = layer.tp_q_head_num
+        if _TL_PREFILL_VERIFY_PAGES:
+            self._tl_prefill_check_equivalence(
+                forward_batch, bucket, _TL_PREFILL_TABLE_WIDTH, num_pages,
+                table, plan,
+            )
+        if not self._tl_prefill_warmed:
+            self._tl_prefill_warm_all(heads, heads_kv, dim, num_pages)
+        if was_warm:
+            _TL_PREFILL_STATS["ctx_calls"] += 1
+            _TL_PREFILL_STATS["ctx_us"] += (_time.perf_counter() - started) * 1e6
+        return (heads, dim, heads_kv, num_pages, table, seq, qsl, pref)
+
+    def _tl_prefill_padding_plan(self, forward_batch, bucket, device):
+        """seq / prefix / qo_indptr, as int32 rows of one reused device buffer.
+
+        Padding rows repeat the final offset so ``q_len`` is 0 there and the
+        kernel's own ``bx * block_M < q_len`` guard skips them. Everything is
+        computed from the host sequence lengths and uploaded once, instead of
+        being materialised on the device with zeros + scatter + copy kernels.
+        """
+        bs = forward_batch.batch_size
+        extend_lens_cpu = getattr(forward_batch, "extend_seq_lens_cpu", None)
+        seq_lens_cpu = getattr(forward_batch, "seq_lens_cpu", None)
+        if extend_lens_cpu is None or seq_lens_cpu is None:
+            # Batches built without host lens keep the device-side plan: the
+            # fast path must never silently drop out of the TileLang kernel.
+            return self._tl_prefill_padding_plan_legacy(forward_batch, bucket, device)
+        lens = [int(x) for x in extend_lens_cpu[:bs]]
+        totals = [int(x) for x in seq_lens_cpu[:bs]]
+        qsl = [0] * (bucket + 1)
+        plan = [0] * (2 * bucket)  # [seq | prefix], the shapes the kernel declares
+        acc = 0
+        for index in range(bs):
+            acc += lens[index]
+            qsl[index + 1] = acc
+            plan[index] = totals[index]
+            plan[bucket + index] = totals[index] - lens[index]
+        for index in range(bs, bucket + 1):
+            qsl[index] = acc
+        key = (bucket, str(device))
+        buffers = None if _TL_PREFILL_NO_REUSE else self._tl_plan_buffers.get(key)
+        if buffers is None:
+            # Pinned staging + async copy: a pageable H2D copy synchronizes with
+            # the stream, which on a busy stream cost milliseconds per forward.
+            buffers = (
+                torch.zeros(bucket + 1, dtype=torch.int32, device=device),
+                torch.zeros(2, bucket, dtype=torch.int32, device=device),
+                torch.empty(bucket + 1, dtype=torch.int32, pin_memory=True),
+                torch.empty(2, bucket, dtype=torch.int32, pin_memory=True),
+            )
+            if not _TL_PREFILL_NO_REUSE:
+                self._tl_plan_buffers[key] = buffers
+        qsl_buf, sp_buf, qsl_host, sp_host = buffers
+        qsl_host.copy_(torch.tensor(qsl, dtype=torch.int32))
+        sp_host.copy_(torch.tensor(plan, dtype=torch.int32).view(2, bucket))
+        qsl_buf.copy_(qsl_host, non_blocking=True)
+        sp_buf.copy_(sp_host, non_blocking=True)
+        return sp_buf[0], sp_buf[1], qsl_buf
+
+    def _tl_prefill_padding_plan_legacy(self, forward_batch, bucket, device):
+        """Device-side plan: zeros + scatter for seq/prefix/qo_indptr."""
+        bs = forward_batch.batch_size
         qo_indptr = self.forward_metadata.qo_indptr
         if qo_indptr is None:
             return None
-        heads = layer.tp_q_head_num
-        if not self._tl_prefill_warmed:
-            self._tl_prefill_warm_all(heads, heads_kv, dim, num_pages)
-        # Padding rows carry a repeated final offset, so q_len = 0 there and the
-        # kernel's own `bx * block_M < q_len` guard skips them.
         qsl = torch.full(
-            (bucket + 1,), int(qo_indptr[-1]), dtype=torch.int32, device=q.device
+            (bucket + 1,), int(qo_indptr[-1]), dtype=torch.int32, device=device
         )
         qsl[: bs + 1] = qo_indptr[: bs + 1].to(torch.int32)
-        seq = torch.zeros(bucket, dtype=torch.int32, device=q.device)
+        seq = torch.zeros(bucket, dtype=torch.int32, device=device)
         seq[:bs] = forward_batch.seq_lens[:bs].to(torch.int32)
-        pref = torch.zeros(bucket, dtype=torch.int32, device=q.device)
+        pref = torch.zeros(bucket, dtype=torch.int32, device=device)
         pref[:bs] = forward_batch.extend_prefix_lens[:bs].to(torch.int32)
-        return (heads, dim, heads_kv, num_pages, table, seq, qsl, pref)
+        return seq, pref, qsl
 
     def _tl_prefill_warm_all(self, heads, heads_kv, dim, num_pages) -> None:
         """Compile every bucket once so steady state never recompiles."""

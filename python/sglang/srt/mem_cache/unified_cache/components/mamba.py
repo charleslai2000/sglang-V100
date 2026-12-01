@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from dataclasses import replace
 from typing import TYPE_CHECKING, Callable, Optional, Sequence
 
@@ -61,6 +62,11 @@ if TYPE_CHECKING:
         UnifiedRadixCache,
         UnifiedTreeNode,
     )
+
+# E064-B diagnosis (default off): log what each finished request donates to the
+# tree. `ckpt=0` means the request cached nothing, which is how a hybrid model
+# loses a private suffix even though its KV was allocated.
+_E064B_TRACE = os.environ.get("SGLANG_E064B_TRACE_MAMBA", "0") == "1"
 
 
 class MambaComponent(TreeComponent):
@@ -630,6 +636,20 @@ class MambaComponent(TreeComponent):
                 cache_len = 0
             if self.cache.enable_mamba_extra_buffer:
                 checkpoint = self._select_finished_checkpoint(req, token_ids_len)
+                if _E064B_TRACE:
+                    import logging as _logging
+
+                    _logging.getLogger(__name__).warning(
+                        "E064B donate rid=%s tok=%d last_track=%s prev_track=%s "
+                        "keep=%s ckpt=%s",
+                        getattr(req, "rid", "?"), token_ids_len,
+                        req.kv.mamba_last_track_seqlen,
+                        req.kv.mamba_prev_track_seqlen,
+                        self.cache.req_to_token_pool.get_mamba_ping_pong_keep_idx(
+                            req
+                        ),
+                        "none" if checkpoint is None else checkpoint[0],
+                    )
                 if checkpoint is None:
                     return 0
                 cache_len, keep_idx = checkpoint
