@@ -25,7 +25,8 @@ Run with the E057/E058/E061/E062 stack on: `SGLANG_TL_PREFILL=1`,
 Recommended production configuration is the full stack with the shared-prefix
 decode on. On the long-context integrated load it removes 10.5–15.6% of decode
 time (13.7% when the batch already holds one prefix family) and lifts output
-throughput 4.3–4.7%; on C-8 it is +4.4% throughput, −4.5% average latency. The
+throughput 4.3–4.7%; on C-8 the benchmark reports +4.4% output throughput and
+−4.5% mean latency. The
 remaining wall-clock time is dominated by extend (host-dispatch bound) and, in
 the decode forward, by the private-suffix attention.
 
@@ -41,12 +42,15 @@ the decode forward, by the private-suffix attention.
 | h4p-sort | 187.8 | 292.7 | 3005 | 89.7% | 29.8 / 32 |
 | h4p75-base | 187.3 | 241.4 | 2497 | 91.3% | 29.4 / 32 |
 | h4p75-sort | 187.3 | 252.5 | 2619 | 90.3% | 29.7 / 32 |
-| c8-base | 582.9 | 370.9 | 8019 | 86.3% | 28.6 / 32 |
-| c8-sort | 559.6 | 387.1 | 8018 | 87.7% | 28.4 / 32 |
+| c8-base | 556.3 | 370.9 | 8019 | 86.3% | 28.6 / 32 |
+| c8-sort | 561.4 | 387.1 | 8018 | 87.7% | 28.4 / 32 |
 
 Decode batches are saturated (mean 29.7 of 32, most frequent bucket exactly 32),
 and the GPU is busy 90% of the wall clock on the harness load — the 8 idle
-points are scheduler gaps, not decode.
+points are scheduler gaps, not decode. The C-8 wall column covers the whole
+benchmark process including ramp-up, so its own summary window (the throughput,
+TTFT and latency below) is what compares the two configurations; the harness
+runs are bounded by `--max-seconds 180` and therefore directly comparable.
 
 ## 2. Phase budget (FPM DeviceTimer spans, GPU time only)
 
@@ -140,8 +144,11 @@ Packing costs 1.0% of decode time when the batch already holds one family (the
 permutation is the identity but the gather/scatter and the key build still run)
 and buys 10.5–15.6% when families interleave, so it is enabled by default. C-8
 decode is 1.9% slower per forward — its 40 sessions have private 1K histories and
-little cross-request sharing — but the run is 4.4% faster end to end because the
-shared path also shortens the padded tails of its decode batches.
+little cross-request sharing — while the benchmark's own 800-request window
+reports +4.4% output throughput, −3.1% mean TTFT (11.08 → 10.74 ms), −4.5% mean
+latency (23.25 → 22.20 ms) and a higher cache hit rate (0.832 → 0.840): the shared
+path also shortens the padded tails of its decode batches, which the per-forward
+decode number does not show.
 
 ## 6. Correctness
 
