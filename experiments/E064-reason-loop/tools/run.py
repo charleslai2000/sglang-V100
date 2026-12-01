@@ -45,6 +45,8 @@ def main():
     parser.add_argument("--seg-min", type=int, default=32)
     parser.add_argument("--seg-max", type=int, default=84)
     parser.add_argument("--probe-len", type=int, default=8)
+    parser.add_argument("--no-logprobs", action="store_true",
+                        help="skip output logprobs (they cost per-step scalar reads)")
     parser.add_argument("--streaming-session", action="store_true",
                         help="add --enable-streaming-session (variant C needs it)")
     parser.add_argument("--keep-spans", action="store_true",
@@ -131,6 +133,7 @@ def main():
             seg_max=args.seg_max,
             probe_len=args.probe_len,
             on_reason_start=on_reason_start,
+            no_logprobs=args.no_logprobs,
         )
         result = loop.run(args.port, loop_args)
         time.sleep(1.5)

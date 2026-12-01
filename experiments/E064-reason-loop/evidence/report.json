@@ -835,6 +835,101 @@
    }
   },
   {
+   "label": "A-32K50-L1-nologp",
+   "variant": "A",
+   "tier": "L1",
+   "wall_s": 9.33,
+   "reason": {
+    "requests": 32,
+    "generated_tokens": 15360,
+    "tok_per_s": 1645.6,
+    "prompt_tokens": 540672,
+    "cached_tokens": 524288,
+    "new_prefill_tokens": 16384,
+    "new_prefill_pct_of_reason": 106.67,
+    "cached_fraction": 0.9697,
+    "wall_ms": {
+     "n": 32,
+     "mean": 9254.8,
+     "p50": 9249.1,
+     "p90": 9294.7,
+     "p99": 9300.1,
+     "max": 9305.0
+    }
+   },
+   "warm": {
+    "requests": 32,
+    "wall_ms": {
+     "n": 32,
+     "mean": 5208.9,
+     "p50": 5264.8,
+     "p90": 6247.6,
+     "p99": 6255.4,
+     "max": 6259.5
+    },
+    "gpu_ms": 6128.4,
+    "forwards": 16,
+    "new_prefill_tokens": 32768
+   },
+   "continuation": {
+    "turns": 0,
+    "new_prefill_per_turn": {
+     "n": 0
+    },
+    "full_inherit_turns": 0,
+    "sent_tokens_per_turn": {
+     "n": 0
+    }
+   },
+   "history_tail": {
+    "continuations": 0,
+    "first_calls": 32,
+    "first_call_new_prefill": 16384,
+    "continuation_new_prefill": 0,
+    "recompute_pct_of_reason": 0.0
+   },
+   "gpu": {
+    "total_ms": 8990.0,
+    "duty_cycle_pct": 96.36,
+    "extend_ms": 3231.2,
+    "micro_ms": 0,
+    "mixed_ms": 0,
+    "decode_ms": 5758.9,
+    "decode_forwards": 479,
+    "decode_ms_per_forward": {
+     "n": 479,
+     "mean": 12.02,
+     "p50": 11.95,
+     "p90": 12.18,
+     "p99": 15.15,
+     "max": 19.36
+    },
+    "decode_batch": {
+     "n": 479,
+     "mean": 32.0,
+     "p50": 32,
+     "p90": 32,
+     "p99": 32,
+     "max": 32
+    },
+    "extend_forwards": 9,
+    "extend_tokens": 16384,
+    "idle_ms": 340.0,
+    "idle_pct": 3.64
+   },
+   "capacity": {
+    "kv_used_max": 49152.0,
+    "cache_hit_mean": 0.6986,
+    "evicted_tokens": null,
+    "host_used_max": null,
+    "backup_tokens": null,
+    "prefetch_hit_tokens": null,
+    "prefetch_unfulfilled": null,
+    "sessions_held_tokens": null
+   },
+   "errors": 0
+  },
+  {
    "label": "B-32K50-L1-seg128-256",
    "variant": "B",
    "tier": "L1",

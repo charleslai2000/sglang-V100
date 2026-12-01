@@ -84,7 +84,23 @@ L2 的 −9.6% 是单次运行实测，工作集未发生驱逐，因此它是�
 2. **storage prefetch 查询会话虚拟节点崩溃**（`unified_radix_cache.py`）：L3 +
    流式会话时调度器 `KeyError: <_VirtualNode>` 直接死掉；修复后 32/32 轮 0 错误。
 
-## 9. 剩余瓶颈
+## 9. 标量读取与同步
+
+Trace 定量（C，24 个调度迭代的窗口）：
+
+| 事件 | 次数 | 宿主时间 |
+|---|---|---|
+| `aten::item` + `aten::_local_scalar_dense` | 704 | 192.8 ms |
+| `cudaStreamSynchronize` | 26 | 190.1 ms |
+| `aten::nonzero` | 2 | 0.3 ms |
+| `aten::tolist` | 0 | — |
+
+1,408 个标量读取事件里 **1,408 个都落在 `scheduler.process_batch_result`**（约 29 次/步），
+是结果后处理（采样/停止判断/logprob）的 D2H 同步，不在前向里。但 A 关掉 logprob
+后只有 +1.1%（1628.3 → 1645.6 tok/s），说明这些同步被 GPU 工作掩盖，不是 A 的关键
+路径；B/C 的停顿来自 extend 路径本身，不是这些 `.item()`。
+
+## 10. 剩余瓶颈
 
 1. **每轮 59 ms 的 extend 路径固定成本**（C 的 45.7% GPU 时间）：1-token 续写走的是
    非图 extend 前向，本模型无法做 prefill CUDA graph。要让续写复用 decode 图，需要
@@ -93,3 +109,6 @@ L2 的 −9.6% 是单次运行实测，工作集未发生驱逐，因此它是�
    提交的调用方，应改用流式会话（等价于 C），或把分段拉到 ≥256 token（页对齐）。
 3. **B/C 的 decode 窗口空隙**：19.6 ms 窗口 / 11.8 ms 内核；轮次进出打乱了管线。
 4. **探针延迟** 1.3–1.5 s/次：32 路并发排队所致，与计算量（8 token）无关。
+5. **`process_batch_result` 的 29 次/步标量读取**：当前不影响 A 的吞吐（关掉 logprob
+   只快 1.1%），但它是 B/C 窗口空隙的候选来源；要优化需把停止/采样判断改成批量
+   设备端判断。

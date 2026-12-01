@@ -50,6 +50,8 @@ def post(port, path, payload, timeout=3600):
 
 
 def generate(port, ids, max_new, logprobs=True, session_id=None, timeout=3600):
+    """One /generate call; logprobs default on (the correctness comparison needs
+    them), `--no-logprobs` measures what collecting them costs."""
     payload = {
         "input_ids": ids,
         "sampling_params": {
@@ -186,8 +188,9 @@ def reason_one(port, args, plan_row, results):
     reason = []
     sent_new = 0
     try:
+        want_logprobs = not getattr(args, "no_logprobs", False)
         if args.variant in ("A", "D"):
-            out = generate(port, history, args.gen)
+            out = generate(port, history, args.gen, logprobs=want_logprobs)
             out["class"] = "reason"
             out["session"] = plan_row["session"]
             results["reason"].append(out)
@@ -195,7 +198,7 @@ def reason_one(port, args, plan_row, results):
             history = history + out["output_ids"]
         elif args.variant == "B":
             for segment_index, size in enumerate(plan_row["segments"]):
-                out = generate(port, history, size)
+                out = generate(port, history, size, logprobs=want_logprobs)
                 out["class"] = "segment"
                 out["session"] = plan_row["session"]
                 out["segment"] = segment_index
@@ -211,7 +214,8 @@ def reason_one(port, args, plan_row, results):
                 raise RuntimeError("open_session returned no id")
             for segment_index, size in enumerate(plan_row["segments"]):
                 ids = plan_row["history"] if segment_index == 0 else []
-                out = generate(port, ids, size, session_id=session_id)
+                out = generate(port, ids, size, session_id=session_id,
+                               logprobs=want_logprobs)
                 out["class"] = "stream"
                 out["session"] = plan_row["session"]
                 out["segment"] = segment_index
