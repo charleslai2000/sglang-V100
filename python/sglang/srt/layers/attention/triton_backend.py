@@ -3574,9 +3574,19 @@ class TritonAttnBackend(AttentionBackend):
             get_shared_decode_kernels,
         )
 
-        # The private suffix keeps the E061 split count: one context split for
-        # a full 32-request batch, the same shape the per-request kernel uses.
-        suffix_splits = max(1, -(-80 // (rows * heads_kv)))
+        # Private-suffix tuning is independent from the shared-prefix kernel.
+        # These static shapes are compiled during backend warm-up, before graph
+        # capture; no TileLang specialization is created in a captured step.
+        suffix_splits = int(os.environ.get("SGLANG_V100_SHARED_SUFFIX_SPLITS", "1"))
+        suffix_block_m = int(os.environ.get("SGLANG_V100_SHARED_SUFFIX_BLOCK_M", "32"))
+        suffix_threads = int(os.environ.get("SGLANG_V100_SHARED_SUFFIX_THREADS", "256"))
+        suffix_block_n = int(os.environ.get("SGLANG_V100_SHARED_SUFFIX_BLOCK_N", "64"))
+        if suffix_splits not in (1, 2, 4, 8):
+            raise ValueError("SGLANG_V100_SHARED_SUFFIX_SPLITS must be 1, 2, 4, or 8")
+        if (suffix_block_m, suffix_threads) not in ((32, 256), (16, 64), (16, 128)):
+            raise ValueError("unsupported shared suffix block_m/threads configuration")
+        if suffix_block_n not in (32, 64, 128):
+            raise ValueError("SGLANG_V100_SHARED_SUFFIX_BLOCK_N must be 32, 64, or 128")
         kernels = get_shared_decode_kernels(
             batch=rows,
             group_rows=_TL_SHARE_GROUP,
@@ -3588,15 +3598,17 @@ class TritonAttnBackend(AttentionBackend):
             num_pages=num_pages,
             suffix_splits=suffix_splits,
             min_tokens_per_split=_min_tokens_per_split(),
-            suffix_block_m=32,
-            suffix_threads=256,
+            suffix_block_m=suffix_block_m,
+            suffix_block_n=suffix_block_n,
+            suffix_threads=suffix_threads,
         )
         self._tl_shared_kernels[rows] = kernels
         logger.info(
             "TileLang shared decode compiled batches=%d groups=%d heads=%d "
-            "kv_heads=%d dim=%d pages=%d width=%d suffix_splits=%d",
+            "kv_heads=%d dim=%d pages=%d width=%d suffix=%d/%d/%d/%d",
             rows, rows // _TL_SHARE_GROUP, heads, heads_kv, dim, num_pages,
-            self._tl_decode_page_width(), suffix_splits,
+            self._tl_decode_page_width(), suffix_splits, suffix_block_m,
+            suffix_threads, suffix_block_n,
         )
         return kernels
 

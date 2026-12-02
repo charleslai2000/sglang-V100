@@ -345,6 +345,7 @@ def get_shared_decode_kernels(
     prefix_block_n: int | None = None,
     prefix_threads: int = 256,
     suffix_block_m: int = 32,
+    suffix_block_n: int | None = None,
     suffix_threads: int = 256,
 ):
     """(prefix, suffix, merge) for one decode batch size.
@@ -373,6 +374,7 @@ def get_shared_decode_kernels(
         prefix_block_n,
         prefix_threads,
         suffix_block_m,
+        suffix_block_n,
         suffix_threads,
     )
     if key in SHARED_KERNEL_CACHE:
@@ -395,6 +397,10 @@ def get_shared_decode_kernels(
         threads=prefix_threads,
         min_tokens_per_split=min_tokens_per_split,
     )
+    if suffix_block_n is None:
+        suffix_block_n = 32 if dim == 256 else 64
+    if suffix_block_n not in (32, 64, 128):
+        raise ValueError("suffix_block_n must be one of 32, 64, or 128")
     suffix = _decode_partial_kernel(
         batch,
         heads,
@@ -405,7 +411,7 @@ def get_shared_decode_kernels(
         num_pages,
         suffix_splits,
         suffix_block_m,
-        prefix_block_n if dim != 256 else 32,
+        suffix_block_n,
         suffix_threads,
         False,
         False,

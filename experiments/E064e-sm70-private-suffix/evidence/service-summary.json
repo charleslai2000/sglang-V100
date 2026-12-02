@@ -1,0 +1,458 @@
+{
+  "e064e-base-16K50-cg": {
+    "decode": {
+      "tok_s": 914.3,
+      "wall_s": 1.12,
+      "decode_ms": 605.9,
+      "micro_ms": 256.6,
+      "gpu_ms": 862.5,
+      "duty_pct": 77.01,
+      "recompute": 0,
+      "cached_fraction": 0.9999,
+      "full_usage": 0.4258317025440313,
+      "swa_usage": null
+    },
+    "warm": {
+      "tok_s": 1204.7,
+      "wall_s": 5.1,
+      "decode_ms": 3702.9,
+      "micro_ms": 807.8,
+      "gpu_ms": 4510.7,
+      "duty_pct": 88.45,
+      "recompute": 0,
+      "cached_fraction": 0.9998,
+      "full_usage": 0.4258317025440313,
+      "swa_usage": null
+    },
+    "rotate": {
+      "tok_s": 686.5,
+      "wall_s": 8.95,
+      "decode_ms": 3893.6,
+      "micro_ms": 315.7,
+      "gpu_ms": 8586.2,
+      "duty_pct": 95.94,
+      "recompute": 0,
+      "cached_fraction": 0.9742,
+      "full_usage": 0.4931506849315068,
+      "swa_usage": null
+    }
+  },
+  "e064e-split8-16K50-cg": {
+    "decode": {
+      "tok_s": 867.8,
+      "wall_s": 1.18,
+      "decode_ms": 612.7,
+      "micro_ms": 284.1,
+      "gpu_ms": 1078.0,
+      "duty_pct": 91.36,
+      "recompute": 0,
+      "cached_fraction": 0.9999,
+      "full_usage": 0.4258317025440313,
+      "swa_usage": null
+    },
+    "warm": {
+      "tok_s": 1202.3,
+      "wall_s": 5.11,
+      "decode_ms": 3740.8,
+      "micro_ms": 844.0,
+      "gpu_ms": 4764.8,
+      "duty_pct": 93.24,
+      "recompute": 0,
+      "cached_fraction": 0.9998,
+      "full_usage": 0.4258317025440313,
+      "swa_usage": null
+    },
+    "rotate": {
+      "tok_s": 689.6,
+      "wall_s": 8.91,
+      "decode_ms": 3858.8,
+      "micro_ms": 278.4,
+      "gpu_ms": 8335.2,
+      "duty_pct": 93.55,
+      "recompute": 0,
+      "cached_fraction": 0.9742,
+      "full_usage": 0.4931506849315068,
+      "swa_usage": null
+    }
+  },
+  "e064e-base-16K50-repeat2-cg": {
+    "decode": {
+      "tok_s": 890.4,
+      "wall_s": 1.15,
+      "decode_ms": 606.3,
+      "micro_ms": 264.6,
+      "gpu_ms": 870.8,
+      "duty_pct": 75.72,
+      "recompute": 0,
+      "cached_fraction": 0.9999,
+      "full_usage": 0.4258317025440313,
+      "swa_usage": null
+    },
+    "warm": {
+      "tok_s": 1223.9,
+      "wall_s": 5.02,
+      "decode_ms": 3703.9,
+      "micro_ms": 789.0,
+      "gpu_ms": 4493.0,
+      "duty_pct": 89.5,
+      "recompute": 0,
+      "cached_fraction": 0.9998,
+      "full_usage": 0.4258317025440313,
+      "swa_usage": null
+    },
+    "rotate": {
+      "tok_s": 689.6,
+      "wall_s": 8.91,
+      "decode_ms": 3889.8,
+      "micro_ms": 302.4,
+      "gpu_ms": 8369.3,
+      "duty_pct": 93.93,
+      "recompute": 0,
+      "cached_fraction": 0.9742,
+      "full_usage": 0.4931506849315068,
+      "swa_usage": null
+    }
+  },
+  "e064e-split8-16K50-repeat2-cg": {
+    "decode": {
+      "tok_s": 882.8,
+      "wall_s": 1.16,
+      "decode_ms": 613.8,
+      "micro_ms": 267.4,
+      "gpu_ms": 881.2,
+      "duty_pct": 75.97,
+      "recompute": 0,
+      "cached_fraction": 0.9999,
+      "full_usage": 0.4258317025440313,
+      "swa_usage": null
+    },
+    "warm": {
+      "tok_s": 1211.8,
+      "wall_s": 5.07,
+      "decode_ms": 3742.1,
+      "micro_ms": 811.4,
+      "gpu_ms": 4553.5,
+      "duty_pct": 89.81,
+      "recompute": 0,
+      "cached_fraction": 0.9998,
+      "full_usage": 0.4258317025440313,
+      "swa_usage": null
+    },
+    "rotate": {
+      "tok_s": 687.2,
+      "wall_s": 8.94,
+      "decode_ms": 3869.9,
+      "micro_ms": 269.8,
+      "gpu_ms": 8355.7,
+      "duty_pct": 93.46,
+      "recompute": 0,
+      "cached_fraction": 0.9742,
+      "full_usage": 0.4931506849315068,
+      "swa_usage": null
+    }
+  },
+  "e064e-base-16K75-cg": {
+    "decode": {
+      "tok_s": 556.5,
+      "wall_s": 1.84,
+      "decode_ms": 478.5,
+      "micro_ms": 1087.4,
+      "gpu_ms": 1743.8,
+      "duty_pct": 94.77,
+      "recompute": 0,
+      "cached_fraction": 0.9999,
+      "full_usage": 0.39758226997985224,
+      "swa_usage": null
+    },
+    "warm": {
+      "tok_s": 1219.0,
+      "wall_s": 5.04,
+      "decode_ms": 2916.6,
+      "micro_ms": 1588.2,
+      "gpu_ms": 4683.2,
+      "duty_pct": 92.92,
+      "recompute": 0,
+      "cached_fraction": 0.9998,
+      "full_usage": 0.39758226997985224,
+      "swa_usage": null
+    },
+    "rotate": {
+      "tok_s": 581.8,
+      "wall_s": 10.56,
+      "decode_ms": 3115.9,
+      "micro_ms": 276.5,
+      "gpu_ms": 10009.2,
+      "duty_pct": 94.78,
+      "recompute": 0,
+      "cached_fraction": 0.9742,
+      "full_usage": 0.5130960376091337,
+      "swa_usage": null
+    }
+  },
+  "e064e-split8-16K75-cg": {
+    "decode": {
+      "tok_s": 948.1,
+      "wall_s": 1.08,
+      "decode_ms": 487.5,
+      "micro_ms": 329.1,
+      "gpu_ms": 816.5,
+      "duty_pct": 75.6,
+      "recompute": 0,
+      "cached_fraction": 0.9999,
+      "full_usage": 0.23170254403131116,
+      "swa_usage": null
+    },
+    "warm": {
+      "tok_s": 1425.5,
+      "wall_s": 4.31,
+      "decode_ms": 2970.1,
+      "micro_ms": 822.5,
+      "gpu_ms": 3792.6,
+      "duty_pct": 88.0,
+      "recompute": 0,
+      "cached_fraction": 0.9998,
+      "full_usage": 0.23170254403131116,
+      "swa_usage": null
+    },
+    "rotate": {
+      "tok_s": 753.9,
+      "wall_s": 8.15,
+      "decode_ms": 3097.2,
+      "micro_ms": 323.3,
+      "gpu_ms": 7630.9,
+      "duty_pct": 93.63,
+      "recompute": 0,
+      "cached_fraction": 0.9742,
+      "full_usage": 0.2990215264187867,
+      "swa_usage": null
+    }
+  },
+  "e064e-base-16K75-repeat2-cg": {
+    "decode": {
+      "tok_s": 1034.3,
+      "wall_s": 0.99,
+      "decode_ms": 477.9,
+      "micro_ms": 257.8,
+      "gpu_ms": 735.8,
+      "duty_pct": 74.32,
+      "recompute": 0,
+      "cached_fraction": 0.9999,
+      "full_usage": 0.23170254403131116,
+      "swa_usage": null
+    },
+    "warm": {
+      "tok_s": 1059.3,
+      "wall_s": 5.8,
+      "decode_ms": 3774.5,
+      "micro_ms": 1261.0,
+      "gpu_ms": 5035.5,
+      "duty_pct": 86.82,
+      "recompute": 0,
+      "cached_fraction": 0.9998,
+      "full_usage": 0.23170254403131116,
+      "swa_usage": null
+    },
+    "rotate": {
+      "tok_s": 745.6,
+      "wall_s": 8.24,
+      "decode_ms": 3123.7,
+      "micro_ms": 274.7,
+      "gpu_ms": 7653.8,
+      "duty_pct": 92.89,
+      "recompute": 0,
+      "cached_fraction": 0.9742,
+      "full_usage": 0.2990215264187867,
+      "swa_usage": null
+    }
+  },
+  "e064e-split8-16K75-repeat2-cg": {
+    "decode": {
+      "tok_s": 957.0,
+      "wall_s": 1.07,
+      "decode_ms": 487.7,
+      "micro_ms": 323.1,
+      "gpu_ms": 991.2,
+      "duty_pct": 92.64,
+      "recompute": 0,
+      "cached_fraction": 0.9999,
+      "full_usage": 0.23170254403131116,
+      "swa_usage": null
+    },
+    "warm": {
+      "tok_s": 1418.9,
+      "wall_s": 4.33,
+      "decode_ms": 2970.6,
+      "micro_ms": 822.4,
+      "gpu_ms": 3793.0,
+      "duty_pct": 87.6,
+      "recompute": 0,
+      "cached_fraction": 0.9998,
+      "full_usage": 0.23170254403131116,
+      "swa_usage": null
+    },
+    "rotate": {
+      "tok_s": 752.9,
+      "wall_s": 8.16,
+      "decode_ms": 3090.2,
+      "micro_ms": 275.8,
+      "gpu_ms": 7577.0,
+      "duty_pct": 92.86,
+      "recompute": 0,
+      "cached_fraction": 0.9742,
+      "full_usage": 0.2990215264187867,
+      "swa_usage": null
+    }
+  },
+  "e064e-base-32K50-cg": {
+    "decode": {
+      "tok_s": 595.3,
+      "wall_s": 1.72,
+      "decode_ms": 930.2,
+      "micro_ms": 384.0,
+      "gpu_ms": 1314.2,
+      "duty_pct": 76.41,
+      "recompute": 0,
+      "cached_fraction": 1.0,
+      "full_usage": 0.8391389432485323,
+      "swa_usage": null
+    },
+    "warm": {
+      "tok_s": 831.4,
+      "wall_s": 7.39,
+      "decode_ms": 5684.0,
+      "micro_ms": 1011.7,
+      "gpu_ms": 6695.7,
+      "duty_pct": 90.6,
+      "recompute": 0,
+      "cached_fraction": 0.9999,
+      "full_usage": 0.8391389432485323,
+      "swa_usage": null
+    },
+    "rotate": {
+      "tok_s": 465.5,
+      "wall_s": 13.2,
+      "decode_ms": 5853.1,
+      "micro_ms": 422.6,
+      "gpu_ms": 12529.4,
+      "duty_pct": 94.92,
+      "recompute": 0,
+      "cached_fraction": 0.9868,
+      "full_usage": 0.9064579256360078,
+      "swa_usage": null
+    }
+  },
+  "e064e-split8-32K50-cg": {
+    "decode": {
+      "tok_s": 613.2,
+      "wall_s": 1.67,
+      "decode_ms": 930.9,
+      "micro_ms": 393.3,
+      "gpu_ms": 1324.3,
+      "duty_pct": 79.3,
+      "recompute": 0,
+      "cached_fraction": 1.0,
+      "full_usage": 0.8391389432485323,
+      "swa_usage": null
+    },
+    "warm": {
+      "tok_s": 841.6,
+      "wall_s": 7.3,
+      "decode_ms": 5673.7,
+      "micro_ms": 1010.4,
+      "gpu_ms": 6958.5,
+      "duty_pct": 95.32,
+      "recompute": 0,
+      "cached_fraction": 0.9999,
+      "full_usage": 0.8391389432485323,
+      "swa_usage": null
+    },
+    "rotate": {
+      "tok_s": 459.9,
+      "wall_s": 13.36,
+      "decode_ms": 5802.9,
+      "micro_ms": 438.6,
+      "gpu_ms": 12801.6,
+      "duty_pct": 95.82,
+      "recompute": 0,
+      "cached_fraction": 0.9868,
+      "full_usage": 0.9064579256360078,
+      "swa_usage": null
+    }
+  },
+  "e064e-base-32K75-cg": {
+    "decode": {
+      "tok_s": 726.2,
+      "wall_s": 1.41,
+      "decode_ms": 669.7,
+      "micro_ms": 391.4,
+      "gpu_ms": 1061.1,
+      "duty_pct": 75.26,
+      "recompute": 0,
+      "cached_fraction": 1.0,
+      "full_usage": 0.450880626223092,
+      "swa_usage": null
+    },
+    "warm": {
+      "tok_s": 1064.8,
+      "wall_s": 5.77,
+      "decode_ms": 4089.2,
+      "micro_ms": 977.5,
+      "gpu_ms": 5066.7,
+      "duty_pct": 87.81,
+      "recompute": 0,
+      "cached_fraction": 0.9999,
+      "full_usage": 0.450880626223092,
+      "swa_usage": null
+    },
+    "rotate": {
+      "tok_s": 526.9,
+      "wall_s": 11.66,
+      "decode_ms": 4273.9,
+      "micro_ms": 485.8,
+      "gpu_ms": 11047.9,
+      "duty_pct": 94.75,
+      "recompute": 0,
+      "cached_fraction": 0.9868,
+      "full_usage": 0.5181996086105675,
+      "swa_usage": null
+    }
+  },
+  "e064e-split8-32K75-cg": {
+    "decode": {
+      "tok_s": 726.2,
+      "wall_s": 1.41,
+      "decode_ms": 675.8,
+      "micro_ms": 377.5,
+      "gpu_ms": 1053.3,
+      "duty_pct": 74.7,
+      "recompute": 0,
+      "cached_fraction": 1.0,
+      "full_usage": 0.450880626223092,
+      "swa_usage": null
+    },
+    "warm": {
+      "tok_s": 1076.0,
+      "wall_s": 5.71,
+      "decode_ms": 4118.3,
+      "micro_ms": 954.3,
+      "gpu_ms": 5072.7,
+      "duty_pct": 88.84,
+      "recompute": 0,
+      "cached_fraction": 0.9999,
+      "full_usage": 0.450880626223092,
+      "swa_usage": null
+    },
+    "rotate": {
+      "tok_s": 527.4,
+      "wall_s": 11.65,
+      "decode_ms": 4236.6,
+      "micro_ms": 447.1,
+      "gpu_ms": 11003.7,
+      "duty_pct": 94.45,
+      "recompute": 0,
+      "cached_fraction": 0.9868,
+      "full_usage": 0.5181996086105675,
+      "swa_usage": null
+    }
+  }
+}
