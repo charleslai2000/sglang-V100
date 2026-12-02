@@ -10,6 +10,7 @@
    which doubles warp count from 2 to 4, improving V100 occupancy.
 """
 import math
+import os
 import torch
 import tilelang
 import tilelang.language as T
@@ -375,8 +376,24 @@ _BEST_CONFIGS = {
 
 def get_paged_kernel(batch, heads, heads_kv, dim, block_size, num_pages,
                      max_blocks, causal, sliding_window_size=-1):
-    """Return compiled kernel."""
-    cfg = _BEST_CONFIGS.get(dim, dict(block_M=32, block_N=128, threads=256, num_stages=0, num_splits=1))
+    """Return compiled kernel; E064-F tuning is opt-in for experiments only."""
+    cfg = dict(_BEST_CONFIGS.get(
+        dim, dict(block_M=32, block_N=128, threads=256, num_stages=0, num_splits=1)
+    ))
+    if dim == 128 and os.environ.get("SGLANG_E064F_PREFILL_CONFIG"):
+        choices = {
+            "m32n64t128": (32, 64, 128),
+            "m32n64t256": (32, 64, 256),
+            "m64n64t128": (64, 64, 128),
+            "m64n64t256": (64, 64, 256),
+        }
+        name = os.environ["SGLANG_E064F_PREFILL_CONFIG"]
+        if name not in choices:
+            raise ValueError(
+                "SGLANG_E064F_PREFILL_CONFIG must be one of "
+                + ", ".join(choices)
+            )
+        cfg["block_M"], cfg["block_N"], cfg["threads"] = choices[name]
     key = (heads, heads_kv, dim, block_size, causal, sliding_window_size,
            cfg["block_M"], cfg["block_N"], cfg["threads"], cfg["num_stages"], cfg["num_splits"],
            batch, max_blocks, num_pages)
