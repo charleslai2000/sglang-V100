@@ -107,6 +107,38 @@ def _tl_decode_model_ok(model_config) -> bool:
     return getattr(hf, "model_type", None) == "lfm3"
 
 
+# The window rail was validated against LFM3's geometry only (6 full + 5
+# sliding layers, window 256, 16/4 heads, head_dim 128, page 256) on SM70. Other
+# hybrid models keep the generic extend kernel until they are measured.
+_SWA_EXTEND_VERIFIED_WINDOW = 256
+_SWA_EXTEND_VERIFIED_HEAD_DIM = 128
+_SWA_EXTEND_VERIFIED_PAGE = 256
+
+
+def _tl_swa_extend_model_ok(model_config, window_keys, page_size) -> bool:
+    """LFM3 on SM70 with the validated geometry, and nothing else."""
+    if not _SWA_EXTEND_ENABLED:
+        return False
+    if not torch.cuda.is_available():
+        return False
+    major, minor = torch.cuda.get_device_capability()
+    if major != 7 or minor != 0:
+        return False
+    hf = getattr(model_config, "hf_config", None)
+    if getattr(hf, "model_type", None) != "lfm3":
+        return False
+    if getattr(hf, "num_attention_heads", None) != 16:
+        return False
+    if getattr(hf, "num_key_value_heads", None) != 4:
+        return False
+    based = window_keys
+    if based != _SWA_EXTEND_VERIFIED_WINDOW:
+        return False
+    if int(page_size or 0) != _SWA_EXTEND_VERIFIED_PAGE:
+        return False
+    return True
+
+
 def _tl_prefill_model_ok(model_config) -> bool:
     """LFM3 on SM70 only: the kernel's geometry and page identity were
     validated there and nowhere else."""
@@ -328,7 +360,8 @@ class TritonAttnBackend(AttentionBackend):
         self._swa_extend_paged = None
         self._swa_stage = {}
         self._swa_extend_paged_warmed = False
-        self._swa_extend_ok = _SWA_EXTEND_ENABLED
+        # Decided after page_size / sliding_window_size are parsed below.
+        self._swa_extend_ok = False
         self._tl_decode_ok = _tl_decode_model_ok(
             getattr(model_runner, "model_config", None)
         )
@@ -372,6 +405,11 @@ class TritonAttnBackend(AttentionBackend):
         self.skip_prefill = skip_prefill
         max_bs = model_runner.req_to_token_pool.size
         self.sliding_window_size = model_runner.sliding_window_size
+        self._swa_extend_ok = _tl_swa_extend_model_ok(
+            getattr(model_runner, "model_config", None),
+            int(self.sliding_window_size) + 1 if self.sliding_window_size else 0,
+            getattr(model_runner, "page_size", 1) or 1,
+        )
         self.req_to_token_pool = model_runner.req_to_token_pool
         self.token_to_kv_pool = model_runner.token_to_kv_pool
         self.req_to_token = model_runner.req_to_token_pool.req_to_token
@@ -2273,8 +2311,12 @@ class TritonAttnBackend(AttentionBackend):
         self, layer, forward_batch, causal, sinks, score_mod, aux_tensors
     ):
         """Why this extend may not take a window-bounded SWA path, or None."""
-        if not self._swa_extend_ok:
+        if not _SWA_EXTEND_ENABLED:
             return "disabled"
+        if not self._swa_extend_ok:
+            # Not the verified LFM3/SM70 geometry; the rail semantics were only
+            # validated there.
+            return "config"
         if self.forward_metadata is None:
             return "meta"
         if self.sliding_window_size is None or self.sliding_window_size <= 0:
@@ -2298,6 +2340,8 @@ class TritonAttnBackend(AttentionBackend):
             return "dcp"
         if layer.qk_head_dim != layer.v_head_dim:
             return "head-dim"
+        if layer.qk_head_dim != _SWA_EXTEND_VERIFIED_HEAD_DIM:
+            return "head-dim-unverified"
         if layer.logit_cap is not None and layer.logit_cap > 0:
             return "logit-cap"
         meta = self.forward_metadata
@@ -2325,12 +2369,19 @@ class TritonAttnBackend(AttentionBackend):
         """
         return int(layer.sliding_window_size) + 1
 
-    def _swa_h2d(self, array, dtype, device):
-        """Pinned-staged async H2D for a small index vector (no stream sync).
+    def _swa_h2d(self, purpose, array, dtype, device):
+        """Pinned-staged async H2D for one small index vector.
 
-        The staging buffers are cached: a fresh ``pin_memory`` allocation
-        page-locks on every call (~ms, and it stalls the stream), which is more
-        expensive than the 16-byte payload being copied.
+        Every purpose owns its staging buffers. Two vectors of the same shape
+        are different data (sequence lens vs prefix lens), so a buffer shared
+        by shape would be rewritten by the next purpose while the previous
+        copy is still in flight, silently corrupting the kernel inputs.
+
+        A staging buffer may only be refilled once its copy finished, which a
+        CUDA event recorded right after the copy tells us. While a buffer is
+        still in flight we take another one instead of blocking, and buffers
+        only shrink back when the pool is over its cap. The H2D itself stays
+        asynchronous; nothing here synchronises the stream.
         """
         import numpy as np
 
@@ -2338,17 +2389,28 @@ class TritonAttnBackend(AttentionBackend):
         target = torch.device(device)
         if target.type != "cuda":
             return host.to(target)
-        key = (tuple(host.shape), host.dtype)
-        stage = self._swa_stage.get(key)
+        flat = host.reshape(-1)
+        slots = self._swa_stage.setdefault(purpose, [])
+        stage = None
+        for cand in slots:
+            if cand["free"].query() and cand["pinned"].numel() >= flat.numel():
+                stage = cand
+                break
         if stage is None:
-            if len(self._swa_stage) >= 64:
-                self._swa_stage.clear()
-            stage = torch.empty(
-                host.shape, dtype=host.dtype, pin_memory=True
-            )
-            self._swa_stage[key] = stage
-        stage.copy_(host)
-        return stage.to(device, non_blocking=True)
+            # Keep in-flight buffers alive: their host memory is still a DMA
+            # source even if a later call needs to allocate another slot.
+            n = max(flat.numel(), int((slots[0]["pinned"].numel() if slots else 0)))
+            stage = {
+                "pinned": torch.empty(n, dtype=host.dtype, pin_memory=True),
+                "free": torch.cuda.Event(),
+            }
+            stage["free"].record()  # a fresh buffer is immediately reusable
+            slots.append(stage)
+        view = stage["pinned"][: flat.numel()]
+        view.copy_(flat)
+        out = view.view(host.shape).to(device, non_blocking=True)
+        stage["free"].record()
+        return out
 
     def _swa_extend_rail(self, forward_batch, window, device):
         """One window rail per new token, over the SWA pool (once per forward).
@@ -2401,14 +2463,14 @@ class TritonAttnBackend(AttentionBackend):
         req_rows = np.asarray(
             forward_batch.req_pool_indices[:bs].tolist(), dtype=np.int64
         )
-        req_idx = self._swa_h2d(req_rows[flat_req], torch.int64, device)
-        slot_idx = self._swa_h2d(flat_pos, torch.int64, device)
+        req_idx = self._swa_h2d("rail.req", req_rows[flat_req], torch.int64, device)
+        slot_idx = self._swa_h2d("rail.pos", flat_pos, torch.int64, device)
         slots = self.req_to_token_pool.req_to_token[req_idx, slot_idx].to(
             torch.int64
         )
         kv_indices = self.token_to_kv_pool.translate_loc_from_full_to_swa(slots)
-        indptr_t = self._swa_h2d(indptr, torch.int32, device)
-        lens_t = self._swa_h2d(row_len.astype(np.int32), torch.int32, device)
+        indptr_t = self._swa_h2d("rail.indptr", indptr, torch.int32, device)
+        lens_t = self._swa_h2d("rail.lens", row_len.astype(np.int32), torch.int32, device)
         max_splits = min(int(self.max_kv_splits), 8)
         splits = torch.clamp(
             (lens_t + 63) // 64, min=1, max=max_splits
@@ -2506,9 +2568,9 @@ class TritonAttnBackend(AttentionBackend):
             forward_batch.req_pool_indices[:bs].tolist(), dtype=np.int64
         )
         req_idx = self._swa_h2d(
-            np.repeat(req_rows, width), torch.int64, device
+            "table.req", np.repeat(req_rows, width), torch.int64, device
         )
-        slot_t = self._swa_h2d(slot_idx.reshape(-1), torch.int64, device)
+        slot_t = self._swa_h2d("table.slot", slot_idx.reshape(-1), torch.int64, device)
         full_slots = self.req_to_token_pool.req_to_token[req_idx, slot_t].to(
             torch.int64
         )
@@ -2545,12 +2607,12 @@ class TritonAttnBackend(AttentionBackend):
             pref = np.concatenate([pref, np.zeros(pad, dtype=np.int64)])
             ext = np.concatenate([ext, np.zeros(pad, dtype=np.int64)])
 
-        seq_t = self._swa_h2d(rail, torch.int32, device)
-        pref_t = self._swa_h2d(pref - np.concatenate(
+        seq_t = self._swa_h2d("table.seq", rail, torch.int32, device)
+        pref_t = self._swa_h2d("table.pref", pref - np.concatenate(
             [start, np.zeros(bucket - bs, dtype=np.int64)]
         ), torch.int32, device)
         qsl = np.concatenate(([0], np.cumsum(ext))).astype(np.int32)
-        qsl_t = self._swa_h2d(qsl, torch.int32, device)
+        qsl_t = self._swa_h2d("table.qsl", qsl, torch.int32, device)
         if torch.device(device).type == "cuda":
             self._swa_extend_paged_warm(bucket, width, layer)
         ctx = (
@@ -2779,6 +2841,8 @@ class TritonAttnBackend(AttentionBackend):
             return "spec"
         if layer.qk_head_dim != layer.v_head_dim:
             return "head-dim"
+        if layer.qk_head_dim != _SWA_EXTEND_VERIFIED_HEAD_DIM:
+            return "head-dim-unverified"
         # Only the model this path was validated on; the kernel bakes the head
         # geometry and the static-pool page identity.
         if not _tl_prefill_model_ok(getattr(self, "model_config", None) or

@@ -52,18 +52,15 @@ class FullComponent(TreeComponent):
         super().__init__(cache, params)
         # HiCache state: set to host KV pool when HiCache enabled
         self._full_kv_pool_host = None
-        # Lazy bind eviction strategy since tree core is initialized after component init.
-        self.session_ref_eviction_strategy = (
-            self._session_ref_eviction_strategy
-            if cache.enable_session_radix_cache
-            else None
-        )
+        # Wrap the tree policy even without session refs: resumable Mamba
+        # boundaries should be evicted after ordinary leaves because dropping
+        # their FULL KV cascades into the SWA window and invalidates the boundary.
+        self.session_ref_eviction_strategy = self._session_ref_eviction_strategy
 
     def _ensure_eviction_strategy(self) -> None:
+        # Keep the boundary-aware wrapper in both session and non-session mode.
         if self.session_ref_eviction_strategy is None:
-            self.session_ref_eviction_strategy = (
-                self.tree_core.eviction_strategy.get_priority
-            )
+            self.session_ref_eviction_strategy = self._session_ref_eviction_strategy
 
     def _dec_session_coverage(self, session_id: str, leaf: UnifiedTreeNode) -> None:
         node = leaf
@@ -202,9 +199,29 @@ class FullComponent(TreeComponent):
     def eviction_priority(self, is_leaf: bool) -> int:
         return 0 if is_leaf else 2
 
+    def _is_resume_boundary(self, node: UnifiedTreeNode) -> bool:
+        """Whether this node is a boundary the cache can actually resume from.
+
+        A mamba checkpoint alone is not enough: the boundary also needs its FULL
+        KV, and its SWA window is pinned by the SWA component. Dropping the FULL
+        KV of such a node leaves a checkpoint that no match can use, and the
+        next request then re-prefills the whole private suffix -- 64x the tokens
+        evicted. Prefer any other victim, but do not turn this into a pin: if
+        nothing else is evictable the walk still takes it.
+        """
+        return (
+            node is not self.tree_core.root_node
+            and node.component_data[ComponentType.MAMBA].value is not None
+        )
+
     def _session_ref_eviction_strategy(self, node: UnifiedTreeNode):
         ref = self.session_ref(node)
-        return ref > 0, ref, self.tree_core.eviction_strategy.get_priority(node)
+        return (
+            self._is_resume_boundary(node),
+            ref > 0,
+            ref,
+            self.tree_core.eviction_strategy.get_priority(node),
+        )
 
     def _evict_device_start(self, request_cnt: int) -> None:
         self._ensure_eviction_strategy()

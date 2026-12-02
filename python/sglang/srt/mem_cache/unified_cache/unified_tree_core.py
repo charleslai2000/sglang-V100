@@ -958,6 +958,12 @@ class UnifiedTreeCore(UnifiedTreeCoreInterface):
             return all([validator(node) for validator in validators])
 
         def _update_best_if_valid(node):
+            """Run the (stateful) validators once per node and report verdicts.
+
+            The verdicts are returned so diagnostics can record what the walk
+            actually decided; re-running a validator to inspect it would
+            advance its state and change the match.
+            """
             nonlocal best_match_node
             nonlocal best_match_device_value_len, best_match_device_node
             matched = _all_valid(validators, node)
@@ -965,13 +971,16 @@ class UnifiedTreeCore(UnifiedTreeCoreInterface):
                 best_match_node = node
 
             if not separate_device_match:
+                # One validator set; it was already consulted above.
                 if matched:
                     best_match_device_value_len = len(value)
                     best_match_device_node = node
-                return
-            if _all_valid(device_validators, node):
+                return matched, matched
+            device_ok = _all_valid(device_validators, node)
+            if device_ok:
                 best_match_device_value_len = len(value)
                 best_match_device_node = node
+            return device_ok, matched
 
         _trace = _E064C_WALK_TRACE
         _path = [] if _trace else None
@@ -984,39 +993,44 @@ class UnifiedTreeCore(UnifiedTreeCoreInterface):
 
             prefix_len = child.key.match_at(key, key_offset, page_size=self.page_size)
             if _trace:
+                # Values only: the verdicts are appended by _update_best_if_valid.
                 _cd = child.component_data[BASE_COMPONENT_TYPE]
-                _aux = [
-                    (comp.component_type.name,
-                     child.component_data[comp.component_type].value is not None)
-                    for comp in self.components
-                    if comp.component_type != BASE_COMPONENT_TYPE
-                ]
-                _path.append(
+                _entry = [
+                    child.id, prefix_len, len(child.key), child.evicted,
+                    child.backuped, None, None,
+                    _cd.value is not None if _cd is not None else None,
                     (
-                        child.id, prefix_len, len(child.key), child.evicted,
-                        child.backuped, _all_valid(device_validators, child),
-                        _all_valid(validators, child),
-                        _cd.value is not None if _cd is not None else None,
+                        getattr(_cd, "host_value", None) is not None
+                        if _cd is not None
+                        else None
+                    ),
+                    tuple(
                         (
-                            getattr(_cd, "host_value", None) is not None
-                            if _cd is not None
-                            else None
-                        ),
-                        tuple(_aux),
-                    )
-                )
+                            comp.component_type.name,
+                            child.component_data[comp.component_type].value
+                            is not None,
+                        )
+                        for comp in self.components
+                        if comp.component_type != BASE_COMPONENT_TYPE
+                    ),
+                ]
+                _path.append(_entry)
             full_kv_hit_length += prefix_len
             if prefix_len < len(child.key):
                 node, action = self._split_node(child.key, child, prefix_len)
                 if not node.evicted:
                     value.append(node.component_data[BASE_COMPONENT_TYPE].value)
-                _update_best_if_valid(node)
+                _verdict = _update_best_if_valid(node)
+                if _trace:
+                    _path[-1][5], _path[-1][6] = _verdict
                 break
 
             if not child.evicted:
                 value.append(child.component_data[BASE_COMPONENT_TYPE].value)
             node = child
-            _update_best_if_valid(node)
+            _verdict = _update_best_if_valid(node)
+            if _trace:
+                _path[-1][5], _path[-1][6] = _verdict
             key_offset += prefix_len
             if key_offset < len(key):
                 child_key = key.child_key_at(key_offset, self.page_size)

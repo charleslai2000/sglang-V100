@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
+import os
 from typing import TYPE_CHECKING, Callable, Optional, Sequence
 
 import torch
 
 from sglang.srt.environ import envs
+from sglang.srt.utils.common import ceil_align
 from sglang.srt.mem_cache.base_prefix_cache import (
     DecLockRefParams,
     EvictParams,
@@ -43,6 +46,12 @@ from sglang.srt.mem_cache.unified_cache.components.base import (
     TreeComponent,
     next_component_uuid,
 )
+
+logger = logging.getLogger(__name__)
+
+# E064-D: per-component accounting for the SWA window retention contract.
+# Answers "was this tail window missing at publication, or evicted later?".
+_E064C_TRACE = os.environ.get("SGLANG_E064C_TRACE_CACHE", "0") == "1"
 
 if TYPE_CHECKING:
     from sglang.srt.managers.schedule_batch import Req
@@ -515,12 +524,13 @@ class SWAComponent(TreeComponent):
     def _populate_range(
         self, *, node, start, end, params, result, cap_leaf, cache_actions
     ):
+        window_start = params.get_evicted_seqlen(self.component_type)
         for fragment, start, end in self._segments(node=node, start=start, end=end):
             live_start = self._clip_to_window(
                 node=fragment,
                 start=start,
                 end=end,
-                window_start=params.get_evicted_seqlen(self.component_type),
+                window_start=window_start,
                 cache_actions=cache_actions,
             )
             if live_start is None:
@@ -589,6 +599,18 @@ class SWAComponent(TreeComponent):
             cap_leaf=True,
             cache_actions=cache_actions,
         )
+        if _E064C_TRACE:
+            ct = self.component_type
+            cd = node.component_data[ct]
+            logger.warning(
+                "E064C swa publish rid=%s node=%s prefix_len=%d key=%d end=%d "
+                "evicted=%s stamped=%s value_len=%s branching=%s",
+                getattr(getattr(params, "req", None), "rid", "?"),
+                node.id, result.prefix_len, len(node.key), end,
+                params.get_evicted_seqlen(ct), cd.value is not None,
+                None if cd.value is None else len(cd.value),
+                params.swa_branching_seqlen,
+            )
 
     def _maybe_split_leaf_for_swa_lock(
         self,
@@ -706,6 +728,17 @@ class SWAComponent(TreeComponent):
 
         # Device layer
         if EvictLayer.DEVICE in target and cd.value is not None:
+            if _E064C_TRACE:
+                import traceback as _tb
+
+                _frames = [f.name for f in _tb.extract_stack()[-6:-1]]
+                logger.warning(
+                    "E064C swa evict-device node=%s key=%d tokens=%d lock=%d "
+                    "mamba=%s caller=%s",
+                    node.id, len(node.key), len(cd.value), cd.lock_ref,
+                    node.component_data[ComponentType.MAMBA].value is not None,
+                    ">".join(_frames),
+                )
             # Pass full indices to free_swa so slots with no SWA pair are
             # skipped. Freeing swa_value directly would double free those
             # entries since they all map to the same sentinel slot.
@@ -783,6 +816,39 @@ class SWAComponent(TreeComponent):
             return None
 
         x = self._evict_device_cursor
+        # A window on a resume boundary (a node that also holds a mamba
+        # checkpoint) is what lets the next match land on that checkpoint at
+        # all: evicting its 256 tokens costs a re-prefill of the whole private
+        # suffix behind it. Walk past those while other SWA remains, picking the
+        # victim inside this step so the caller still sees forward progress.
+        boundary_fallback = None
+        protect_resume_windows = (
+            self.tree_core.page_size == 256 and self.sliding_window_size == 255
+        )
+        while (
+            protect_resume_windows
+            and x is not None
+            and lru.in_list(x)
+            and x is not self.tree_core.root_node
+            and x.component_data[ct].value is not None
+            and x.component_data[ComponentType.MAMBA].value is not None
+        ):
+            if boundary_fallback is None:
+                boundary_fallback = x
+            x = lru.cursor_next() if enabled else lru.get_prev_no_lock(x)
+            if x is not None and lru.in_list(x):
+                while x.component_data[ct].value is None:
+                    x = lru.cursor_next() if enabled else lru.get_prev_no_lock(x)
+                    if x is None or not lru.in_list(x):
+                        break
+        if x is None or not lru.in_list(x):
+            # All remaining victims were resume boundaries. Capacity wins over
+            # cache reuse: evict one rather than stalling allocation, but only
+            # after every non-boundary candidate has been considered.
+            x = boundary_fallback
+        if x is None or not lru.in_list(x):
+            self._evict_device_cursor = None
+            return None
         assert x.component_data[ct].value is not None
         if x in self.tree_core.evictable_device_leaves and (
             not enabled or self._can_evict_leaf_atomically(x)
@@ -1030,6 +1096,18 @@ class SWAComponent(TreeComponent):
     def _free_out_of_window_slots(self, req: Req, pre_len: int) -> None:
         if self.sliding_window_size is None:
             return
+        if _E064C_TRACE:
+            logger.warning(
+                "E064C swa free-out-of-window rid=%s pre_len=%d retained_until=%d "
+                "retain_floor=%s evicted_before=%s",
+                getattr(req, "rid", "?"), pre_len,
+                pre_len - ceil_align(
+                    max(self.sliding_window_size, self.cache.page_size),
+                    self.cache.page_size,
+                ),
+                self.cache.swa_retain_floor(req),
+                req.kv.get_evicted_seqlen(self.component_type),
+            )
         free_swa_out_of_window_slots(
             req,
             pre_len,

@@ -56,4 +56,5 @@ E064-B 的窗口分解显示：全热服务里 5 个 sliding-attention（SWA）�
 
 ## 结果
 
-见 `results.md`。
+见 `results.md`。E064-D 的独立验收、根因和边界保留结果记录在
+`E064d-cache-boundary.md`。

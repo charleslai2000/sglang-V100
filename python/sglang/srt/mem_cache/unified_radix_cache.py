@@ -908,6 +908,16 @@ class UnifiedRadixCache(BasePrefixCache):
 
         # Report full-layer tokens only
         self.update_eviction_metrics(tracker[BASE_COMPONENT_TYPE], start_time)
+        if _E064C_TRACE_CACHE and any(tracker.values()):
+            logger.warning(
+                "E064C evict ask(full=%s,swa=%s,mamba=%s) freed(full=%s,swa=%s,"
+                "mamba=%s) avail(full=%s,swa=%s)",
+                params.num_tokens, params.swa_num_tokens, params.mamba_num,
+                tracker[BASE_COMPONENT_TYPE], tracker.get(ComponentType.SWA, 0),
+                tracker.get(ComponentType.MAMBA, 0),
+                self._component_available_size(ComponentType.FULL),
+                self._component_available_size(ComponentType.SWA),
+            )
         return EvictResult(
             num_tokens_evicted=tracker[BASE_COMPONENT_TYPE],
             swa_num_tokens_evicted=tracker.get(ComponentType.SWA, 0),
@@ -1279,6 +1289,19 @@ class UnifiedRadixCache(BasePrefixCache):
         for comp in self._components_tuple:
             effective_cache_len = comp.floor_cache_len(effective_cache_len)
 
+        if _E064C_TRACE_CACHE:
+            logger.warning(
+                "E064C ckpt rid=%s up_to=%d finished=%s protected=%d clamps=%s "
+                "effective=%d evicted_swa=%s",
+                getattr(req, "rid", "?"), up_to, is_finished,
+                req.kv.cache_protected_len, _clamps, effective_cache_len,
+                (
+                    req.kv.get_evicted_seqlen(ComponentType.SWA)
+                    if hasattr(req.kv, "get_evicted_seqlen")
+                    else None
+                ),
+            )
+
         radix_key = RadixKey(
             token_ids[:effective_cache_len],
             req.extra_key,
@@ -1324,6 +1347,22 @@ class UnifiedRadixCache(BasePrefixCache):
                 _e064c_node_id(result.last_device_node),
                 getattr(result, "swa_branch_inserted", None),
             )
+
+        if _E064C_TRACE_CACHE:
+            _node = result.last_device_node
+            if isinstance(_node, int):
+                _node = self.tree_core.node_by_id(_node)
+            if _node is not None:
+                _cd = _node.component_data[ComponentType.SWA]
+                logger.warning(
+                    "E064C swa leaf rid=%s node=%s key=%d swa=%s len=%s "
+                    "lock=%d evicted_swa=%s",
+                    getattr(req, "rid", "?"), _e064c_node_id(_node),
+                    len(_node.key), _cd.value is not None,
+                    None if _cd.value is None else len(_cd.value),
+                    _cd.lock_ref,
+                    req.kv.get_evicted_seqlen(ComponentType.SWA),
+                )
 
         if result.rotation_tail_declined:
             # Rotation-base discontinuity with the matched chain (pipelined
@@ -4176,11 +4215,28 @@ class UnifiedRadixCache(BasePrefixCache):
         return swa.sliding_window_size
 
     def swa_retain_floor(self, req) -> int | None:
+        """Note that here we keep the SWA window behind the checkpoint that the
+        tree will actually key, not behind the live tracking position.
+
+        ``mamba_last_track_seqlen`` can run past the last token the request has
+        keyed (the track buffer flushes ahead of the sampled token). On finish,
+        ``MambaComponent._select_finished_checkpoint`` then donates the
+        *previous* position instead. Retaining behind the live position frees
+        exactly the window of the checkpoint that does get keyed, and the match
+        after that has no SWA left to resume from.
+        """
         if not self.is_mamba_enabled or self._sliding_window_size is None:
             return None
         checkpoint = req.kv.mamba_last_track_seqlen
         if checkpoint is None:
             return None
+        # The two ping-pong positions are one track interval apart (a page for
+        # LFM3's conv layers), and which one the tree keys depends on where the
+        # request stops. Retaining behind the older one costs a single extra
+        # window per request and keeps the window of either choice alive.
+        previous = req.kv.mamba_prev_track_seqlen
+        if previous is not None:
+            checkpoint = min(checkpoint, previous)
         return checkpoint - self._sliding_window_size
 
     def supports_swa(self) -> bool:
