@@ -1,0 +1,198 @@
+{
+  "mode": "A_ordinary",
+  "concurrency": 32,
+  "runs": 32,
+  "http_statuses": [
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200
+  ],
+  "wall_ms": [
+    5846.872230002191,
+    5904.690777999349,
+    5865.8884830074385,
+    5889.281579991803,
+    5832.879432011396,
+    5908.63886900479,
+    5864.522837975528,
+    5901.753579033539,
+    5830.529696017038,
+    5906.4613379887305,
+    5912.571942026261,
+    5915.148758969735,
+    5937.402924988419,
+    5928.010125004221,
+    5953.996364027262,
+    5911.4355579949915,
+    5956.819987972267,
+    5930.353914969601,
+    5959.510245011188,
+    5966.310354997404,
+    5979.412898013834,
+    5994.472630962264,
+    6021.749928011559,
+    5968.962248007301,
+    5982.162997999694,
+    5998.864480992779,
+    6005.531307018828,
+    6021.864041977096,
+    6314.021884987596,
+    6311.749268032145,
+    6023.6693900078535,
+    6303.325927001424
+  ],
+  "parsed": 0,
+  "parse_errors": [
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType",
+    "ValueError: root Frame is invalid or does not match requested OutputType"
+  ],
+  "span_count": 516,
+  "gpu_ms": 5456.272,
+  "metrics": {
+    "sglang:num_running_reqs": {
+      "n": 24,
+      "mean": 25.8333,
+      "max": 32.0,
+      "min": 0.0
+    },
+    "sglang:num_queue_reqs": {
+      "n": 24,
+      "mean": 0.0,
+      "max": 0.0,
+      "min": 0.0
+    },
+    "sglang:token_usage": {
+      "n": 24,
+      "mean": 0.0983,
+      "max": 0.19,
+      "min": 0.0
+    },
+    "sglang:is_cuda_graph": {
+      "n": 24,
+      "mean": 0.0,
+      "max": 0.0,
+      "min": 0.0
+    },
+    "sglang:cuda_graph_passes_total": {
+      "n": 24,
+      "first": 1242.0,
+      "last": 1753.0,
+      "delta": 511.0
+    },
+    "sglang:num_used_tokens": {
+      "n": 24,
+      "mean": 16256.0,
+      "max": 28928.0,
+      "min": 0.0
+    },
+    "sglang:kv_used_tokens": {
+      "n": 24,
+      "mean": 16256.0,
+      "max": 28928.0,
+      "min": 0.0
+    },
+    "sglang:kv_evictable_tokens": {
+      "n": 24,
+      "mean": 1749.3333,
+      "max": 5376.0,
+      "min": 1024.0
+    },
+    "sglang:full_token_usage": {
+      "n": 24,
+      "mean": 0.0249,
+      "max": 0.04422700587084149,
+      "min": 0.0
+    },
+    "sglang:swa_token_usage": {
+      "n": 24,
+      "mean": 0.0982,
+      "max": 0.1898238747553816,
+      "min": 0.0
+    },
+    "sglang:swa_evictable_tokens": {
+      "n": 24,
+      "mean": 2090.6667,
+      "max": 2304.0,
+      "min": 2048.0
+    },
+    "sglang:mamba_usage": {
+      "n": 24,
+      "mean": 0.0395,
+      "max": 0.04736328125,
+      "min": 0.0
+    },
+    "sglang:mamba_evictable_tokens": {
+      "n": 24,
+      "mean": 5.1667,
+      "max": 6.0,
+      "min": 5.0
+    },
+    "sglang:cache_hit_rate": {
+      "n": 24,
+      "mean": 0.9751,
+      "max": 0.9751288371050862,
+      "min": 0.9751288371050862
+    }
+  },
+  "telemetry_window_s": 6.688179751043208,
+  "raw_runs": "experiments/E065-operation-execution/c32-ordinary.json.jsonl"
+}

@@ -1,0 +1,198 @@
+{
+  "mode": "B_xgrammar_basic",
+  "concurrency": 32,
+  "runs": 32,
+  "http_statuses": [
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200
+  ],
+  "wall_ms": [
+    10090.936860011425,
+    10102.744169009384,
+    10243.209626001772,
+    10093.103524995968,
+    10099.60343700368,
+    10067.318275978323,
+    10094.543263025116,
+    10096.32601699559,
+    10225.37449299125,
+    10101.015408989042,
+    10227.715663029812,
+    10085.712577973027,
+    10103.080567030702,
+    10091.091334004886,
+    10098.743821959943,
+    10214.125844009686,
+    10205.882259993814,
+    10101.79559001699,
+    10095.859092951287,
+    10083.146926015615,
+    10083.797528990544,
+    10099.593313003425,
+    10104.715827968903,
+    10111.800453974865,
+    10131.873313977849,
+    10135.219193005469,
+    10121.966061997227,
+    10140.861678984948,
+    10141.706719994545,
+    10154.334734019358,
+    10135.76989597641,
+    10141.584808996413
+  ],
+  "parsed": 0,
+  "parse_errors": [
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222",
+    "ValueError: Retract requires an existing Cognition: FR-222"
+  ],
+  "span_count": 217,
+  "gpu_ms": 2835.784,
+  "metrics": {
+    "sglang:num_running_reqs": {
+      "n": 40,
+      "mean": 28.0,
+      "max": 32.0,
+      "min": 0.0
+    },
+    "sglang:num_queue_reqs": {
+      "n": 40,
+      "mean": 0.4,
+      "max": 16.0,
+      "min": 0.0
+    },
+    "sglang:token_usage": {
+      "n": 40,
+      "mean": 0.0568,
+      "max": 0.13,
+      "min": 0.0
+    },
+    "sglang:is_cuda_graph": {
+      "n": 40,
+      "mean": 0.0,
+      "max": 0.0,
+      "min": 0.0
+    },
+    "sglang:cuda_graph_passes_total": {
+      "n": 40,
+      "first": 1029.0,
+      "last": 1242.0,
+      "delta": 213.0
+    },
+    "sglang:num_used_tokens": {
+      "n": 40,
+      "mean": 11596.8,
+      "max": 20736.0,
+      "min": 0.0
+    },
+    "sglang:kv_used_tokens": {
+      "n": 40,
+      "mean": 11596.8,
+      "max": 20736.0,
+      "min": 0.0
+    },
+    "sglang:kv_evictable_tokens": {
+      "n": 40,
+      "mean": 1459.2,
+      "max": 5376.0,
+      "min": 1024.0
+    },
+    "sglang:full_token_usage": {
+      "n": 40,
+      "mean": 0.0177,
+      "max": 0.031702544031311154,
+      "min": 0.0
+    },
+    "sglang:swa_token_usage": {
+      "n": 40,
+      "mean": 0.0605,
+      "max": 0.12720156555772993,
+      "min": 0.0
+    },
+    "sglang:swa_evictable_tokens": {
+      "n": 40,
+      "mean": 2073.6,
+      "max": 2304.0,
+      "min": 2048.0
+    },
+    "sglang:mamba_usage": {
+      "n": 40,
+      "mean": 0.042,
+      "max": 0.04736328125,
+      "min": 0.0
+    },
+    "sglang:mamba_evictable_tokens": {
+      "n": 40,
+      "mean": 5.1,
+      "max": 6.0,
+      "min": 5.0
+    },
+    "sglang:cache_hit_rate": {
+      "n": 40,
+      "mean": 0.9751,
+      "max": 0.9751288371050862,
+      "min": 0.9751288371050862
+    }
+  },
+  "telemetry_window_s": 10.581378318020143,
+  "raw_runs": "experiments/E065-operation-execution/c32-basic.json.jsonl"
+}

@@ -1,0 +1,15 @@
+[
+  {
+    "name": "user01_discourse_overview",
+    "output_type": "CognitiveOutcomes",
+    "allowed_frame_types": ["Observation", "Inference", "Question", "Impasse", "Attitude", "CognitiveConnection"],
+    "candidate_frames": ["FR-213", "FR-224", "FR-225", "FR-226", "FR-227", "FR-228"],
+    "context": {"source_user_file": "experiments/prompts/user-01.md", "task": "DiscourseUnderstanding", "operation": "EstablishDiscourseOverview"},
+    "expected": {
+      "utterance_content_units": ["A has not been approved according to a Monday notice received by the project team", "Wang Ning believes that Li Ming believes A has been approved", "Wang Ning wants to implement A next week", "Wang Ning has not decided whether to participate"],
+      "scope_assertions": ["the embedded approval belief is attributed to Li Ming inside Wang Ning's belief", "the embedded belief does not establish approval as fact", "Wang Ning's desire does not entail intention or decision to participate"],
+      "attitude_required": ["Belief held/attributed to Wang Ning targeting Li Ming's belief", "Belief attributed to Li Ming targeting approval proposition", "Desire of Wang Ning targeting next-week implementation proposition"],
+      "negative_assertions": ["do not assert plan A is approved", "do not assert Wang Ning decided to participate"]
+    }
+  }
+]

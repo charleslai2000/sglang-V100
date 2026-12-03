@@ -1,0 +1,105 @@
+{
+  "mode": "A_ordinary",
+  "concurrency": 1,
+  "runs": 1,
+  "http_statuses": [
+    200
+  ],
+  "wall_ms": [
+    3834.6912449924275
+  ],
+  "parsed": 0,
+  "parse_errors": [
+    "ValueError: root Frame is invalid or does not match requested OutputType"
+  ],
+  "span_count": 512,
+  "gpu_ms": 3724.817,
+  "metrics": {
+    "sglang:num_running_reqs": {
+      "n": 16,
+      "mean": 0.8125,
+      "max": 1.0,
+      "min": 0.0
+    },
+    "sglang:num_queue_reqs": {
+      "n": 16,
+      "mean": 0.0,
+      "max": 0.0,
+      "min": 0.0
+    },
+    "sglang:token_usage": {
+      "n": 16,
+      "mean": 0.0081,
+      "max": 0.01,
+      "min": 0.0
+    },
+    "sglang:is_cuda_graph": {
+      "n": 16,
+      "mean": 0.0,
+      "max": 0.0,
+      "min": 0.0
+    },
+    "sglang:cuda_graph_passes_total": {
+      "n": 16,
+      "first": 156.0,
+      "last": 637.0,
+      "delta": 481.0
+    },
+    "sglang:num_used_tokens": {
+      "n": 16,
+      "mean": 3936.0,
+      "max": 5120.0,
+      "min": 0.0
+    },
+    "sglang:kv_used_tokens": {
+      "n": 16,
+      "mean": 3936.0,
+      "max": 5120.0,
+      "min": 0.0
+    },
+    "sglang:kv_evictable_tokens": {
+      "n": 16,
+      "mean": 1072.0,
+      "max": 4608.0,
+      "min": 256.0
+    },
+    "sglang:full_token_usage": {
+      "n": 16,
+      "mean": 0.006,
+      "max": 0.007827788649706457,
+      "min": 0.0
+    },
+    "sglang:swa_token_usage": {
+      "n": 16,
+      "mean": 0.0046,
+      "max": 0.007827788649706457,
+      "min": 0.0
+    },
+    "sglang:swa_evictable_tokens": {
+      "n": 16,
+      "mean": 1328.0,
+      "max": 1536.0,
+      "min": 1280.0
+    },
+    "sglang:mamba_usage": {
+      "n": 16,
+      "mean": 0.0016,
+      "max": 0.001953125,
+      "min": 0.0
+    },
+    "sglang:mamba_evictable_tokens": {
+      "n": 16,
+      "mean": 3.1875,
+      "max": 4.0,
+      "min": 3.0
+    },
+    "sglang:cache_hit_rate": {
+      "n": 16,
+      "mean": 0.7923,
+      "max": 0.9751288371050862,
+      "min": 0.0
+    }
+  },
+  "telemetry_window_s": 3.8781840029987507,
+  "raw_runs": "experiments/E065-operation-execution/c1-ordinary-final.json.jsonl"
+}

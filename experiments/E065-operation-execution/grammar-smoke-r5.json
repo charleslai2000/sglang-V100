@@ -1,0 +1,66 @@
+{
+  "operation_id": "grammar_probe",
+  "output_type": "CognitiveReasoning",
+  "prompt_version": "system-01",
+  "prompt_sha256": "8400999ac91a725e0838390673cf494e02502e800f5241166cf0f1ef9508e8db",
+  "constrained": true,
+  "grammar_sha256": "31ce820280de9fef9c3b8e019975475a6b0a03760e20fae8ea50ee6a8369be01",
+  "cognitive_output": "[FR-N1 | CognitiveReasoning]\n    [Reasoning]\n        [FR-N2 | Infon] Sensor A reports value 12. (Observation FR-201)\n        [FR-N3 | Infon] The rule threshold is 10. (Observation FR-202)\n        [FR-N4 | Infon] Compare evidence: Sensor A's value (12) meets or exceeds the threshold (10). (Inference from FR-201 and FR-202, using FR-301 operation)\n        [FR-N5 | Infon] Check source calibration status. (CognitiveOperation FR-302)\n        [FR-N6 | Infon] Check range validity. (CognitiveOperation FR-303)\n        [FR-N7 | Infon] Decision: Threshold met; sensor reading valid within expected range. (Transition via FR-301)\n    [Transition] FR-302",
+  "parsed": {
+    "ref": "FR-N1",
+    "type": "CognitiveReasoning",
+    "elements": {
+      "Reasoning": [
+        "FR-N2",
+        "FR-N3",
+        "FR-N4",
+        "FR-N5",
+        "FR-N6",
+        "FR-N7"
+      ],
+      "Transition": [
+        "FR-302"
+      ]
+    },
+    "new_frames": [
+      {
+        "ref": "FR-N2",
+        "type": "Infon",
+        "elements": {},
+        "statement": "Sensor A reports value 12. (Observation FR-201)"
+      },
+      {
+        "ref": "FR-N3",
+        "type": "Infon",
+        "elements": {},
+        "statement": "The rule threshold is 10. (Observation FR-202)"
+      },
+      {
+        "ref": "FR-N4",
+        "type": "Infon",
+        "elements": {},
+        "statement": "Compare evidence: Sensor A's value (12) meets or exceeds the threshold (10). (Inference from FR-201 and FR-202, using FR-301 operation)"
+      },
+      {
+        "ref": "FR-N5",
+        "type": "Infon",
+        "elements": {},
+        "statement": "Check source calibration status. (CognitiveOperation FR-302)"
+      },
+      {
+        "ref": "FR-N6",
+        "type": "Infon",
+        "elements": {},
+        "statement": "Check range validity. (CognitiveOperation FR-303)"
+      },
+      {
+        "ref": "FR-N7",
+        "type": "Infon",
+        "elements": {},
+        "statement": "Decision: Threshold met; sensor reading valid within expected range. (Transition via FR-301)"
+      }
+    ]
+  },
+  "finish_reason": "stop",
+  "usage": 188
+}

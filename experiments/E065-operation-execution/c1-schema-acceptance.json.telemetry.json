@@ -1,0 +1,105 @@
+{
+  "mode": "C_xgrammar_schema",
+  "concurrency": 1,
+  "runs": 1,
+  "http_statuses": [
+    200
+  ],
+  "wall_ms": [
+    4063.9891999890096
+  ],
+  "parsed": 1,
+  "parse_errors": [
+    null
+  ],
+  "span_count": 152,
+  "gpu_ms": 3284.777,
+  "metrics": {
+    "sglang:num_running_reqs": {
+      "n": 17,
+      "mean": 0.1765,
+      "max": 1.0,
+      "min": 0.0
+    },
+    "sglang:num_queue_reqs": {
+      "n": 17,
+      "mean": 0.0,
+      "max": 0.0,
+      "min": 0.0
+    },
+    "sglang:token_usage": {
+      "n": 17,
+      "mean": 0.0035,
+      "max": 0.02,
+      "min": 0.0
+    },
+    "sglang:is_cuda_graph": {
+      "n": 17,
+      "mean": 0.0,
+      "max": 0.0,
+      "min": 0.0
+    },
+    "sglang:cuda_graph_passes_total": {
+      "n": 17,
+      "first": 7.0,
+      "last": 156.0,
+      "delta": 149.0
+    },
+    "sglang:num_used_tokens": {
+      "n": 17,
+      "mean": 1325.1765,
+      "max": 4608.0,
+      "min": 0.0
+    },
+    "sglang:kv_used_tokens": {
+      "n": 17,
+      "mean": 1325.1765,
+      "max": 4608.0,
+      "min": 0.0
+    },
+    "sglang:kv_evictable_tokens": {
+      "n": 17,
+      "mean": 271.0588,
+      "max": 4608.0,
+      "min": 0.0
+    },
+    "sglang:full_token_usage": {
+      "n": 17,
+      "mean": 0.002,
+      "max": 0.0070450097847358124,
+      "min": 0.0
+    },
+    "sglang:swa_token_usage": {
+      "n": 17,
+      "mean": 0.002,
+      "max": 0.01761252446183953,
+      "min": 0.0
+    },
+    "sglang:swa_evictable_tokens": {
+      "n": 17,
+      "mean": 346.3529,
+      "max": 1536.0,
+      "min": 0.0
+    },
+    "sglang:mamba_usage": {
+      "n": 17,
+      "mean": 0.0006,
+      "max": 0.001953125,
+      "min": 0.0
+    },
+    "sglang:mamba_evictable_tokens": {
+      "n": 17,
+      "mean": 0.7059,
+      "max": 4.0,
+      "min": 0.0
+    },
+    "sglang:cache_hit_rate": {
+      "n": 17,
+      "mean": 0.0,
+      "max": 0.0,
+      "min": 0.0
+    }
+  },
+  "telemetry_window_s": 4.336039292975329,
+  "raw_runs": "experiments/E065-operation-execution/c1-schema-acceptance.json.jsonl"
+}

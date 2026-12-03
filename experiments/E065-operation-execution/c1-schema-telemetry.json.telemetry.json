@@ -1,0 +1,100 @@
+{
+  "mode": "C_xgrammar_schema",
+  "concurrency": 1,
+  "runs": 1,
+  "http_statuses": [
+    200
+  ],
+  "wall_ms": [
+    4009.390431980137
+  ],
+  "span_count": 165,
+  "gpu_ms": 2121.743,
+  "metrics": {
+    "sglang:num_running_reqs": {
+      "n": 16,
+      "mean": 0.625,
+      "max": 1.0,
+      "min": 0.0
+    },
+    "sglang:num_queue_reqs": {
+      "n": 16,
+      "mean": 0.0,
+      "max": 0.0,
+      "min": 0.0
+    },
+    "sglang:token_usage": {
+      "n": 16,
+      "mean": 0.0081,
+      "max": 0.01,
+      "min": 0.0
+    },
+    "sglang:is_cuda_graph": {
+      "n": 16,
+      "mean": 0.0,
+      "max": 0.0,
+      "min": 0.0
+    },
+    "sglang:cuda_graph_passes_total": {
+      "n": 16,
+      "first": 5101.0,
+      "last": 5255.0,
+      "delta": 154.0
+    },
+    "sglang:num_used_tokens": {
+      "n": 16,
+      "mean": 3744.0,
+      "max": 4608.0,
+      "min": 0.0
+    },
+    "sglang:kv_used_tokens": {
+      "n": 16,
+      "mean": 3744.0,
+      "max": 4608.0,
+      "min": 0.0
+    },
+    "sglang:kv_evictable_tokens": {
+      "n": 16,
+      "mean": 1072.0,
+      "max": 4608.0,
+      "min": 256.0
+    },
+    "sglang:full_token_usage": {
+      "n": 16,
+      "mean": 0.0057,
+      "max": 0.0070450097847358124,
+      "min": 0.0
+    },
+    "sglang:swa_token_usage": {
+      "n": 16,
+      "mean": 0.0032,
+      "max": 0.003913894324853229,
+      "min": 0.0
+    },
+    "sglang:swa_evictable_tokens": {
+      "n": 16,
+      "mean": 1328.0,
+      "max": 1536.0,
+      "min": 1280.0
+    },
+    "sglang:mamba_usage": {
+      "n": 16,
+      "mean": 0.0016,
+      "max": 0.001953125,
+      "min": 0.0
+    },
+    "sglang:mamba_evictable_tokens": {
+      "n": 16,
+      "mean": 3.1875,
+      "max": 4.0,
+      "min": 3.0
+    },
+    "sglang:cache_hit_rate": {
+      "n": 16,
+      "mean": 0.7923,
+      "max": 0.9751288371050862,
+      "min": 0.0
+    }
+  },
+  "telemetry_window_s": 4.1135226510232314
+}

@@ -1,0 +1,71 @@
+{
+  "boot": {
+    "label": "E065-operation-api",
+    "tier": "L1",
+    "port": 34220,
+    "ok": true,
+    "ready_s": 73.2,
+    "peak_mib": 13533.0,
+    "log": "/var/tmp/e059_srv_E065-operation-api.log",
+    "pid": 1095128,
+    "gpu_baseline_mib": 0.0
+  },
+  "cases": [
+    {
+      "name": "evidence_rule_inference",
+      "constrained": false,
+      "status": 502,
+      "wall_ms": 4437.5,
+      "response": "{\"error\":{\"type\":\"invalid_cognitive_output\",\"message\":\"root Frame is invalid or does not match requested OutputType\",\"raw_output\":\"<tool_call>\\n<function=FR-201>\\n<parameter=Statement>\\nSensor A reports value 12.\\n</parameter>\\n<parameter=ref>\\nFR-201\\n</parameter>\\n<parameter=type>\\nObservation\\n</parameter>\\n</function>\\n</tool_call>\"}}"
+    },
+    {
+      "name": "evidence_rule_inference",
+      "constrained": true,
+      "status": 502,
+      "wall_ms": 5135.2,
+      "response": "{\"error\":{\"type\":\"incomplete_output\",\"message\":\"generation was truncated or aborted; no CognitiveOutput returned\",\"finish_reason\":\"length\"}}"
+    },
+    {
+      "name": "missing_knowledge_recall_load",
+      "constrained": false,
+      "status": 502,
+      "wall_ms": 629.6,
+      "response": "{\"error\":{\"type\":\"invalid_cognitive_output\",\"message\":\"root Frame is invalid or does not match requested OutputType\",\"raw_output\":\"<tool_call>\\n<function=FR-311>\\n<parameter=Reasoning>\\nAssess whether available information is sufficient to identify missing code meaning X7. Check if Recall or Load can retrieve definition of alarm code X7. If no relevant frame exists, conclude unknown and request further knowledge.\\n</parameter>\\n<parameter=Transition>\\nFR-501\\n</parameter>\\n</function>\\n</tool_call>\"}}"
+    },
+    {
+      "name": "missing_knowledge_recall_load",
+      "constrained": true,
+      "status": 502,
+      "wall_ms": 3922.9,
+      "response": "{\"error\":{\"type\":\"incomplete_output\",\"message\":\"generation was truncated or aborted; no CognitiveOutput returned\",\"finish_reason\":\"length\"}}"
+    },
+    {
+      "name": "candidate_select",
+      "constrained": false,
+      "status": 502,
+      "wall_ms": 343.0,
+      "response": "{\"error\":{\"type\":\"invalid_cognitive_output\",\"message\":\"root Frame is invalid or does not match requested OutputType\",\"raw_output\":\"<tool_call>\\n<function=FR-401>\\n<parameter=elements>\\n{\\\"Statement\\\": \\\"Alarm code A1 means low pressure.\\\"}\\n</parameter>\\n</function>\\n</tool_call>\"}}"
+    },
+    {
+      "name": "candidate_select",
+      "constrained": true,
+      "status": 502,
+      "wall_ms": 3977.6,
+      "response": "{\"error\":{\"type\":\"incomplete_output\",\"message\":\"generation was truncated or aborted; no CognitiveOutput returned\",\"finish_reason\":\"length\"}}"
+    },
+    {
+      "name": "terminal_outcome",
+      "constrained": false,
+      "status": 502,
+      "wall_ms": 266.9,
+      "response": "{\"error\":{\"type\":\"invalid_cognitive_output\",\"message\":\"root Frame is invalid or does not match requested OutputType\",\"raw_output\":\"<tool_call>\\n<function=FR-501>\\n<parameter=Statement>\\nTemperature was 92 C before filter cleaning.\\n</parameter>\\n</function>\\n</tool_call>\"}}"
+    },
+    {
+      "name": "terminal_outcome",
+      "constrained": true,
+      "status": 502,
+      "wall_ms": 4225.7,
+      "response": "{\"error\":{\"type\":\"incomplete_output\",\"message\":\"generation was truncated or aborted; no CognitiveOutput returned\",\"finish_reason\":\"length\"}}"
+    }
+  ]
+}
