@@ -1427,31 +1427,6 @@ class OpenAIServingChat(OpenAIServingBase):
                 "thinking": False,
                 "enable_thinking": False,
             }
-            operation_context = {
-                **extension.context,
-                "operation_id": extension.operation_id,
-                "output_type": extension.output_type,
-                "max_new_tokens": extension.max_new_tokens,
-                "frames": extension.frames,
-                "candidate_frames": extension.candidate_frames,
-                "next_refs": extension.next_refs,
-                "policy": extension.policy,
-            }
-            contract_json = json.dumps(operation_context, ensure_ascii=False)
-            extension_message = ChatCompletionMessageUserParam(
-                role="user",
-                content=f"CognitiveOperation Context (JSON):\n{contract_json}\nReturn exactly one {extension.output_type} CognitiveOutput, and do not substitute another OutputType.",
-            )
-            if isinstance(request.messages[-1], ChatCompletionMessageUserParam):
-                previous = request.messages[-1]
-                if isinstance(previous.content, str):
-                    previous.content += "\n\n" + extension_message.content
-                else:
-                    previous.content.append(extension_message.content)
-            else:
-                return self.create_error_response(
-                    "cognitive_operation requires the final message to be a user message"
-                )
         # Process messages and apply chat template
         processed_messages = self._process_messages(request, is_multimodal)
         # Build sampling parameters
@@ -1462,18 +1437,11 @@ class OpenAIServingChat(OpenAIServingBase):
             renderer_handles_response_format=self.chat_encoding_spec == "kimi_k3",
         )
         if request.cognitive_operation is not None:
-            extension = request.cognitive_operation
-            from sglang.srt.entrypoints.operation_protocol import CognitiveTokenBoundaryTracker
-
             operation_request = self._cognitive_operation_contract(request)
             sampling_params["max_new_tokens"] = operation_request.max_new_tokens
             sampling_params["temperature"] = operation_request.temperature
             sampling_params["top_p"] = operation_request.top_p
             sampling_params["sampling_seed"] = operation_request.seed
-            boundary_tracker = CognitiveTokenBoundaryTracker(
-                self.tokenizer_manager.tokenizer, operation_request
-            )
-            request._cognitive_boundary_tracker = boundary_tracker
         set_request_reasoning_end_token_ids(
             sampling_params, processed_messages.reasoning_end_token_ids
         )
@@ -2981,27 +2949,6 @@ class OpenAIServingChat(OpenAIServingBase):
             ret,
             int(time.time()),
         )
-        if request.cognitive_operation is not None and response.choices:
-            tracker = request._cognitive_boundary_tracker
-            if tracker is not None:
-                tracker.complete = True
-                tracker.token_ids = list(ret[0].get("output_ids", []))
-                tracker.text = ""
-                tracker.text_boundaries.clear()
-                tracker.token_boundaries.clear()
-                tracker.decoded_prefixes.clear()
-                for token_id in tracker.token_ids:
-                    tracker.accept_token(int(token_id))
-                validated = self._validate_cognitive_operation_output(request, ret)
-                response.choices[0].message.content = json.dumps(
-                    {
-                        "output": validated,
-                        "text_boundaries": tracker.text_boundaries,
-                        "token_boundaries": tracker.token_boundaries,
-                        "token_ids": tracker.token_ids,
-                    },
-                    ensure_ascii=False,
-                )
         return response
 
     def _build_chat_response(
