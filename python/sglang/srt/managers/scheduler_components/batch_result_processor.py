@@ -422,6 +422,8 @@ class SchedulerBatchResultProcessor:
                             next_token_id=next_token_id,
                             already_advanced=result.grammar_advanced,
                         )
+                        if req.cognitive_boundary_tracker is not None:
+                            req.cognitive_boundary_tracker.accept_token(int(next_token_id))
 
                 else:
                     # being chunked reqs' prefill is not finished
@@ -864,6 +866,17 @@ class SchedulerBatchResultProcessor:
             for token_id in tokens:
                 req.grammar.accept_token(token_id)
                 retained.append(token_id)
+                if req.cognitive_boundary_tracker is not None:
+                    req.cognitive_boundary_tracker.grammar_accepted += 1
+                    try:
+                        req.cognitive_boundary_tracker.accept_token(int(token_id))
+                    except (KeyError, ValueError, RuntimeError) as tracker_error:
+                        logger.warning(
+                            "Cognitive token-boundary decode failed for req %s: %s",
+                            req.rid,
+                            tracker_error,
+                        )
+                        req.cognitive_boundary_tracker = None
                 if req.grammar.is_terminated():
                     break
         except ValueError as e:

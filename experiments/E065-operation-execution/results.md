@@ -1,42 +1,52 @@
-# E065 认知内容结构化生成实验结果
+# E065 最终整改结果与验收裁决
+
+## 裁决
+
+**未通过最终验收；不得提交或推送为有效实现。** 当前工作树保留未提交整改和负结果证据。协议单测通过不代表 FR-182 完整覆盖或在线服务通过。
+
+## 协议与本地验证
+
+- `operations.json` 使用原始 `user-01.md` 对应的 FR-224 非终结 operation，输出类型显式为 `CognitiveReasoning`；candidate 为 FR-213，Next 集合含 FR-222。System/User SHA-256 分别为 `8400999ac91a725e0838390673cf494e02502e800f5241166cf0f1ef9508e8db`、`f8c0ad292dea956661b8798e62e187474146d896a4091a3378b716164db547b6`。没有创建缺失的 `user-02`。
+- Parser 已覆盖正式 Reasoning 样例、Outcomes 中 Cognition 下的嵌套 Provenance 和 fenced Markdown Statement；新增本地测试覆盖这些解析以及以实际递增 Token IDs 解码得到的文本边界映射。Holder 保持 ReadOnly，没有增设 Cardinality 或 FR-0 占位。
+- 最后一次协议单测：`11 passed`（仅有仓库 pytest 配置的 `asyncio_mode` 未知选项警告）；相关 Python 模块 `py_compile` 和 `git diff --check` 通过。
+- Grammar 已约束非重复 root Elements、Request Next 引用及只允许对已披露既有 Infon 作 Retract；局部 XGrammar 接受性测试通过。仍未证明该有限 Grammar 子集对 FR-182 的所有合法递归 Frame / filler group 完整且等价。
+
+## 真实服务与 GPU 证据
+
+- 使用 LFM3-1.7B `/var/tmp/lfm3`、V100、原始 prompt 运行过多轮真实 A/B/C c1。首次服务默认 FlashInfer 启动因本地 `flashinfer-sm70` 缺少 `fast_decode_plan` 失败；改用 Triton 后服务启动成功。一次较高内存配置在 Triton kernel 初始化时 OOM；降低为 context 8192、static fraction 0.65 后可服务。
+- 普通 SDK Chat Completions smoke（无扩展）正常返回；早期 `max_tokens=8` 的请求按预期 length 截断，`reasoning_effort=none` 的 extra-body 请求返回 stop。该 smoke 不覆盖最新全部改动。
+- 对照 A 仍生成 `<cognitive_recruitment>` 而非 CognitiveOutput，并达到 512 token 上限。修复后的 B/C 在一次 c1 中返回 HTTP 200 且通过本地 parser；但都以 `finish_reason=length` 截断。Observed output 中重复 Transition section，已据此修 Grammar 的 root section 唯一性；不能将先前通过结果算作终版验收。
+- Latest 的 Token-boundary runtime 验证**未通过**：服务没有及时完成请求，GPU 进程卡在 decode，health 请求超时。此前实现也曾返回 512 个真实 Token IDs 而 tracker envelope 的 Token IDs / text boundaries / token boundaries 为空；问题定位到 tokenizer `decode` 参数兼容及请求路径 Token ID 传递，虽已调整兼容和 `return_output_ids` 选择，尚未在成功的最终在线请求中证明 token-boundary 输出与响应实际生成 ID 一致。最终尝试的驱动在 A 请求后等待 B 请求超时、未走到写入 JSONL 的步骤，因此 `remediated-token-boundaries-final2.jsonl` **不存在**；可核查的相关证据为已有 `remediated-final-c1.jsonl`、`remediated-grammar-final-c1.jsonl` 与服务日志 `/tmp/pi-background-terminal/bg_d8867a7c6e732f64.log`。
+- 最后一轮确认属于本实验的服务与 scheduler 已终止，GPU 显存回到 0 MiB；未触碰其他服务。
+
+## 未完成的验收项
+
+1. 修复服务级 Token-ID 提交与边界观测，使实际请求成功，且每个文本边界可回溯到真实生成 ID 的 token 区间；当前不得声称边界已验收。
+2. 终版服务重跑 SDK、普通请求回归及 A/B/C c1；随后执行 c32 与异构并发/隔离检查。未完成的矩阵不得以历史 run 补齐。
+3. 依据 FR-182 正式样例继续证明 Grammar、递归 Parser 和 Validator 的完整契约覆盖；分别判断语法有效性、结构合法性和认知正确性。
+4. `CognitiveOutcomes` 真实实验等待用户提供源任务材料；本轮不虚构任务。
+
+历史 c1/c32 表格保留在后文，仅记录旧实现 / 旧合同，不构成本轮 remediation 验收证据。此前 c32 的结构通过与认知缺陷结论仍有效，但不可与当前运行拼接。
+
+---
+
+## 历史基线记录（非本轮整改证据）
+
+以下数据来自旧任务合同和旧实现，仅供追溯，不代表最终整改：
 
 ## 冻结输入与硬件
 
-- 基线 HEAD：`cc184f9efe37a0c0a0565d1f96c19778c9f82c8d`，分支 `v100-harness`。
-- `system-01.md` SHA-256：`8400999ac91a725e0838390673cf494e02502e800f5241166cf0f1ef9508e8db`。
-- `user-01.md` SHA-256：`f8c0ad292dea956661b8798e62e187474146d896a4091a3378b716164db547b6`。
-- LFM3-1.7B `/var/tmp/lfm3`，V100-SXM2-16GB，FP16；Prompt 两文件原样分别作为 System 和首条 User；Thinking 关闭。固定 max 512 tokens，temp 0，三种模式同一请求。
+- 历史基线 HEAD：`cc184f9efe37a0c0a0565d1f96c19778c9f82c8d`，分支 `v100-harness`。
+- LFM3-1.7B `/var/tmp/lfm3`，V100-SXM2-16GB，FP16；旧轮统一 max 512 tokens、temp 0。
 
-## c1 结果
+## 历史 c1 与 c32 观察
 
-| 组 | 完成/结构 | 延迟 | GPU telemetry | 认知观察 |
-|---|---|---:|---:|---|
-| A 普通 | 512 token 截断，输出 `<cognitive_recruitment>...OperationRecruitment` 而非 CognitiveOutput，解析 0/1 | 3.83s | 512 spans，GPU 3.72s | 未执行目标 Overview |
-| B 基础 Grammar | EOS，外层可解析，但 Retract 重复引用被 Validator 拒绝，0/1 | 1.61s | 178 spans，GPU 1.43s | 包含一条不相关冷却系统推断（误从 System 示例带入） |
-| C Grammar+Schema | EOS，Parser/结构 Schema 通过，1/1 | 4.06s | 152 spans，GPU 3.28s | Cognitions 只有 Observation + 无依据的因果 Inference，没有嵌套 Attitudes；不算认知正确 |
+- 旧 c1：A 为非 CognitiveOutput；B 的 Retract 被 Validator 拒绝；C 曾通过结构 Schema，但缺少 Attitudes 并产生无依据推断。
+- 旧 c32：A 解析 0/32；B 严格结构验证 0/32；C 结构验证 32/32、32 个独立 rid，但认知缺陷仍在。相关原始输出和 telemetry 文件见本目录 `c32-*.json.jsonl` 与 `.telemetry.json`。
+- 旧文本重编码与服务生成 Token IDs 不一致，因此旧 `c32-schema-token-boundaries.json` 是文本 offsets，不是生成 token 边界证据。
 
-最终 C 原始输出示例见 `c1-schema-acceptance.json.jsonl`：Observation 将四个命题合并在一个 Statement 中，表示 Wang Ning 相信 Li Ming 相信 P、希望实施且未决定参与；但没有任何 Attitude Frame 去标示主体/作用域。额外 Inference “通知可能导致李明相信已批准”无文本支持。结构/schema 合法率不等于认知正确率。
+## 历史协议限制
 
-## c32 并发结果
-
-每组 32 个 HTTP 200、32 个不同 rid，Prompt 在进程内固定为相同原文，Logprobs count 与 returned output token IDs count 均逐条匹配。所有请求均具有相同输出不构成串线证据（temperature 0、固定 prompt）；rid 不互换，c32 Schema 全部完成并解析。
-
-| 组 | finish/解析 | 延迟 p50（请求墙钟） | GPU telemetry | 输出/token 情况 |
-|---|---|---:|---|---|
-| A 普通 | length 32/32；CognitiveOutput 解析 0/32 | 5.946s | 516 spans，GPU-sum 5.46s；运行数 max32、队列 max0 | 512 tokens ×32，模型延续 Recruitment 模板 |
-| B 基础 Grammar | stop 32/32；严格语义 Schema 0/32（对 FR-222 等非既有 Cognition 的 Retract） | 10.103s | 217 spans，GPU-sum 2.84s；running max32、queue max16 | 仅 1 个唯一输出（确定性共享 prompt），有跨样例污染：凭空加入“filter blockage / cooling system”旧样例文本 |
-| C Grammar+Schema | stop、Grammar/parser/schema 32/32 | 9.936s | 189 spans，GPU-sum 3.13s；running max32、queue max16 | 1 个唯一输出，32 个独立 rid；语义缺陷同 c1，未输出 Attitudes |
-
-完整原始 c32 文本、response、IDs、逐 token Logprobs、finish reason 分别存 `c32-ordinary.json.jsonl`、`c32-basic.json.jsonl`、`c32-schema-final.json.jsonl`；对应 spans/metrics 为同名 `.telemetry.json`。c32 C 的 32 请求独立完成且 IDs/logprob 一致，但一次固定 deterministic 内容无法单独证明无任何服务层隔离 bug。
-
-## 协议、约束及 token 边界
-
-1. **Protocol 表达/解析反例**：FR-182 允许 filler group 内嵌 Frame，样例将 `[Provenance | ...]` 放在 Cognition Statement Frame 下。将其压平会丢失 Provenance 的附着关系。实现曾将该嵌套项误判为新 Cognitions filler，已改为解析成对应 Cognition 的子 Provenance；没有修改 CognitiveOutput 协议。
-2. **Attitude**：FR-91 中 Holder 是 ReadOnly，且 FR-182 示例没有证明 `Holder` 可由模型提交。当前专用 Schema Grammar 不生成 Attitude，实测也未生成嵌套 Holder/Target；故“认知主体与嵌套作用域”验收失败。该边界应作为协议/运行时映射问题报告，不能偷偷把 Holder 改成可写，也不能伪造主体。
-3. **语义泄漏**：B c32 在当前 User 及 System 示例下重复生成了来自其他实验文本的 filter/cooling-system Inference，C 在此特定输出中没有该误导内容，但产生自身无依据的因果判断。Grammar/Schema 无法保证内容事实性。
-4. **完成 Token 边界**：已提供 `token_boundaries.py`，在 tokenizer offset mapping 基础上标记 Frame、Element、Provenance 等边界；`c32-schema-token-boundaries.json` 记录 32 条输出。**精确 token-ID 对齐失败**：响应 Token IDs (185) 和 standalone tokenizer 重编码 (183) 从位置 2 即分歧（响应有独立 `-`/`N`，重编码合并为 `-N`），所以边界文件只代表文本 tokenizer offsets，不能冒充生成时 token 归属/online Probe 的精确证据；需从服务端 token stream offsets 或准确 tokenizer special-prefix 上下文重建。
-5. A/B/C 原始对照只有一个案例，内容固定、模型确定性；不能估计 generalization。Grammar 编译/Mask 独立耗时未由现有 API 暴露，端到端时延差包括生成长度、排队和缓存，不把差值冒充 Grammar overhead。
-
-## 结论与未完成验收
-
-真实 V100 三组及 c1/c32 均已运行，完整失败/成功样本已保存。当前只有 C 通过确定性 parser/schema；A/B 失败，所有模式均未满足复杂嵌套态度的认知验收。c32 Schema 端到端请求中位 9.936s，不能据单样本/混合请求算增量 Grammar 成本。Token 边界 offset 初步输出已保存但 IDs 对齐未通过。故本实验是**负结果/部分验收**，不能称认知结构化生成通过。
+- FR-93 Holder 是 ReadOnly；缺少允许提交 Holder 的依据，不能借此伪造 Attribution。
+- Grammar/Schema 合法不能保证认知内容正确或防止事实泄漏。
+- A/B/C 单案例固定输入不提供泛化结论，也不允许将端到端延迟差异称为 Grammar overhead。

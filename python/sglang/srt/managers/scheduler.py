@@ -3333,6 +3333,9 @@ class Scheduler(
             recv_req.pp_prefetch_ticketed = bool(self._prefetch_kvcache(req))
             self.tree_cache.bind_prefetch_ticket(req.rid, recv_req.pp_prefetch_ticketed)
 
+        tracker = (req.sampling_params.custom_params or {}).get("cognitive_boundary_tracker")
+        if tracker is not None:
+            req.cognitive_boundary_tracker = tracker
         added_to_grammar_queue = self.grammar_manager.process_req_with_grammar(req)
         if not added_to_grammar_queue:
             self._add_request_to_queue(req)

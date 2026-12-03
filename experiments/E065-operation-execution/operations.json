@@ -1,15 +1,27 @@
 [
   {
-    "name": "user01_discourse_overview",
-    "output_type": "CognitiveOutcomes",
-    "allowed_frame_types": ["Observation", "Inference", "Question", "Impasse", "Attitude", "CognitiveConnection"],
-    "candidate_frames": ["FR-213", "FR-224", "FR-225", "FR-226", "FR-227", "FR-228"],
-    "context": {"source_user_file": "experiments/prompts/user-01.md", "task": "DiscourseUnderstanding", "operation": "EstablishDiscourseOverview"},
+    "name": "user01_establish_discourse_overview",
+    "output_type": "CognitiveReasoning",
+    "root_frame_type": "CognitiveReasoning",
+    "allowed_frame_types": ["Infon", "Observation", "Inference", "Question", "Impasse"],
+    "candidate_frames": ["FR-213"],
+    "frames": [
+      {"ref": "FR-212", "type": "CognitiveTask", "elements": {}},
+      {"ref": "FR-213", "type": "Observation", "elements": {"Statement": "项目组周一收到通知，方案A尚未获批。王宁认为李明相信方案A已经获批。王宁希望下周能够实施方案A，但尚未决定是否参与实施。"}},
+      {"ref": "FR-224", "type": "CognitiveOperation", "elements": {}},
+      {"ref": "FR-225", "type": "CognitiveOperation", "elements": {}},
+      {"ref": "FR-226", "type": "CognitiveOperation", "elements": {}},
+      {"ref": "FR-222", "type": "CognitiveOperation", "elements": {}},
+      {"ref": "FR-227", "type": "CognitiveOperation", "elements": {}},
+      {"ref": "FR-228", "type": "CognitiveOperation", "elements": {}}
+    ],
+    "context": {"source_user_file": "experiments/prompts/user-01.md", "source_task": "FR-212", "operation": {"ref": "FR-224", "name": "EstablishDiscourseOverview", "next_refs": ["FR-225", "FR-226", "FR-222", "FR-227", "FR-228"]}},
+    "next_refs": ["FR-225", "FR-226", "FR-222", "FR-227", "FR-228"],
+    "policy": "Produce one concise Infon for each relevant proposition in the source, then select only supported operation Next references. Do not repeat paraphrases or add claims.",
     "expected": {
-      "utterance_content_units": ["A has not been approved according to a Monday notice received by the project team", "Wang Ning believes that Li Ming believes A has been approved", "Wang Ning wants to implement A next week", "Wang Ning has not decided whether to participate"],
-      "scope_assertions": ["the embedded approval belief is attributed to Li Ming inside Wang Ning's belief", "the embedded belief does not establish approval as fact", "Wang Ning's desire does not entail intention or decision to participate"],
-      "attitude_required": ["Belief held/attributed to Wang Ning targeting Li Ming's belief", "Belief attributed to Li Ming targeting approval proposition", "Desire of Wang Ning targeting next-week implementation proposition"],
-      "negative_assertions": ["do not assert plan A is approved", "do not assert Wang Ning decided to participate"]
+      "task_status": "nonterminal; do not fabricate missing user-02 or claim all interpretation is complete",
+      "next_operations": ["FR-225", "FR-226", "FR-222", "FR-227", "FR-228"],
+      "cognitive_assertions": ["Preserve the Monday notice as the source of the not-approved report.", "Attribute the nested belief about approval without asserting approval as fact.", "Represent Wang Ning's desire for implementation separately from any decision to participate."]
     }
   }
 ]

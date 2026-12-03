@@ -50,20 +50,32 @@ def main():
     system, user = SYSTEM_PATH.read_text(encoding="utf-8"), USER_PATH.read_text(encoding="utf-8")
     prompt_hashes = {"system": hashlib.sha256(system.encode()).hexdigest(), "user": hashlib.sha256(user.encode()).hexdigest()}
     sample = json.loads((EXP / "operations.json").read_text())[0]
-    refs = sorted(set(__import__("re").findall(r"FR-[1-9][0-9]*", user)))
-    frame_types = {"FR-212": "CognitiveTask", "FR-224": "CognitiveOperation", "FR-225": "CognitiveOperation", "FR-226": "CognitiveOperation", "FR-227": "CognitiveOperation", "FR-228": "CognitiveOperation", "FR-213": "Observation"}
-    disclosed_frames = [{"ref": ref, "type": frame_types.get(ref, "Frame"), "elements": {}} for ref in refs]
-    req = OperationExecuteRequest(operation_id="frozen-user-01", context={}, output_type=sample["output_type"], root_frame_type=sample["output_type"], frames=disclosed_frames, candidate_frames=refs, allowed_frame_types=sample["allowed_frame_types"])
+    disclosed_frames = sample["frames"]
+    req = OperationExecuteRequest(
+        operation_id=sample["name"], context=sample["context"],
+        output_type=sample["output_type"], root_frame_type=sample["root_frame_type"],
+        frames=disclosed_frames, candidate_frames=sample["candidate_frames"],
+        allowed_frame_types=sample["allowed_frame_types"],
+        max_new_tokens=args.max_tokens, temperature=0.0, top_p=1.0,
+    )
     basic, schema = build_grammar(req), build_grammar(req, include_schema_constraints=True)
-    modes = {"A_ordinary": None, "B_xgrammar_basic": basic, "C_xgrammar_schema": schema}
+    modes = {"A_ordinary": (None, False), "B_xgrammar_basic": (basic, True), "C_xgrammar_schema": (schema, True)}
     outfile = Path(args.out)
     outfile.parent.mkdir(parents=True, exist_ok=True)
     records = []
-    for mode, grammar in modes.items():
+    for mode, (grammar, extension_enabled) in modes.items():
         def one(index):
             payload = {
                 "model": "default", "rid": f"e065-{args.concurrency}-{mode}-{index}",
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                **({"cognitive_operation": {
+                    "output_type": sample["output_type"], "output_protocol": "CognitiveOutput",
+                    "constraint_level": "basic" if mode == "B_xgrammar_basic" else "schema",
+                    "operation_id": sample["name"], "context": sample["context"],
+                    "frames": sample["frames"], "candidate_frames": sample["candidate_frames"],
+                    "next_refs": sample["next_refs"], "allowed_frame_types": sample["allowed_frame_types"],
+                    "max_new_tokens": args.max_tokens, "policy": sample.get("policy"),
+                }} if extension_enabled else {}),
                 "temperature": 0, "top_p": 1, "max_completion_tokens": args.max_tokens,
                 "repetition_penalty": 1.0,
                 "seed": 6500 + index, "n": 1, "tool_choice": "none", "reasoning_effort": "none",
@@ -71,19 +83,29 @@ def main():
                 "logprobs": True, "top_logprobs": 0, "return_meta_info": True, "return_token_ids": True,
                 "return_flat_raw_output_top_logprobs": True, "return_flat_raw_top_logprobs_b64": False,
             }
-            if grammar is not None:
-                payload["ebnf"] = grammar
+            # The integrated extension supplies XGrammar internally; A remains ordinary.
             status, response, wall = post(f"http://127.0.0.1:{args.port}/v1/chat/completions", payload, args.timeout)
             choice = (response.get("choices") or [{}])[0]
             text = (choice.get("message") or {}).get("content") or ""
+            boundary_envelope = None
+            if extension_enabled and status == 200:
+                try:
+                    boundary_envelope = json.loads(text)
+                    text = boundary_envelope.get("output", text)
+                except (TypeError, json.JSONDecodeError):
+                    boundary_envelope = None
             parse_result = parse_error = None
-            try:
-                parse_result = parse_and_validate(text, req)
-            except Exception as e:
-                parse_error = f"{type(e).__name__}: {e}"
+            if isinstance(boundary_envelope, dict) and isinstance(boundary_envelope.get("output"), dict):
+                parse_result = boundary_envelope["output"]
+            else:
+                try:
+                    parse_result = parse_and_validate(text, req)
+                except Exception as e:
+                    parse_error = f"{type(e).__name__}: {e}"
             return {"mode": mode, "index": index, "rid": payload["rid"], "status": status,
                     "wall_ms": wall, "finish_reason": choice.get("finish_reason"), "raw_output": text,
-                    "output_token_ids": choice.get("response_token_ids"), "token_ids_available": choice.get("response_token_ids") is not None,
+                    "boundary_envelope": boundary_envelope,
+                    "output_token_ids": (boundary_envelope or {}).get("token_ids") or choice.get("response_token_ids"), "token_ids_available": choice.get("response_token_ids") is not None,
                     "logprobs": choice.get("logprobs"), "usage": response.get("usage"),
                     "returned_meta_info": choice.get("meta_info"), "parse_result": parse_result,
                     "parse_error": parse_error, "response": response}

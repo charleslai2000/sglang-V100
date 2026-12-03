@@ -1348,6 +1348,7 @@ class Req(ReqDllmMixin):
             None
         )
         self.grammar_wait_ct = 0
+        self.cognitive_boundary_tracker = None
 
         # The number of cached tokens that were already cached in the KV cache
         self.cached_tokens = 0

@@ -829,7 +829,11 @@ class OpenAIServingChat(OpenAIServingBase):
 
     def _should_return_output_ids(self, request: ChatCompletionRequest) -> bool:
         """Whether sampled output token ids should be returned via sglext."""
-        return request.return_output_ids_in_sglext or get_serving().return_output_ids
+        return (
+            request.cognitive_operation is not None
+            or request.return_output_ids_in_sglext
+            or get_serving().return_output_ids
+        )
 
     def _continuous_usage_cached_details(
         self, content: dict[str, Any]
@@ -1100,10 +1104,78 @@ class OpenAIServingChat(OpenAIServingBase):
             and reasoning_parser.detector.answer_started
         )
 
+    def _cognitive_operation_contract(self, request: ChatCompletionRequest):
+        from sglang.srt.entrypoints.operation_protocol import (
+            FrameInput,
+            OperationExecuteRequest,
+        )
+
+        extension = request.cognitive_operation
+        if extension is None:
+            raise ValueError("cognitive_operation is not enabled")
+        frames = [FrameInput.model_validate(frame) for frame in extension.frames]
+        context = {
+            **extension.context,
+            "messages": [message.model_dump(exclude_none=True) for message in request.messages],
+            "operation": {"id": extension.operation_id, "next_refs": extension.next_refs},
+        }
+        return OperationExecuteRequest(
+            operation_id=extension.operation_id,
+            context=context,
+            output_type=extension.output_type,
+            root_frame_type=extension.output_type,
+            frames=frames,
+            candidate_frames=extension.candidate_frames,
+            allowed_frame_types=extension.allowed_frame_types,
+            max_new_tokens=extension.max_new_tokens,
+            temperature=request.temperature if request.temperature is not None else 1.0,
+            top_p=request.top_p if request.top_p is not None else 1.0,
+            seed=request.seed,
+        )
+
+    def _validate_cognitive_operation_request(self, request: ChatCompletionRequest) -> str | None:
+        extension = request.cognitive_operation
+        if extension is None:
+            return None
+        if extension.output_protocol != "CognitiveOutput":
+            return f"unsupported cognitive_operation.output_protocol: {extension.output_protocol}"
+        if extension.policy is not None and not extension.policy.strip():
+            return "cognitive_operation.policy must not be empty"
+        if request.stream:
+            return "cognitive_operation does not support streaming; set stream=false for complete-output validation"
+        if request.n != 1:
+            return "cognitive_operation requires n=1 so exactly one CognitiveOutput is validated"
+        if request.ebnf or request.regex:
+            return "cognitive_operation cannot be combined with client ebnf or regex constraints"
+        if request.response_format is not None and request.response_format.type != "text":
+            return "cognitive_operation cannot be combined with response_format constraints"
+        if request.tools or request.tool_choice not in (None, "none", "auto"):
+            return "cognitive_operation cannot be combined with tool constraints"
+        if request.stop or request.stop_token_ids or request.stop_regex:
+            return "cognitive_operation cannot be combined with custom stop conditions"
+        try:
+            self._cognitive_operation_contract(request)
+        except (ValueError, TypeError) as exc:
+            return f"invalid cognitive_operation: {exc}"
+        return None
+
+    def _validate_cognitive_operation_output(self, request: ChatCompletionRequest, results: list[dict[str, Any]]) -> dict[str, Any]:
+        from sglang.srt.entrypoints.operation_protocol import parse_and_validate
+
+        contract = self._cognitive_operation_contract(request)
+        if len(results) != 1:
+            raise ValueError(f"expected exactly one result, got {len(results)}")
+        text = results[0].get("text") or ""
+        return parse_and_validate(text, contract)
+
     def _validate_request(self, request: ChatCompletionRequest) -> str | None:
         """Validate that the input is valid."""
         if not request.messages:
             return "Messages cannot be empty."
+
+        cognitive_error = self._validate_cognitive_operation_request(request)
+        if cognitive_error:
+            return cognitive_error
 
         if not self.tokenizer_manager.model_config.is_multimodal:
             media_types = {
@@ -1344,6 +1416,42 @@ class OpenAIServingChat(OpenAIServingBase):
 
         is_multimodal = self.tokenizer_manager.model_config.is_multimodal
 
+        # Keep the extension request-local and disable model Thinking while the
+        # CognitiveOutput protocol is active.
+
+        if request.cognitive_operation is not None:
+            extension = request.cognitive_operation
+            request.reasoning_effort = "none"
+            request.chat_template_kwargs = {
+                **(request.chat_template_kwargs or {}),
+                "thinking": False,
+                "enable_thinking": False,
+            }
+            operation_context = {
+                **extension.context,
+                "operation_id": extension.operation_id,
+                "output_type": extension.output_type,
+                "max_new_tokens": extension.max_new_tokens,
+                "frames": extension.frames,
+                "candidate_frames": extension.candidate_frames,
+                "next_refs": extension.next_refs,
+                "policy": extension.policy,
+            }
+            contract_json = json.dumps(operation_context, ensure_ascii=False)
+            extension_message = ChatCompletionMessageUserParam(
+                role="user",
+                content=f"CognitiveOperation Context (JSON):\n{contract_json}\nReturn exactly one {extension.output_type} CognitiveOutput, and do not substitute another OutputType.",
+            )
+            if isinstance(request.messages[-1], ChatCompletionMessageUserParam):
+                previous = request.messages[-1]
+                if isinstance(previous.content, str):
+                    previous.content += "\n\n" + extension_message.content
+                else:
+                    previous.content.append(extension_message.content)
+            else:
+                return self.create_error_response(
+                    "cognitive_operation requires the final message to be a user message"
+                )
         # Process messages and apply chat template
         processed_messages = self._process_messages(request, is_multimodal)
         # Build sampling parameters
@@ -1353,9 +1461,29 @@ class OpenAIServingChat(OpenAIServingBase):
             tool_call_constraint=processed_messages.tool_call_constraint,
             renderer_handles_response_format=self.chat_encoding_spec == "kimi_k3",
         )
+        if request.cognitive_operation is not None:
+            extension = request.cognitive_operation
+            from sglang.srt.entrypoints.operation_protocol import CognitiveTokenBoundaryTracker
+
+            operation_request = self._cognitive_operation_contract(request)
+            sampling_params["max_new_tokens"] = operation_request.max_new_tokens
+            sampling_params["temperature"] = operation_request.temperature
+            sampling_params["top_p"] = operation_request.top_p
+            sampling_params["sampling_seed"] = operation_request.seed
+            boundary_tracker = CognitiveTokenBoundaryTracker(
+                self.tokenizer_manager.tokenizer, operation_request
+            )
+            request._cognitive_boundary_tracker = boundary_tracker
         set_request_reasoning_end_token_ids(
             sampling_params, processed_messages.reasoning_end_token_ids
         )
+        if request.cognitive_operation is not None:
+            from sglang.srt.entrypoints.operation_protocol import build_grammar
+
+            sampling_params["ebnf"] = build_grammar(
+                operation_request,
+                include_schema_constraints=request.cognitive_operation.constraint_level == "schema",
+            )
 
         # Handle single vs multiple requests
         if request.input_ids is not None or self._can_reuse_text_only_prompt_ids(
@@ -2839,12 +2967,41 @@ class OpenAIServingChat(OpenAIServingBase):
         if not isinstance(ret, list):
             ret = [ret]
 
+        if request.cognitive_operation is not None:
+            try:
+                self._validate_cognitive_operation_output(request, ret)
+            except ValueError as exc:
+                raw_output = ret[0].get("text", "") if ret else ""
+                return self.create_error_response(
+                    f"CognitiveOutput validation failed: {exc}; raw_output={raw_output!r}"
+                )
+
         response = self._build_chat_response(
             request,
             ret,
             int(time.time()),
         )
-
+        if request.cognitive_operation is not None and response.choices:
+            tracker = request._cognitive_boundary_tracker
+            if tracker is not None:
+                tracker.complete = True
+                tracker.token_ids = list(ret[0].get("output_ids", []))
+                tracker.text = ""
+                tracker.text_boundaries.clear()
+                tracker.token_boundaries.clear()
+                tracker.decoded_prefixes.clear()
+                for token_id in tracker.token_ids:
+                    tracker.accept_token(int(token_id))
+                validated = self._validate_cognitive_operation_output(request, ret)
+                response.choices[0].message.content = json.dumps(
+                    {
+                        "output": validated,
+                        "text_boundaries": tracker.text_boundaries,
+                        "token_boundaries": tracker.token_boundaries,
+                        "token_ids": tracker.token_ids,
+                    },
+                    ensure_ascii=False,
+                )
         return response
 
     def _build_chat_response(

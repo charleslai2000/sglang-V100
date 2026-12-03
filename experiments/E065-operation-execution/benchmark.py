@@ -15,17 +15,15 @@ def main():
     # Measure the same exact E065 request family with existing GPU spans and metrics.
     system=(ROOT/'experiments/prompts/system-01.md').read_text();user=(ROOT/'experiments/prompts/user-01.md').read_text()
     sample=json.loads((HERE/'operations.json').read_text())[0]
-    import re
-    refs=sorted(set(re.findall(r'FR-[1-9][0-9]*',user)));types={'FR-212':'CognitiveTask','FR-224':'CognitiveOperation','FR-225':'CognitiveOperation','FR-226':'CognitiveOperation','FR-227':'CognitiveOperation','FR-228':'CognitiveOperation','FR-213':'Observation'}
-    from sglang.srt.entrypoints.operation_protocol import OperationExecuteRequest,build_grammar
-    req=OperationExecuteRequest(operation_id='frozen-user-01',context={},output_type=sample['output_type'],root_frame_type=sample['output_type'],frames=[{'ref':r,'type':types.get(r,'Frame'),'elements':{}} for r in refs],candidate_frames=refs,allowed_frame_types=sample['allowed_frame_types'])
-    grammar=None if a.mode=='A_ordinary' else build_grammar(req,include_schema_constraints=a.mode=='C_xgrammar_schema')
+    from sglang.srt.entrypoints.operation_protocol import OperationExecuteRequest
+    req=OperationExecuteRequest(operation_id=sample['name'],context=sample['context'],output_type=sample['output_type'],root_frame_type=sample['root_frame_type'],frames=sample['frames'],candidate_frames=sample['candidate_frames'],allowed_frame_types=sample['allowed_frame_types'])
     port=a.port; collector=SpanCollector('ipc:///tmp/e064b-fpm').start();metrics=MetricsSampler(port).start();time.sleep(.5);start=time.monotonic();
     rid_prefix=f'e065-{a.concurrency}-{a.mode}'
     system_file=ROOT/'experiments/prompts/system-01.md';user_file=ROOT/'experiments/prompts/user-01.md'
     def send(index):
         payload={'model':'default','rid':f'{rid_prefix}-{index}','messages':[{'role':'system','content':system},{'role':'user','content':user}], 'temperature':0,'top_p':1,'max_completion_tokens':512,'repetition_penalty':1.0,'seed':6500+index,'tool_choice':'none','reasoning_effort':'none','chat_template_kwargs':{'thinking':False,'enable_thinking':False},'logprobs':True,'top_logprobs':0,'return_meta_info':True,'return_token_ids':True,'return_flat_raw_output_top_logprobs':True,'return_flat_raw_top_logprobs_b64':False}
-        if grammar is not None:payload['ebnf']=grammar
+        if a.mode != 'A_ordinary':
+            payload['cognitive_operation']={'output_type':sample['output_type'],'output_protocol':'CognitiveOutput','constraint_level':'basic' if a.mode=='B_xgrammar_basic' else 'schema','operation_id':sample['name'],'context':sample['context'],'frames':sample['frames'],'candidate_frames':sample['candidate_frames'],'next_refs':sample['next_refs'],'allowed_frame_types':sample['allowed_frame_types'],'max_new_tokens':512}
         status,response,wall=run_experiment.post(f'http://127.0.0.1:{port}/v1/chat/completions',payload,900)
         choice=(response.get('choices') or [{}])[0]
         text=(choice.get('message') or {}).get('content') or ''

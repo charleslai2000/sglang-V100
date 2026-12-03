@@ -181,6 +181,11 @@ class GrammarManager:
                     key, req.require_reasoning
                 )
                 req.grammar = value
+                tracker = (req.sampling_params.custom_params or {}).get("cognitive_boundary_tracker")
+                if tracker is not None:
+                    req.cognitive_boundary_tracker = tracker
+                    if cache_hit:
+                        tracker.grammar = value
 
                 if not cache_hit:
                     req.grammar_key = key
@@ -253,6 +258,8 @@ class GrammarManager:
 
             # Check failed requests
             for i, req in enumerate(self.grammar_queue):
+                if i in ready_req_idxs and req.cognitive_boundary_tracker is not None:
+                    req.cognitive_boundary_tracker.grammar = req.grammar
                 if i not in ready_req_idxs:
                     # grammar_wait_ct is only updated on PP0; later PP ranks
                     # receive PP0's ready/failed decision through PP sync.
@@ -311,6 +318,8 @@ class GrammarManager:
                 )
                 req.grammar = InvalidGrammarObject(f"Grammar compilation failed: {e}")
             self.grammar_backend.set_cache(req.grammar_key, req.grammar.copy())
+            if req.cognitive_boundary_tracker is not None:
+                req.cognitive_boundary_tracker.grammar = req.grammar.copy()
             self._apply_request_reasoning_config(req)
             if isinstance(req.grammar, InvalidGrammarObject):
                 error_msg = f"Failed to compile {req.grammar_key[0]} grammar: {req.grammar.error_message}"

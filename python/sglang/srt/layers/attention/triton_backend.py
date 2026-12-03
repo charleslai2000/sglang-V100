@@ -47,7 +47,7 @@ _TL_PREFILL_NO_INPLACE = os.environ.get("SGLANG_TL_PREFILL_NO_INPLACE", "0") == 
 #     per new token (its own window rail);
 #   * more than that: the TileLang paged kernel, one page table row per request
 #     covering only the window plus the new tokens.
-_SWA_EXTEND_ENABLED = os.environ.get("SGLANG_TL_SWA_EXTEND", "1") == "1"
+_SWA_EXTEND_ENABLED = os.environ.get("SGLANG_TL_SWA_EXTEND", "1") == "1" and _TL_PREFILL_ENABLED
 # The paged kernel bakes its batch extent, so the multi-token extend path hands
 # it a bucket instead of the exact batch size.
 _SWA_PAGED_BUCKETS = (1, 2, 4, 8, 16, 32)

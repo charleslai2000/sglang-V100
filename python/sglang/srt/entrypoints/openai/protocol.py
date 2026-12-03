@@ -790,6 +790,7 @@ class ChatCompletionMessageGenericParam(BaseModel):
 class ChatCompletionMessageUserParam(BaseModel):
     role: Literal["user"]
     content: Union[str, List[ChatCompletionMessageContentPart]]
+    model_config = ConfigDict(extra="forbid", revalidate_instances="never")
 
     @model_validator(mode="after")
     def validate_thinking_parts_role(self):
@@ -906,6 +907,26 @@ def _has_message_level_tools(messages: Any) -> bool:
     )
 
 
+class CognitiveOperationExtension(BaseModel):
+    """Opt-in CognitiveOutput request contract for Chat Completions."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    output_type: Literal["CognitiveReasoning", "CognitiveOutcomes"]
+    output_protocol: Literal["CognitiveOutput"]
+    constraint_level: Literal["basic", "schema"] = "schema"
+    max_new_tokens: int = Field(default=512, ge=128, le=8192)
+    operation_id: str = Field(min_length=1, max_length=256)
+    context: Dict[str, Any] = Field(default_factory=dict)
+    frames: List[Dict[str, Any]] = Field(default_factory=list)
+    candidate_frames: List[str] = Field(default_factory=list)
+    next_refs: List[str] = Field(default_factory=list)
+    allowed_frame_types: List[str] = Field(
+        default_factory=lambda: ["Infon", "Observation", "Inference", "Question"]
+    )
+    policy: Optional[str] = None
+
+
 class ChatCompletionRequest(PDRoutingFields):
     _response_parser_prefix: str = PrivateAttr(default="")
     _response_parser_grammar_start: Optional[str] = PrivateAttr(default=None)
@@ -917,6 +938,8 @@ class ChatCompletionRequest(PDRoutingFields):
     # Ordered by official OpenAI API documentation
     # https://platform.openai.com/docs/api-reference/chat/create
     messages: List[ChatCompletionMessageParam]
+    cognitive_operation: Optional[CognitiveOperationExtension] = None
+    _cognitive_boundary_tracker: Any = PrivateAttr(default=None)
     model: str = Field(
         default=DEFAULT_MODEL_NAME,
         description="Model name. Supports LoRA adapters via 'base-model:adapter-name' syntax.",
