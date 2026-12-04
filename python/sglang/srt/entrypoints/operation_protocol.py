@@ -297,6 +297,9 @@ markdown_text ::= [^`]+
             grammar = _replace_rule(grammar, "infon_ref", " | ".join(_ebnf_literal(ref) for ref in existing_infons))
             grammar = _replace_rule(grammar, "infon_ref_list", _finite_list("infon_ref", '", "', len(existing_infons)))
         else:
+            # A CognitiveReasoning response may retract only disclosed, existing
+            # Infons. With none available, disallow Retract rather than introduce
+            # a fabricated placeholder that contradicts the exact prior Infon IDs.
             grammar = _replace_rule(grammar, "infon_ref", '"FR-1"')
             grammar = _replace_rule(grammar, "infon_ref_list", '"FR-1"')
             grammar = _replace_rule(grammar, "retract_section", '"    [Retract] " "FR-1"')
@@ -926,6 +929,7 @@ class CognitiveTokenBoundaryTracker:
         self.text_boundaries: list[dict[str, Any]] = []
         self.token_boundaries: list[dict[str, Any]] = []
         self.decoded_prefixes: list[str] = []
+        self.char_token_positions: list[int] = []
         self.complete = False
         self.grammar = None
 
@@ -933,28 +937,63 @@ class CognitiveTokenBoundaryTracker:
         self.token_ids.append(token_id)
         try:
             decoded = self.tokenizer.decode(
-                self.token_ids,
+                [token_id],
                 skip_special_tokens=False,
                 spaces_between_special_tokens=False,
             )
         except TypeError:
-            decoded = self.tokenizer.decode(
-                self.token_ids, skip_special_tokens=False
-            )
-        self.text = decoded
-        self.decoded_prefixes.append(decoded)
-        self._scan_boundaries(decoded)
+            decoded = self.tokenizer.decode([token_id], skip_special_tokens=False)
+        previous_length = len(self.text)
+        self.text += decoded
+        self.char_token_positions.extend([len(self.token_ids) - 1] * len(decoded))
+        self.decoded_prefixes.append(self.text)
+        self._scan_boundaries_incremental(previous_length, len(self.token_ids) - 1)
+
+    def _scan_boundaries_incremental(
+        self, previous_length: int, token_position: int
+    ) -> None:
+        """Scan the new token text plus a bounded suffix for split delimiters."""
+        tail_start = max(0, previous_length - 128)
+        tail = self.text[tail_start:]
+        for marker in (
+            "[Reasoning]", "[Retract]", "[Select]", "[Load]", "[Recall]",
+            "[Transition]", "[Cognitions]", "[Attitudes]", "[Provenances]",
+            "[Category]", "[Target]", "[Scoped]", "[Provenance |",
+        ):
+            pos = tail.rfind(marker)
+            if pos >= 0:
+                start = tail_start + pos
+                boundary = {"kind": "element", "marker": marker, "char_start": start, "char_end": start + len(marker)}
+                if boundary not in self.text_boundaries:
+                    self.text_boundaries.append(boundary)
+                    token_start, token_end = self._token_span(start, start + len(marker))
+                    self.token_boundaries.append({**boundary, "token_start": token_start, "token_end": token_end, "token_ids_prefix": len(self.token_ids)})
+        header = re.search(r"\[FR-N[1-9][0-9]* \| [A-Za-z][A-Za-z0-9]*\]", tail)
+        if header:
+            start, end = tail_start + header.start(), tail_start + header.end()
+            boundary = {"kind": "frame_header", "char_start": start, "char_end": end}
+            if boundary not in self.text_boundaries:
+                self.text_boundaries.append(boundary)
+                token_start, token_end = self._token_span(start, end)
+                self.token_boundaries.append({**boundary, "token_start": token_start, "token_end": token_end, "token_ids_prefix": len(self.token_ids)})
+        newline = self.text.rfind("\n")
+        if newline >= previous_length and newline >= 0:
+            line_start = self.text.rfind("\n", 0, newline) + 1
+            line = self.text[line_start:newline]
+            if line.startswith("        [FR-N") and " | Infon] " in line:
+                boundary = {"kind": "infon_complete", "char_start": line_start, "char_end": newline + 1}
+                if boundary not in self.text_boundaries:
+                    self.text_boundaries.append(boundary)
+                    token_start, token_end = self._token_span(line_start, newline + 1)
+                    self.token_boundaries.append({**boundary, "token_start": token_start, "token_end": token_end, "token_ids_prefix": len(self.token_ids)})
 
     def _token_span(self, char_start: int, char_end: int) -> tuple[int, int]:
         """Map a completed text span to the accepted IDs that emitted it."""
         token_end = len(self.decoded_prefixes) - 1
-        token_start = next(
-            (
-                index
-                for index, prefix in enumerate(self.decoded_prefixes)
-                if len(prefix) > char_start
-            ),
-            token_end,
+        token_start = (
+            self.char_token_positions[char_start]
+            if char_start < len(self.char_token_positions)
+            else token_end
         )
         return token_start, token_end
 

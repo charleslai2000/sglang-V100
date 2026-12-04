@@ -1087,7 +1087,6 @@ class SchedulerBatchResultProcessor:
                     # here; spec already advanced it in _resolve_spec_v2_tokens.
                     self._accept_grammar_tokens(req, next_token_id)
                 req.grammar.finished = req.finished()
-
         if auxiliary_output is not None:
             self.consume_auxiliary_output(
                 batch,

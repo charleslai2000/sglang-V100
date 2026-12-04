@@ -1,23 +1,22 @@
-# E066 Cognitive Execution Chain
+# E066-A — In-request deterministic token append
 
 ## Question
-Can one ordinary SGLang request execute one bounded CognitiveReasoning step on LFM3/V100: deterministic output prefix through prefill/extend, LLM-authored Statement, an incremental completion boundary, an in-request probe, and continued output without exposing probe tokens?
+Can one OpenAI Chat Completions request on LFM3/V100 execute: deterministic CognitiveOutput prefix prefill → sampled Statement tokens → incremental Lexer boundary → deterministic same-request token append through EXTEND → further sampled decode?
 
 ## Experimental object
-- Baseline commit: `8067503b6c80e745b19c6685b40c23cf8e024982`.
-- Model: `/var/tmp/lfm3` (LFM3-1.7B), V100-SXM2-16GB, FP16, Triton attention backend.
-- Inputs: unchanged `experiments/prompts/system-01.md` and `experiments/prompts/user-01.md`; operation FR-224 from `experiments/E065-operation-execution/operations.json`.
-- Scope: one request, one Operation, one Statement completion probe. No c32, no scheduler/throughput sweep, and no general ProbePolicy.
+- Baseline: `91c41e0cce43ca6adc39c77dd2bccfbd3bca45d0`, branch `v100-harness`.
+- GPU/model: Tesla V100-SXM2-16GB, `/var/tmp/lfm3` LFM3-1.7B, FP16, Triton attention and linear-attention.
+- Input: unchanged `experiments/prompts/system-01.md`, `user-01.md`, FR-224 from `experiments/E065-operation-execution/operations.json`.
+- c1 only. Overlap disabled, speculation absent, CUDA Graph disabled. No Probe.
 
 ## Procedure
-1. Build the CognitiveOutput grammar with the root type, Reasoning Element, and first Infon header fixed. Prefill/extend those IDs without sampling them and advance the same XGrammar matcher.
-2. Sample Statement content normally; incrementally consume committed token IDs and detect a complete single-line or fenced-Markdown Statement.
-3. At completion, suspend the same request and append a temporary probe question only to an isolated probe branch; acquire finite raw candidate logprobs.
-4. Restore/retain main FULL KV, SWA, linear/conv state, grammar, and sampling state; compare no-probe and resumed logits at the next main-path position. Do not emit or commit probe tokens.
-5. Continue deterministically with the next CognitiveOutput delimiter/header, then allow model-generated continuation. Verify final response with the ordinary OpenAI SDK and keep `message.content` raw CognitiveOutput.
+1. Render the original chat prompt and deterministic CognitiveReasoning/Reasoning/FR-N2 Infon prefix with the serving assistant-prefix helper; initialize XGrammar over the exact prefix IDs before admitting the request.
+2. Scheduler consumes only newly committed sampled IDs using a request-owned incremental Lexer.
+3. When the first Infon Statement closes, append a fixed next Infon header into the same Req, advance the same matcher, and schedule a short EXTEND batch beginning at `kv_committed_len`.
+4. Continue ordinary decode on that request. Compare all same-sequence logits against a single-pass prefill oracle using a dedicated controlled script. Capture the real request prompt/append/completion token IDs, then run a controlled in-process V100 oracle: full sequence in one prefill versus prefill-before-append plus resumed EXTEND with the same model weights, positions, and cache state; compare logits at the append boundary and subsequent sampled positions with a declared tolerance.
 
 ## Measurements
-Record sampled/append/probe token IDs separately; matcher state and parsed Statement boundary; KV/state snapshot identity and post-restore logits delta against no-probe control; recomputed historical tokens (must be zero); new extend/decode token counts; probe candidates/raw logprobs; and end-to-end phase latencies. Distinguish OBSERVED, INFERRED, and UNRESOLVED.
+Record initial/append/sampled Token IDs; Lexer and boundary positions; per-forward token counts and latency; c1 output text/SDK behavior; Append-vs-normal-Prefill logit max/mean error and tolerance; errors and failed conditions.
 
 ## Acceptance
-Accept only if the real V100 c1 run completes all five steps on one request, probe output is absent from formal output, the main path state comparison is within a declared numeric tolerance, no historical context is recomputed, and ordinary OpenAI SDK behavior remains compatible. Report any failed condition without claiming acceptance.
+Accept only after a real V100 c1 request exhibits initial deterministic prefill, generated Statement, Lexer event, same-request deterministic EXTEND, resumed sampling, and an Append-vs-single-Prefill logits comparison within a declared tolerance, with raw SDK response text and no client subrequest.

@@ -3169,6 +3169,7 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
         """Calculate speculative decoding metrics, such as acceptance rate and acceptance length metrics."""
         if (
             hasattr(recv_obj, "spec_verify_ct")
+            and len(recv_obj.spec_verify_ct) > i
             and recv_obj.spec_verify_ct[i] > 0
             and hasattr(recv_obj, "spec_num_correct_drafts")
             and len(recv_obj.spec_num_correct_drafts) > i

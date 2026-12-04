@@ -1416,11 +1416,8 @@ class OpenAIServingChat(OpenAIServingBase):
 
         is_multimodal = self.tokenizer_manager.model_config.is_multimodal
 
-        # Keep the extension request-local and disable model Thinking while the
-        # CognitiveOutput protocol is active.
-
+        # Keep CognitiveOutput's request-local extension opt-in.
         if request.cognitive_operation is not None:
-            extension = request.cognitive_operation
             request.reasoning_effort = "none"
             request.chat_template_kwargs = {
                 **(request.chat_template_kwargs or {}),
@@ -1450,7 +1447,8 @@ class OpenAIServingChat(OpenAIServingBase):
 
             sampling_params["ebnf"] = build_grammar(
                 operation_request,
-                include_schema_constraints=request.cognitive_operation.constraint_level == "schema",
+                include_schema_constraints=request.cognitive_operation.constraint_level
+                == "schema",
             )
 
         # Handle single vs multiple requests
