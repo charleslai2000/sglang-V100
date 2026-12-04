@@ -152,6 +152,40 @@ class TemporaryKVReservation:
     mamba_slot: Optional[torch.Tensor] = None
     _released: bool = False
 
+    def commit(self, *, req, forward_span: ExtendSpan) -> None:
+        """Promote private suffix slots and recurrent state into the live row."""
+        if self._released:
+            raise RuntimeError("temporary KV reservation was already released")
+        if req.kv.req_pool_idx is None:
+            raise ValueError("live request has no request row")
+        start = int(forward_span.start)
+        stop = int(forward_span.stop)
+        if start != int(req.kv.kv_committed_len) or stop - start != int(
+            self.allocated_indices.numel()
+        ):
+            raise ValueError("commit span does not match the reserved suffix")
+        live_row = self.req_to_token_pool.req_to_token[req.kv.req_pool_idx]
+        temp_row = self.req_to_token_pool.req_to_token[self.req_pool_index]
+        live_row[start:stop].copy_(temp_row[start:stop])
+        req.kv.kv_allocated_len = stop
+        req.kv.kv_committed_len = stop
+        if self.mamba_slot is not None:
+            old_slot = req.kv.mamba_pool_idx
+            req.kv.mamba_pool_idx = self.mamba_slot.clone()
+            self.req_to_token_pool.req_index_to_mamba_index_mapping[
+                req.kv.req_pool_idx
+            ] = self.mamba_slot[0]
+            self.mamba_slot = None  # ownership transferred to the live request
+            if old_slot is not None:
+                self.req_to_token_pool.mamba_allocator.free(old_slot.reshape(-1))
+        # New KV slots now belong to the request; discard only the temporary row.
+        self.allocated_indices = self.allocated_indices[:0]
+        self.req_to_token_pool.req_index_to_mamba_index_mapping[
+            self.req_pool_index
+        ] = 0
+        self.req_to_token_pool.free_rows([self.req_pool_index])
+        self._released = True
+
     def release(self) -> None:
         if self._released:
             raise RuntimeError("temporary KV reservation was already released")
@@ -168,6 +202,11 @@ class TemporaryKVReservation:
         except BaseException as exc:
             errors.append(exc)
         try:
+            mapping = getattr(
+                self.req_to_token_pool, "req_index_to_mamba_index_mapping", None
+            )
+            if mapping is not None:
+                mapping[self.req_pool_index] = 0
             self.req_to_token_pool.free_rows([self.req_pool_index])
         except BaseException as exc:
             errors.append(exc)
@@ -185,12 +224,12 @@ def allocate_temporary_kv_reservation(
 ) -> TemporaryKVReservation:
     """Allocate a separate row and private KV without mutating formal Req state.
 
-    The FULL prefix is shared read-only through copied row locs. SWA allocation
-    uses the allocator's tail-specific path when available, preserving shared
-    historical slots and allocating private SWA only where the model reads it.
-    This deliberately refuses an evicted/overallocated row until exact prefix
-    restoration/accounting is available; callers must never fall back to a
-    formal ``alloc_for_extend`` on such requests.
+    The FULL prefix is shared read-only through copied row locs. For the target
+    page_size=1 SWA allocator, alloc(n) creates paired private slots only for
+    the new suffix; historical indices remain shared and unmodified. This
+    supports the target's already-evicted SWA history because old FULL slots
+    remain addressable and the recurrent state is copied independently. Callers
+    must never fall back to formal ``alloc_for_extend`` on failure.
     """
     if append_len <= 0:
         raise ValueError("temporary EXTEND requires at least one uncached token")
@@ -201,16 +240,10 @@ def allocate_temporary_kv_reservation(
         raise NotImplementedError(
             "request KV is not fully committed; wait for forward result processing"
         )
-    if req.kv.component_evicted_seqlens:
-        raise NotImplementedError(
-            "transactional extension with an evicted SWA window requires "
-            "explicit window restoration"
-        )
     page_size = int(getattr(allocator, "page_size", 1))
-    if page_size > 1 and prefix_len % page_size:
+    if page_size != 1:
         raise NotImplementedError(
-            "transaction cannot extend into a shared partial tail page; "
-            "copy-on-write tail-page relocation is required"
+            "this Micro-Extend allocator path is limited to the verified page_size=1 target"
         )
     row_ids = req_to_token_pool.alloc_rows(1)
     if row_ids is None:
@@ -228,39 +261,10 @@ def allocate_temporary_kv_reservation(
             target_seq_lens_cpu=torch.tensor([prefix_len], dtype=torch.int64),
         )
 
-        prefix_cpu = torch.tensor([prefix_len], dtype=torch.int64)
         seq_len = prefix_len + append_len
-        seq_cpu = torch.tensor([seq_len], dtype=torch.int64)
-        prefix_dev = prefix_cpu.to(req_to_token_pool.device)
-        seq_dev = seq_cpu.to(req_to_token_pool.device)
-        last = (
-            live_row[prefix_len - 1 : prefix_len].to(torch.int64)
-            if prefix_len
-            else torch.full((1,), -1, dtype=torch.int64, device=req_to_token_pool.device)
-        )
-        alloc_extend_tail = getattr(allocator, "alloc_extend_swa_tail", None)
-        if sliding_window_size is not None and callable(alloc_extend_tail):
-            swa_tail_len = max(
-                0, seq_len - max(prefix_len, seq_len - sliding_window_size)
-            )
-            allocated = alloc_extend_tail(
-                prefix_dev,
-                prefix_cpu,
-                seq_dev,
-                seq_cpu,
-                last,
-                append_len,
-                swa_tail_len,
-            )
-        else:
-            allocated = allocator.alloc_extend(
-                prefix_dev,
-                prefix_cpu,
-                seq_dev,
-                seq_cpu,
-                last,
-                append_len,
-            )
+        # SWATokenToKVPoolAllocator.alloc(n) reserves paired FULL/SWA token
+        # slots at page_size=1 without mutating any historical slot or mapping.
+        allocated = allocator.alloc(append_len)
         if allocated is None:
             raise RuntimeError("insufficient KV capacity for transactional EXTEND")
         req_row[prefix_len:seq_len].copy_(allocated)
@@ -276,8 +280,12 @@ def allocate_temporary_kv_reservation(
             if mamba_slot is None:
                 raise RuntimeError("no spare Mamba state slot for transaction")
             req_to_token_pool.copy_mamba_state(
-                req.kv.mamba_pool_idx.reshape(1), mamba_slot
+                req_to_token_pool.translate_mamba_indices(
+                    req.kv.mamba_pool_idx.reshape(1)
+                ),
+                req_to_token_pool.translate_mamba_indices(mamba_slot),
             )
+            req_to_token_pool.req_index_to_mamba_index_mapping[row_id] = mamba_slot[0]
         return TemporaryKVReservation(
             req_pool_index=row_id,
             allocated_indices=allocated,
@@ -298,6 +306,11 @@ def allocate_temporary_kv_reservation(
             except BaseException as exc:
                 errors.append(exc)
         try:
+            mapping = getattr(
+                req_to_token_pool, "req_index_to_mamba_index_mapping", None
+            )
+            if mapping is not None:
+                mapping[row_id] = 0
             req_to_token_pool.free_rows([row_id])
         except BaseException as exc:
             errors.append(exc)
