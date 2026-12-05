@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 import msgspec
 
@@ -33,6 +33,7 @@ class StreamChoice(msgspec.Struct):
     logprobs: Optional[dict] = None
     finish_reason: Optional[str] = None
     matched_stop: Union[None, int, str] = None
+    cognitive_operation_results: Optional[List[Dict[str, Any]]] = None
 
 
 class StreamChunk(msgspec.Struct, omit_defaults=True):
@@ -61,6 +62,7 @@ def build_sse_content(
     logprobs: Optional[dict] = None,
     matched_stop: Union[None, int, str] = None,
     usage: Optional[dict] = None,
+    cognitive_operation_results: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
     """Build an SSE chunk string for content/reasoning updates.
 
@@ -87,6 +89,7 @@ def build_sse_content(
         logprobs=logprobs,
         finish_reason=finish_reason,
         matched_stop=matched_stop,
+        cognitive_operation_results=cognitive_operation_results,
     )
     chunk = StreamChunk(
         id=chunk_id,

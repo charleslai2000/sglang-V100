@@ -113,6 +113,7 @@ class SchedulerBatchResultProcessor:
     output_streamer: SchedulerOutputStreamer
     beam_coordinator: BeamCoordinator
     abort_request: Callable
+    micro_extend_executor: object
 
     def process_batch_result_prebuilt(self, batch: ScheduleBatch):
         assert self.disaggregation_mode == DisaggregationMode.DECODE
@@ -1004,6 +1005,8 @@ class SchedulerBatchResultProcessor:
 
         for i, req in enumerate(batch.reqs):
             req: Req
+            if getattr(req, "cognitive_runtime", None) is not None:
+                req.cognitive_runtime.record(req, "decode_req_enter")
 
             if req.beam_group is not None:
                 # Under overlap a finished row reappears for one overshoot tick;
@@ -1027,6 +1030,17 @@ class SchedulerBatchResultProcessor:
 
             # next_token_id is a per-req list: 1 token for non-spec, the verified
             # run for spec (already grammar-truncated in _resolve_spec_v2_tokens).
+            if (
+                getattr(req, "cognitive_runtime", None) is not None
+                and req.cognitive_runtime.cancel_requested.is_set()
+            ):
+                req.cognitive_output_finalized = True
+                req.cognitive_runtime.phase = req.cognitive_runtime.phase.__class__.FINALIZING
+                if not req.finished():
+                    req.update_finish_state(0)
+                req.cognitive_runtime.record(req, "decode_cancelled_before_token_commit")
+                self._handle_finish_state_updated_req(req, batch, result, i, logits_output)
+                continue
             next_token_id = next_token_ids[i]
             is_spec = not batch.spec_algorithm.is_none()
 
@@ -1045,13 +1059,100 @@ class SchedulerBatchResultProcessor:
                 req.output_ids.extend(next_token_id)
                 new_accept_len = len(next_token_id)
                 self._maybe_update_reasoning_tokens(req, next_token_id)
-            req.update_finish_state(new_accept_len)
+            cognitive_runtime = getattr(req, "cognitive_runtime", None)
+            due_steps = []
+            if cognitive_runtime is not None and sampling_mask_finish_reason is None:
+                due_steps = cognitive_runtime.take_due_steps(len(req.output_ids))
+                if due_steps:
+                    # The first phase only prepares and forwards. Keep the
+                    # owning Req resident and return to the Scheduler loop so
+                    # it can ingest AbortReq before resolving commit/discard.
+                    self.micro_extend_executor.run_cognitive_steps(req, due_steps)
+                    if req.rid in self.micro_extend_executor.pending_cognitive:
+                        continue
+            cognitive_runtime = getattr(req, "cognitive_runtime", None)
+            if not (
+                cognitive_runtime is not None
+                and cognitive_runtime.phase is cognitive_runtime.phase.__class__.FINALIZING
+                and req.finished()
+            ):
+                req.update_finish_state(new_accept_len)
+            if cognitive_runtime is not None:
+                if req.finished() and (
+                    cognitive_runtime.phase is cognitive_runtime.phase.__class__.FINALIZING
+                    or cognitive_runtime.cancel_requested.is_set()
+                ):
+                    # AbortReq sets to_finish at Scheduler intake, but this
+                    # runtime's phase may still be DECODE. Do not erase that
+                    # terminal reason as though it were a deferred length stop.
+                    req.cognitive_output_finalized = True
+                    cognitive_runtime.phase = cognitive_runtime.phase.__class__.FINALIZING
+                    cognitive_runtime.record(req, "cognitive_abort_or_error_finalized")
+                elif (
+                    req.finished()
+                    and cognitive_runtime.should_finalize(len(req.output_ids))
+                ):
+                    req.cognitive_output_finalized = True
+                    cognitive_runtime.phase = cognitive_runtime.phase.__class__.FINALIZING
+                    cognitive_runtime.record(req, "final_cognitive_output_finish")
+                elif req.finished():
+                    req.finished_reason = None
+                    req.finished_len = None
+                    cognitive_runtime.phase = cognitive_runtime.phase.__class__.DECODE
+                    cognitive_runtime.record(req, "defer_finish_until_cognitive_output")
+                else:
+                    cognitive_runtime.phase = cognitive_runtime.phase.__class__.DECODE
+                cognitive_runtime.record(req, "decode_update_finish_state")
 
-            if sampling_mask_finish_reason is not None:
+            if sampling_mask_finish_reason is not None and not (
+                cognitive_runtime is not None
+                and cognitive_runtime.cancel_requested.is_set()
+            ):
                 self._handle_sampling_mask_abort(req)
                 continue
 
-            self._handle_finish_state_updated_req(req, batch, result, i, logits_output)
+            if cognitive_runtime is not None and req.finished() and (
+                cognitive_runtime.phase is cognitive_runtime.phase.__class__.FINALIZING
+                or cognitive_runtime.cancel_requested.is_set()
+            ):
+                # AbortReq is a terminal lifecycle event even if it arrives
+                # during ordinary Decode (outside a pending Micro-Extend).
+                # Permit the standard finish handler to publish/release it.
+                req.cognitive_output_finalized = True
+                cognitive_runtime.phase = cognitive_runtime.phase.__class__.FINALIZING
+
+            if cognitive_runtime is not None and not req.finished() and cognitive_runtime.should_finalize(len(req.output_ids)):
+                cognitive_runtime.phase = cognitive_runtime.phase.__class__.FINALIZING
+                req.update_finish_state(0)
+                if req.finished():
+                    req.cognitive_output_finalized = True
+                    cognitive_runtime.record(req, "final_cognitive_output_finish")
+            elif cognitive_runtime is not None and req.finished() and cognitive_runtime.phase is cognitive_runtime.phase.__class__.FINALIZING:
+                req.cognitive_output_finalized = True
+
+            if cognitive_runtime is not None and cognitive_runtime.cancel_requested.is_set():
+                if req.to_finish is None:
+                    req.to_finish = FINISH_ABORT(
+                        cognitive_runtime.cancel_reason or "request cancelled"
+                    )
+                if not req.finished():
+                    req.update_finish_state(0)
+                if req.finished():
+                    req.cognitive_output_finalized = True
+                    cognitive_runtime.phase = cognitive_runtime.phase.__class__.FINALIZING
+                    cognitive_runtime.record(req, "cognitive_abort_or_error_finalized")
+
+            if cognitive_runtime is not None:
+                cognitive_runtime.record(
+                    req,
+                    "decode_before_finish_dispatch "
+                    f"finished={req.finished()} "
+                    f"finalized={getattr(req, 'cognitive_output_finalized', False)} "
+                    f"cancel={cognitive_runtime.cancel_requested.is_set()} "
+                    f"mask_finish={sampling_mask_finish_reason!r}",
+                )
+            if not req.finished() or getattr(req, "cognitive_output_finalized", False):
+                self._handle_finish_state_updated_req(req, batch, result, i, logits_output)
 
             if req.return_logprob:
                 self._apply_decode_logprobs(
@@ -1093,6 +1194,18 @@ class SchedulerBatchResultProcessor:
                 auxiliary_output,
                 auxiliary_output_starts,
             )
+
+        # A terminal Cognitive Req must be released while its owning Decode
+        # batch is still available. The usual per-Req finish gate can be bypassed
+        # by early continues (e.g. an abort racing finish-state evaluation).
+        for i, req in enumerate(batch.reqs):
+            if (
+                getattr(req, "cognitive_runtime", None) is not None
+                and req.finished()
+                and req.kv.holds_kv
+            ):
+                req.cognitive_runtime.record(req, "decode_terminal_release_fallback")
+                self._handle_finish_state_updated_req(req, batch, result, i, logits_output)
 
         self.output_streamer.stream_output(batch.reqs, batch.return_logprob)
         self.token_to_kv_pool_allocator.free_group_end()
@@ -1361,6 +1474,9 @@ class SchedulerBatchResultProcessor:
 
     def _handle_sampling_mask_abort(self, req: Req) -> None:
         """Release a request whose sampled token must not be committed."""
+        cognitive_runtime = getattr(req, "cognitive_runtime", None)
+        if cognitive_runtime is not None:
+            cognitive_runtime.record(req, "sampling_mask_abort_release_begin")
         if req.multimodal_inputs is not None and req.session is None:
             req.multimodal_inputs.release_features()
         if get_disagg().disaggregation_decode_enable_offload_kvcache:
@@ -1370,7 +1486,36 @@ class SchedulerBatchResultProcessor:
                 self.hisparse_coordinator.request_finished(req)
             self._prepare_kv_cache_release(req)
             release_kv_cache(req, self.tree_cache, checkpoint=False)
+        if cognitive_runtime is not None:
+            cognitive_runtime.record(req, "sampling_mask_abort_release_complete")
         req.time_stats.set_completion_time()
+
+    def finish_pending_cognitive_abort(self, req: Req) -> None:
+        """Run paused Cognitive cancellation through ordinary finish/release code."""
+        cognitive_runtime = getattr(req, "cognitive_runtime", None)
+        if cognitive_runtime is not None:
+            cognitive_runtime.record(req, "pending_abort_finish_begin")
+        if not req.finished():
+            req.update_finish_state(0)
+        if req.finished():
+            req.cognitive_output_finalized = True
+            req.release_mm_inputs_on_abort()
+            self.beam_coordinator.retire_group(req)
+            if req.multimodal_inputs is not None and req.session is None:
+                req.multimodal_inputs.release_features()
+            if get_disagg().disaggregation_decode_enable_offload_kvcache:
+                self.decode_offload_manager.finalize_release_on_finish(req)
+            else:
+                if get_memory().enable_hisparse:
+                    self.hisparse_coordinator.request_finished(req)
+                self._prepare_kv_cache_release(req)
+                release_kv_cache(req, self.tree_cache, checkpoint=False)
+            req.time_stats.set_completion_time()
+        req.cognitive_runtime.phase = req.cognitive_runtime.phase.__class__.FINALIZING
+        req.cognitive_runtime.safe_point_at = __import__("time").monotonic()
+        req.cognitive_runtime.record(req, "pending_micro_extend_abort_released")
+        self.output_streamer.stream_output([req], req.return_logprob)
+        req.cognitive_runtime.record(req, "pending_abort_finish_end")
 
     def _handle_finish_state_updated_req(
         self,
@@ -1380,6 +1525,13 @@ class SchedulerBatchResultProcessor:
         i: int,
         logits_output: LogitsProcessorOutput,
     ):
+        if (
+            req.finished()
+            and getattr(req, "cognitive_runtime", None) is not None
+            and getattr(req, "cognitive_output_finalized", False)
+        ):
+            req.cognitive_runtime.phase = req.cognitive_runtime.phase.__class__.FINALIZING
+            req.cognitive_runtime.record(req, "finish_state_committed")
         lazy = get_exec().mamba.enable_mamba_extra_buffer_lazy
         known_mamba_boundary = None
         completed_mamba_boundary = None
@@ -1431,6 +1583,9 @@ class SchedulerBatchResultProcessor:
             self.decode_offload_manager.offload_kv_cache(req)
 
         if req.finished():
+            cognitive_runtime = getattr(req, "cognitive_runtime", None)
+            if cognitive_runtime is not None:
+                cognitive_runtime.record(req, "finish_handler_before_release")
             if not self._mamba_can_cache_finished_req(req, result, i):
                 req.skip_radix_cache_insert = True
 
@@ -1463,6 +1618,8 @@ class SchedulerBatchResultProcessor:
                 )
                 release_kv_cache(req, self.tree_cache, checkpoint=checkpoint)
 
+            if cognitive_runtime is not None:
+                cognitive_runtime.record(req, "finish_handler_after_release")
             req.time_stats.set_completion_time()
 
         self._maybe_collect_customized_info(i, req, logits_output)

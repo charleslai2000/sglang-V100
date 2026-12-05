@@ -141,6 +141,7 @@ from sglang.srt.managers.io_struct import (
     EmbeddingReqInput,
     EndWeightUpdateReqInput,
     GenerateReqInput,
+    MicroExtendControlReqInput,
     GetWeightsByNameReqInput,
     InitWeightsSendGroupForRemoteInstanceReqInput,
     InitWeightsUpdateGroupReqInput,
@@ -925,6 +926,25 @@ if os.environ.get("DUMPER_SERVER_PORT") == "reuse":
 
 
 # fastapi implicitly converts json in the request to obj (dataclass)
+@app.post("/micro-extend")
+async def micro_extend_control(
+    obj: Annotated[MicroExtendControlReqInput, Body()],
+):
+    try:
+        return await _global_state.tokenizer_manager.submit_micro_extend_async(
+            obj.rid,
+            obj.operation_id,
+            obj.mode,
+            token_ids=obj.token_ids,
+            score_positions=obj.score_positions,
+            candidate_token_ids=obj.candidate_token_ids,
+        )
+    except ValueError as exc:
+        return ORJSONResponse(status_code=400, content={"error": str(exc)})
+    except asyncio.CancelledError:
+        raise
+
+
 @app.api_route(
     "/generate",
     methods=["POST", "PUT"],

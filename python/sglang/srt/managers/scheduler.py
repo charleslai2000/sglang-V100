@@ -162,6 +162,9 @@ from sglang.srt.managers.io_struct import (
     LoadLoRAAdapterReqInput,
     LoadLoRAAdapterReqOutput,
     MMInputsProcessError,
+    MicroExtendControlReqInput,
+    MicroExtendReqInput,
+    MicroExtendReqOutput,
     OpenSessionReqInput,
     PauseGenerationReqInput,
     PdRoleSwitchReqInput,
@@ -729,6 +732,8 @@ class Scheduler(
         self.init_load_inquirer()
 
         self.init_output_streamer()
+
+        self.init_micro_extend_executor()
 
         self.init_batch_result_processor()
 
@@ -1837,6 +1842,8 @@ class Scheduler(
         self._request_dispatcher = TypeBasedDispatcher(
             [
                 (TokenizedGenerateReqInput, self.handle_generate_request),
+                (MicroExtendReqInput, self.handle_micro_extend_request),
+                (MicroExtendControlReqInput, self.handle_micro_extend_request),
                 (TokenizedEmbeddingReqInput, self.handle_embedding_request),
                 (BatchTokenizedGenerateReqInput, self.handle_batch_generate_request),
                 (BatchTokenizedEmbeddingReqInput, self.handle_batch_embedding_request),
@@ -2038,8 +2045,11 @@ class Scheduler(
             if self.gracefully_exit:
                 break
 
-            # Receive requests
+            # Receive requests first, then resolve any temporary Micro-Extend
+            # ownership before selecting or launching the next Decode batch.
             self.ingest_requests()
+            self.process_pending_micro_extend_cancellations()
+            self.resolve_pending_micro_extend_transactions()
             if self._engine_paused:
                 self._record_scheduler_state_for_paused_engine()
                 continue
@@ -2259,6 +2269,10 @@ class Scheduler(
                 self._dispatch_tokenized_mm_requests(recv_req, vmm_errors)
                 continue
 
+            if isinstance(recv_req, (MicroExtendReqInput, MicroExtendControlReqInput)):
+                responses = self.micro_extend_executor.submit(recv_req)
+                self._send_micro_extend_responses(responses)
+                continue
             output = self._request_dispatcher(recv_req)
             if output is not None:
                 if self.rust_server is None and isinstance(output, RpcReqOutput):
@@ -2545,6 +2559,19 @@ class Scheduler(
             get_last_batch=lambda: self.last_batch,
             get_running_batch=lambda: self.running_batch,
             get_chunked_req=lambda: self.chunked_req,
+            get_pending_reqs=lambda: (
+                transaction.req
+                for transaction in getattr(
+                    getattr(self, "micro_extend_executor", None),
+                    "pending_cognitive",
+                    {},
+                ).values()
+            ),
+            get_pending_transactions=lambda: getattr(
+                getattr(self, "micro_extend_executor", None),
+                "pending_cognitive",
+                {},
+            ).values(),
             scheduler_stage_metrics=self.scheduler_stage_metrics,
         )
 
@@ -2691,7 +2718,20 @@ class Scheduler(
             output_streamer=self.output_streamer,
             beam_coordinator=self.beam_coordinator,
             abort_request=self.abort_request,
+            micro_extend_executor=self.micro_extend_executor,
         )
+
+    def init_micro_extend_executor(self) -> None:
+        from sglang.srt.managers.micro_extend_scheduler import SchedulerMicroExtendExecutor
+
+        self.micro_extend_executor = SchedulerMicroExtendExecutor(self)
+
+    def handle_micro_extend_request(self, recv_req: MicroExtendReqInput):
+        return self.micro_extend_executor.submit(recv_req)
+
+    def _send_micro_extend_responses(self, responses):
+        for response, request in responses or ():
+            self.send_control_output(response, request)
 
     def init_internal_state(self) -> None:
         self.internal_state = SchedulerInternalStateController(
@@ -3038,7 +3078,14 @@ class Scheduler(
                 time_stats=recv_req.time_stats,
                 multi_item_delimiter_indices=recv_req.multi_item_delimiter_indices,
                 token_indices_to_pool=recv_req.token_indices_to_pool,
+                cognitive_operation=recv_req.cognitive_operation,
+                req_to_token_pool=self.req_to_token_pool,
             )
+            if req.cognitive_runtime is not None:
+                req.cognitive_resource_pools = {
+                    "token_allocator": self.token_to_kv_pool_allocator,
+                    "req_pool": self.req_to_token_pool,
+                }
             req.tokenizer = self.tokenizer
             if radix_native_session:
                 req.session_generation = self.tree_cache.ensure_session_generation(
@@ -4490,6 +4537,21 @@ class Scheduler(
         """Update the running decoding batch in place; None skips decode this step."""
         initial_bs = batch.batch_size()
 
+        cancel_reqs = [
+            req for req in batch.reqs
+            if getattr(getattr(req, "cognitive_runtime", None), "cancel_requested", None)
+            and req.cognitive_runtime.cancel_requested.is_set()
+        ]
+        if cancel_reqs:
+            batch.filter_batch(reqs_to_exclude=cancel_reqs)
+            self.running_batch = batch
+            for req in cancel_reqs:
+                req.update_finish_state(0)
+                # This safe-point cancellation removes the Req before Decode,
+                # so the result processor will never see it. Retire it through
+                # the same finish/release path used by completed requests.
+                self.batch_result_processor.finish_pending_cognitive_abort(req)
+            initial_bs = batch.batch_size()
         finishing_reqs = self._reqs_finishing_inflight(batch)
         batch.filter_batch(reqs_to_exclude=finishing_reqs)
         if batch.is_empty():
@@ -5110,6 +5172,7 @@ class Scheduler(
         # the next batch's GPU forward is in flight, giving free overlap.
         flush_trace_batch(batch.reqs)
         snapshot = self.publish_load_snapshot(force=batch.forward_mode.is_extend())
+        micro_extend_responses = []
         # Router-facing gauge on the dedicated PUB socket, reusing the
         # snapshot above rather than walking the queues again.
         self.load_publisher.publish_load_stat(
@@ -5146,6 +5209,15 @@ class Scheduler(
         self._maybe_clear_mm_inputs(batch)
         self.maybe_send_health_check_signal()
         self.metrics_reporter.update_device_timer()
+        for req in batch.reqs:
+            cognitive_runtime = getattr(req, "cognitive_runtime", None)
+            if cognitive_runtime is not None:
+                cognitive_runtime.record(req, f"batch_result_end:{batch.forward_mode.name}")
+        self.micro_extend_executor.cache_batch_result_reqs(batch)
+        micro_extend_responses.extend(
+            self.micro_extend_executor.after_batch_result(batch)
+        )
+        self._send_micro_extend_responses(micro_extend_responses)
 
     def _record_step_counters(
         self, batch: ScheduleBatch, result: GenerationBatchResult
@@ -5371,8 +5443,12 @@ class Scheduler(
         # any request actually running on GPU — e.g. stuck handshake, full
         # KV cache, or stalled transfer — so they can't carry health info.
         # Batch running status
+        pending_cognitive = getattr(
+            getattr(self, "micro_extend_executor", None), "pending_cognitive", {}
+        )
         idle = (
-            self.running_batch.is_empty()
+            not pending_cognitive
+            and self.running_batch.is_empty()
             and self.chunked_req is None
             and not self.dllm_manager.any_staging_reqs()
             and (self.last_batch is None or self.last_batch.is_empty())
@@ -5684,13 +5760,76 @@ class Scheduler(
             f"Weight version changed. {old_version=} {new_version=} {num_recorded=}"
         )
 
+    def process_pending_micro_extend_cancellations(self) -> None:
+        """Finish cancelled paused Reqs after the owning Decode result is ingested."""
+        if not hasattr(self, "micro_extend_executor"):
+            return
+        pending = self.micro_extend_executor.pending_cognitive
+        for req in list(self.collect_inflight_reqs()):
+            runtime = getattr(req, "cognitive_runtime", None)
+            if runtime is None or not runtime.cancel_requested.is_set():
+                continue
+            transaction = pending.get(req.rid)
+            if transaction is None:
+                # Ordinary active Decode Req: AbortReq has marked it through
+                # the same lifecycle, but there is no temporary transaction to
+                # resolve. Leave it in its owning batch and let normal result
+                # processing consume to_finish and release it exactly once.
+                if req.to_finish is None:
+                    from sglang.srt.managers.schedule_batch import FINISH_ABORT
+
+                    req.to_finish = FINISH_ABORT(runtime.cancel_reason or "request cancelled")
+                if req in getattr(self.running_batch, "reqs", ()):
+                    continue
+                if req in getattr(self.last_batch, "reqs", ()):
+                    # The owner's forward result has already been processed,
+                    # or is queued for the next result-collection phase. Do not
+                    # retire here; that result consumer owns KV commit/release.
+                    continue
+                # The Req is no longer in an active/queued result batch. Its
+                # cancellation was accepted while it was detached, so complete
+                # the same Scheduler finish/release lifecycle now.
+                req.update_finish_state(0)
+                self.batch_result_processor.finish_pending_cognitive_abort(req)
+                continue
+            # A pending transaction is installed only after execute() has
+            # synchronized the GPU forward and its copy stream. Thus the Req
+            # can be safely released here even if a completed last_batch still
+            # holds a stale reference to it.
+            self.micro_extend_executor.discard_pending_cognitive(
+                transaction, remove_pending=False
+            )
+            req.update_finish_state(0)
+            # The record was synchronously detached from its batch but still
+            # owns the original request row and private KV until this normal
+            # result-cleanup call. Reuse the existing finish/release path.
+            self.batch_result_processor.finish_pending_cognitive_abort(req)
+            pending.pop(req.rid, None)
+
+    def resolve_pending_micro_extend_transactions(self) -> None:
+        if hasattr(self, "micro_extend_executor"):
+            self.micro_extend_executor.resolve_pending_cognitive()
+
+    def finish_pending_cognitive_abort(self, req, transaction) -> None:
+        """Finish an aborted paused Req through the normal Scheduler release path."""
+        self.batch_result_processor.finish_pending_cognitive_abort(req)
+
     def collect_inflight_reqs(self) -> Set[Req]:
-        return {
+        inflight = {
             req
             for batch in self._collect_inflight_batches()
             if batch is not None
             for req in batch.reqs
         }
+        inflight.update(
+            transaction.req
+            for transaction in getattr(
+                getattr(self, "micro_extend_executor", None),
+                "pending_cognitive",
+                {},
+            ).values()
+        )
+        return inflight
 
     def _collect_inflight_batches(self) -> list[ScheduleBatch | None]:
         if get_parallel().pp_size == 1:
@@ -5703,6 +5842,10 @@ class Scheduler(
         return inflight_batches
 
     def abort_request(self, recv_req: AbortReq):
+        if hasattr(self, "micro_extend_executor"):
+            self.micro_extend_executor.cancel(
+                recv_req.rid or "", getattr(recv_req, "operation_id", None)
+            )
         if (chunked_req := self.chunked_req) is not None:
             if recv_req.abort_all or chunked_req.rid.startswith(recv_req.rid):
                 self._pending_chunked_abort_req = chunked_req
@@ -5824,8 +5967,14 @@ class Scheduler(
                         remaining_retracted.append(decode_req)
                 self.disagg_decode_prealloc_queue.retracted_queue = remaining_retracted
 
-        # Delete requests in the running batch
+        # Delete requests in the running batch. Cognitive Micro-Extend retains
+        # its Req in the pending-transaction owner set; only mark it here and
+        # let the next safe-point resolution discard and finish it.
         for req in self.collect_inflight_reqs():
+            if recv_req.abort_all or req.rid.startswith(recv_req.rid):
+                runtime = getattr(req, "cognitive_runtime", None)
+                if runtime is not None:
+                    runtime.record(req, "abort_req_matched_scheduler")
             if not req.finished() and (
                 recv_req.abort_all or req.rid.startswith(recv_req.rid)
             ):
@@ -5833,13 +5982,20 @@ class Scheduler(
                 # The request will still run one decode forward pass.
                 # Then we reuse all existing code to clean up the KV cache allocation.
                 logger.debug(f"Abort running request. {req.rid=}")
+                abort_message = recv_req.abort_message or "request cancelled"
+                if getattr(req, "cognitive_runtime", None) is not None:
+                    req.cognitive_runtime.request_cancel(abort_message)
+                    if hasattr(self, "micro_extend_executor"):
+                        self.micro_extend_executor.cancel(
+                            req.rid, getattr(recv_req, "operation_id", None)
+                        )
                 if recv_req.abort_message:
                     # Timeout aborts carry an SLA message + 503 for the client.
                     req.to_finish = FINISH_ABORT(
                         recv_req.abort_message, HTTPStatus.SERVICE_UNAVAILABLE
                     )
                 else:
-                    req.to_finish = FINISH_ABORT()
+                    req.to_finish = FINISH_ABORT(abort_message)
 
     def _pause_engine(self) -> Tuple[List[Req], int]:
         raise NotImplementedError()

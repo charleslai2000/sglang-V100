@@ -69,6 +69,8 @@ class SchedulerInvariantChecker:
     # The chunked-prefill request parked between chunks is in neither batch;
     # it still owns its KV row.
     get_chunked_req: Callable = field(default=lambda: None)
+    get_pending_reqs: Callable = field(default=lambda: ())
+    get_pending_transactions: Callable = field(default=lambda: ())
     count_req_pool_leak_warnings: int = 0
     count_memory_leak_warnings: int = 0
     recent_busy_msgs: Deque[str] = field(
@@ -282,6 +284,7 @@ class SchedulerInvariantChecker:
         chunked_req = self.get_chunked_req()
         if chunked_req is not None:
             reqs.append(chunked_req)
+        reqs.extend(self.get_pending_reqs())
 
         # A request running on a session's record does not own that row.
         session_kvs = {id(kv) for kv in self.tree_cache.session_records().values()}
@@ -298,7 +301,23 @@ class SchedulerInvariantChecker:
         """(full, swa) footprint of the KV rows requests own; 0 swa off hybrid-SWA."""
         full_uncached = 0
         swa_uncached = self.tree_cache.swa_transient_size()
-        for req in self._requests_owning_rows():
+        request_owners = self._requests_owning_rows()
+        pending_transactions = list(self.get_pending_transactions())
+        # Between a completed Micro-Extend forward and safe-point resolution,
+        # the original Req is deliberately absent from batches and the pending
+        # transaction still owns both the original Req's resident row and its
+        # separate temporary reservation. Include the original owner once.
+        owner_ids = {id(req) for req in request_owners}
+        for transaction in pending_transactions:
+            if id(transaction.req) not in owner_ids and transaction.req.kv.holds_kv:
+                request_owners.append(transaction.req)
+                owner_ids.add(id(transaction.req))
+        for req in request_owners:
+            # A completed batch may remain in last_batch until event-loop
+            # bookkeeping finishes, even though release_kv_cache already freed
+            # its row and suffix. Do not count that stale reference as an owner.
+            if req.finished() or not req.kv.holds_kv:
+                continue
             assert req.kv.cache_protected_len % self.page_size == 0
             full_uncached += kv_private_tokens(req.kv, self.page_size)
             if self.is_hybrid_swa:
@@ -306,6 +325,17 @@ class SchedulerInvariantChecker:
 
             if req.beam_group is not None:
                 full_uncached += req.beam_group.extra_uncached_tokens()
+
+        # A pending Micro-Extend forward owns a second, private row and KV
+        # suffix. It is intentionally separate from the original Req's
+        # ReqKvInfo; count the reservation under that transaction owner.
+        for transaction in pending_transactions:
+            reservation = transaction.reservation
+            if reservation is not None and reservation.owns_temporary_resources:
+                count = int(reservation.allocated_indices.numel())
+                full_uncached += count
+                if self.is_hybrid_swa:
+                    swa_uncached += count
 
         return full_uncached, swa_uncached
 
@@ -360,8 +390,27 @@ class SchedulerInvariantChecker:
             owners.append((label, kv.req_pool_idx, kv.kv_allocated_len))
 
         owners: list[tuple[str, Optional[int], int]] = []
-        for req in self._requests_owning_rows():
+        request_owners = self._requests_owning_rows()
+        pending_transactions = list(self.get_pending_transactions())
+        owner_ids = {id(req) for req in request_owners}
+        for transaction in pending_transactions:
+            if id(transaction.req) not in owner_ids and transaction.req.kv.holds_kv:
+                request_owners.append(transaction.req)
+                owner_ids.add(id(transaction.req))
+        for req in request_owners:
+            if req.finished() or not req.kv.holds_kv:
+                continue
             _add_owner(f"req {req.rid}", req.kv)
+        for transaction in pending_transactions:
+            reservation = transaction.reservation
+            if reservation is not None and reservation.owns_temporary_resources:
+                owners.append(
+                    (
+                        f"micro-extend {transaction.req.rid}",
+                        reservation.req_pool_index,
+                        transaction.span.stop,
+                    )
+                )
         for sid, kv in self.tree_cache.session_records().items():
             if kv.holds_kv:
                 _add_owner(f"slot {sid[:8]}", kv)
@@ -459,9 +508,11 @@ class SchedulerInvariantChecker:
         )
 
     def _check_all_pools(
-        self, ps: PoolStats, uncached: int = 0
+        self, ps: PoolStats, uncached: Optional[int] = None
     ) -> Tuple[bool, List[str]]:
         """Check memory invariant across all pools. Returns (has_leak, messages)."""
+        if uncached is None:
+            uncached, _ = self._get_total_uncached_sizes()
         has_leak = False
         messages = []
 

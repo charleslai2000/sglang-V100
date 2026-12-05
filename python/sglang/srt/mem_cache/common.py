@@ -400,6 +400,9 @@ def discard_kv_cache_backup(
 def release_kv_cache(req: Req, tree_cache: BasePrefixCache, *, checkpoint: bool):
     """Give the request's kv row back; with ``checkpoint`` the tree first keeps
     what it can key."""
+    cognitive_runtime = getattr(req, "cognitive_runtime", None)
+    if cognitive_runtime is not None:
+        cognitive_runtime.record(req, f"release_kv_cache_begin checkpoint={checkpoint}")
     assert (not req.kv.holds_kv) == req.kv.is_kv_released
     # A mamba-capable cache may alloc mamba state before alloc KV cache
     if not req.kv.holds_kv:
@@ -442,6 +445,8 @@ def release_kv_cache(req: Req, tree_cache: BasePrefixCache, *, checkpoint: bool)
     # c4/c128 state pages; other ReqToTokenPool subclasses are a no-op here.
     tree_cache.req_to_token_pool.free(req)
     req.kv.mark_kv_released()
+    if cognitive_runtime is not None:
+        cognitive_runtime.record(req, "release_kv_cache_complete")
 
 
 def _release_overallocated_kv_indices(

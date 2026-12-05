@@ -368,6 +368,8 @@ class GenerateReqInput:
 
     # Cache namespace used to isolate otherwise-identical prefixes.
     cache_salt: Optional[Union[List[str], str]] = None
+    # Optional serializable request-local cognitive execution contract.
+    cognitive_operation: Optional[Dict[str, Any]] = None
 
     # Versioned KV-hint envelope, set by a trusted orchestrator after worker
     # selection and never by an application client. Passed through untouched to
@@ -1057,6 +1059,7 @@ class GenerateReqInput:
                 if self.token_indices_to_pool is not None
                 else None
             ),
+            cognitive_operation=self.cognitive_operation,
         )
         cache[i] = sub
         return sub
@@ -1177,6 +1180,8 @@ class TokenizedGenerateReqInput(BaseReq, kw_only=True):
     sampling_logprobs_mode: SamplingLogprobsMode = "selected"
     # LoRA adapter name; KV events namespace this request's blocks by it.
     lora_name: Optional[str] = None
+    # Defaulted tail field for backward-compatible tokenizer IPC.
+    cognitive_operation: Optional[Dict[str, Any]] = None
 
     def wrap_pickle_fields(self):
         self.time_stats = wrap_as_pickle(self.time_stats)
@@ -1627,6 +1632,8 @@ def build_flat_top_logprobs_arrays(
 class BatchTokenIDOutput(BaseBatchReq, kw_only=True):
     # The finish reason
     finished_reasons: List[Optional[FinishReasonDict]]
+    # Request-local operation scores, absent on ordinary requests.
+    cognitive_operation_results: Optional[List[Optional[List[dict]]]] = None
     # For incremental decoding
     decoded_texts: List[str]
     decode_ids: List[array]  # List[array[int]]
@@ -1728,6 +1735,7 @@ class BatchTokenIDOutput(BaseBatchReq, kw_only=True):
 class BatchStrOutput(BaseBatchReq, kw_only=True):
     # The finish reason
     finished_reasons: List[Optional[FinishReasonDict]]
+    cognitive_operation_results: Optional[List[Optional[List[dict]]]] = None
     # The output decoded strings
     output_strs: List[str]
     # The token ids
@@ -2500,6 +2508,35 @@ class VertexGenerateReqInput(BaseReq, kw_only=True):
     # msgpack-native.
     instances: List[Dict[str, Any]]
     parameters: Optional[Dict[str, Any]] = None
+
+
+class MicroExtendReqInput(BaseReq, kw_only=True):
+    """Internal operation against a currently resident live request."""
+
+    operation_id: str
+    mode: str
+    token_ids: Optional[List[int]] = None
+    score_positions: Optional[List[int]] = None
+    candidate_token_ids: Optional[List[int]] = None
+
+
+class MicroExtendReqOutput(BaseReq, kw_only=True):
+    """Scheduler operation response, handled directly by the tokenizer manager."""
+
+    success: bool
+    operation_id: Optional[str] = None
+    result: Optional[Dict[str, Any]] = None
+    message: Optional[str] = None
+
+
+class MicroExtendControlReqInput(BaseReq, kw_only=True):
+    """Client-originated in-process control targeting an active rid."""
+
+    operation_id: str
+    mode: str
+    token_ids: Optional[List[int]] = None
+    score_positions: Optional[List[int]] = None
+    candidate_token_ids: Optional[List[int]] = None
 
 
 class RpcReqInput(BaseReq, kw_only=True):

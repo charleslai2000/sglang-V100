@@ -1083,10 +1083,26 @@ class Req(ReqDllmMixin):
         decision_layout: Optional[List[int]] = None,
         session_id: Optional[str] = None,
         cache_salt: Optional[str] = None,
+        cognitive_operation: Optional[dict] = None,
+        req_to_token_pool: Optional[object] = None,
     ):
         # Input and output info
         self.rid = rid
         self.cache_request_handle = CacheRequestHandle(rid=rid, attempt_id=0)
+        self.req_to_token_pool = req_to_token_pool
+        self.cognitive_runtime = None
+        self.cognitive_operation = cognitive_operation
+        self.cognitive_operation_contract = None
+        self.cognitive_operation_results = []
+        if cognitive_operation is not None:
+            from sglang.srt.managers.cognitive_runtime import CognitiveRuntimeState
+
+            self.cognitive_operation_contract = dict(cognitive_operation)
+            self.cognitive_runtime = CognitiveRuntimeState.from_request(
+                cognitive_operation
+            )
+            self.cognitive_operation_results = []
+            self.cognitive_runtime.record(self, "req_created")
         self.origin_input_ids = origin_input_ids
         self.origin_input_ids_unpadded = (
             origin_input_ids_unpadded
@@ -2005,12 +2021,22 @@ class Req(ReqDllmMixin):
             self.finished_len = max_new_tokens
 
     def update_finish_state(self, new_accepted_len: int = 1):
+        cognitive_runtime = getattr(self, "cognitive_runtime", None)
+        if cognitive_runtime is not None:
+            cognitive_runtime.record(self, "update_finish_state_begin")
+        if cognitive_runtime is not None and cognitive_runtime.cancel_requested.is_set():
+            if self.to_finish is None:
+                self.to_finish = FINISH_ABORT(
+                    cognitive_runtime.cancel_reason or "request cancelled"
+                )
         if self.finished():
             return
 
         if self.to_finish:
             self.finished_reason = self.to_finish
             self.to_finish = None
+            if cognitive_runtime is not None:
+                cognitive_runtime.record(self, "update_finish_state_to_finish")
             return
 
         new_accepted_tokens = self.output_ids[-new_accepted_len:]
@@ -2036,6 +2062,14 @@ class Req(ReqDllmMixin):
             return
 
         if len(self.output_ids) >= self.sampling_params.max_new_tokens:
+            if (
+                cognitive_runtime is not None
+                and cognitive_runtime.phase
+                is cognitive_runtime.phase.__class__.FINALIZING
+                and not getattr(self, "cognitive_output_finalized", False)
+            ):
+                cognitive_runtime.record(self, "defer_terminal_state_to_finalizer")
+                return
             self.finished_reason = FINISH_LENGTH(
                 length=self.sampling_params.max_new_tokens
             )
@@ -2044,7 +2078,8 @@ class Req(ReqDllmMixin):
 
         if self.grammar is not None and self.grammar.is_terminated():
             self.finished_reason = FINISH_MATCHED_TOKEN(matched=self.output_ids[-1])
-            return
+        if cognitive_runtime is not None:
+            cognitive_runtime.record(self, "update_finish_state_end")
 
     def reset_for_retract(self):
         # Increment retraction count before resetting other state. We should not reset this
@@ -2229,6 +2264,10 @@ class Req(ReqDllmMixin):
         # Session requests share historical multimodal inputs with their prior
         # request. The session owns and releases those features when it closes.
         self.release_mm_inputs_on_abort()
+        cognitive_runtime = getattr(self, "cognitive_runtime", None)
+        if cognitive_runtime is not None:
+            cognitive_runtime.record(self, "request_abort")
+            cognitive_runtime.phase = cognitive_runtime.phase.__class__.FINALIZING
         self.grammar = None
         self.origin_input_ids = array(
             "q", [0]
@@ -2368,6 +2407,9 @@ def release_req(
     offload_kv: bool = True,
 ) -> bool:
     """Returns False when the KV backup failed and the request cannot be resumed."""
+    cognitive_runtime = getattr(req, "cognitive_runtime", None)
+    if cognitive_runtime is not None:
+        cognitive_runtime.record(req, "release_req_retraction_begin")
     if hisparse_coordinator is not None and not req.finished():
         hisparse_coordinator.retract_req(req)
 

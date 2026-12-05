@@ -21,6 +21,8 @@ from sglang.srt.distributed.communication_op import attn_cp_tp_broadcast_pyobj
 from sglang.srt.environ import envs
 from sglang.srt.managers.io_struct import (
     AbortReq,
+    MicroExtendControlReqInput,
+    MicroExtendReqInput,
     BatchTokenizedEmbeddingReqInput,
     BatchTokenizedGenerateReqInput,
     MMInputsProcessError,
@@ -132,14 +134,15 @@ class SchedulerRequestReceiver:
                         break
                     recv_reqs.append(recv_req)
 
-                while True:
-                    try:
-                        if self.recv_limit_reached(len(recv_reqs)):
+                if self.recv_from_rpc is not None:
+                    while True:
+                        try:
+                            if self.recv_limit_reached(len(recv_reqs)):
+                                break
+                            recv_rpc = sock_recv(self.recv_from_rpc, zmq.NOBLOCK)
+                        except zmq.ZMQError:
                             break
-                        recv_rpc = sock_recv(self.recv_from_rpc, zmq.NOBLOCK)
-                    except zmq.ZMQError:
-                        break
-                    recv_reqs.append(recv_rpc)
+                        recv_reqs.append(recv_rpc)
             else:
                 recv_reqs = None
         else:
@@ -334,4 +337,19 @@ class SchedulerRequestReceiver:
                 ),
             )
         ]
+        # Micro-Extend targets an existing live request and must be delivered
+        # to the same DP waiting-queue owner as that request. The global
+        # control broadcast would send it to DP rank 0 only.
+        micro_extend_reqs = [
+            req
+            for req in control_reqs
+            if isinstance(req, (MicroExtendReqInput, MicroExtendControlReqInput))
+        ]
+        if micro_extend_reqs:
+            control_reqs = [
+                req
+                for req in control_reqs
+                if not isinstance(req, (MicroExtendReqInput, MicroExtendControlReqInput))
+            ]
+            work_reqs.extend(micro_extend_reqs)
         return work_reqs, control_reqs

@@ -1,0 +1,736 @@
+# Copyright 2026 SGLang Team
+# Licensed under the Apache License, Version 2.0 (the "License");
+"""Scheduler-owned Micro-Extend operations at a synchronous Decode boundary."""
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass
+from typing import Optional
+
+import torch
+
+from sglang.srt.managers.io_struct import MicroExtendReqOutput
+from sglang.srt.managers.micro_extend import (
+    MicroExtendMode,
+    MicroExtendTransaction,
+    RequestTokenCursor,
+    allocate_temporary_kv_reservation,
+)
+from sglang.srt.model_executor.forward_batch_info import (
+    CaptureHiddenMode,
+    ForwardBatch,
+    ForwardMode,
+)
+from sglang.srt.model_executor.forward_context import ForwardContext, forward_context
+from sglang.srt.speculative.spec_info import SpeculativeAlgorithm
+
+
+@dataclass
+class PendingCognitiveTransaction:
+    req: object
+    step: object
+    operation: dict
+    tx: MicroExtendTransaction
+    reservation: object
+    result: object
+    span: object
+    prefix: int
+    created_at: float
+    forward_completed_at: float
+
+
+@dataclass
+class MicroExtendResult:
+    mode: str
+    next_token_id: Optional[int] = None
+    token_logprobs: Optional[list[float]] = None
+    score_positions: Optional[list[int]] = None
+
+
+class SchedulerMicroExtendExecutor:
+    """Serialize same-request operations with normal scheduler Decode work."""
+
+    def __init__(self, scheduler):
+        self.scheduler = scheduler
+        self._pending: dict[str, list] = {}
+        self._live_reqs: dict[str, object] = {}
+        self._batch_reqs: dict[str, object] = {}
+        self._cancel_events: dict[str, threading.Event] = {}
+        self.pending_cognitive: dict[str, PendingCognitiveTransaction] = {}
+        self._lock = threading.RLock()
+
+    def submit(self, request):
+        if self.scheduler.enable_overlap:
+            return [(
+                MicroExtendReqOutput(
+                    rid=request.rid,
+                    operation_id=request.operation_id,
+                    success=False,
+                    message="Micro-Extend requires non-overlap scheduling",
+                ),
+                request,
+            )]
+        # Never execute a second model forward from ingest_requests(): the
+        # previous batch may still be in flight or awaiting result processing.
+        # Defer every operation to after_batch_result, which owns the safe
+        # synchronous request boundary and serializes normal Decode with this
+        # request's temporary forward.
+        with self._lock:
+            self._pending.setdefault(request.rid, []).append(request)
+        return []
+
+    def cache_batch_result_reqs(self, batch):
+        with self._lock:
+            self._batch_reqs.update((req.rid, req) for req in batch.reqs)
+
+    def after_batch_result(self, batch):
+        responses = []
+        with self._lock:
+            for req in batch.reqs:
+                self._batch_reqs.pop(req.rid, None)
+                if not req.finished() and not req.is_retracted and req.kv.req_pool_idx is not None:
+                    self._live_reqs[req.rid] = req
+                else:
+                    self._live_reqs.pop(req.rid, None)
+                requests = self._pending.pop(req.rid, [])
+                for request in requests:
+                    if req.finished() or req.kv.req_pool_idx is None:
+                        responses.append((
+                            MicroExtendReqOutput(
+                                rid=request.rid,
+                                operation_id=request.operation_id,
+                                success=False,
+                                message=(
+                                    "request is not live at Decode boundary: "
+                                    f"finished={req.finished()} retracted={req.is_retracted} "
+                                    f"req_pool_idx={req.kv.req_pool_idx} "
+                                    f"committed_len={req.kv.kv_committed_len} "
+                                    f"output_len={len(req.output_ids)} "
+                                    f"finish_reason={req.finished_reason!r}"
+                                ),
+                            ),
+                            request,
+                        ))
+                    else:
+                        responses.extend(self._run_one(req, request))
+        return responses
+
+    def run_pending(self):
+        return []
+
+    def discard_pending_cognitive(
+        self, transaction: PendingCognitiveTransaction, *, remove_pending: bool = True
+    ) -> None:
+        req = transaction.req
+        if transaction.reservation is not None:
+            transaction.reservation.release()
+        if transaction.tx.state.name == "OPEN":
+            transaction.tx.discard()
+        if remove_pending:
+            self.pending_cognitive.pop(req.rid, None)
+        req.cognitive_runtime.pending_operation = None
+        req.cognitive_runtime.safe_point_at = time.monotonic()
+        req.cognitive_runtime.record(req, "micro_extend_cancel_discarded")
+        req.cognitive_runtime.record(req, f"micro_extend_resource_release:{time.monotonic():.9f}")
+
+    def resolve_pending_cognitive(self):
+        pending = list(self.pending_cognitive.values())
+        responses = []
+        for transaction in pending:
+            req = transaction.req
+            runtime = req.cognitive_runtime
+            runtime.safe_point_at = time.monotonic()
+            runtime.record(req, "micro_extend_safe_point")
+            if runtime.cancel_requested.is_set() or req.to_finish is not None:
+                self.discard_pending_cognitive(transaction, remove_pending=False)
+                if req.to_finish is None:
+                    from sglang.srt.managers.schedule_batch import FINISH_ABORT
+
+                    req.to_finish = FINISH_ABORT(runtime.cancel_reason or "request cancelled")
+                req.update_finish_state(0)
+                self.scheduler.finish_pending_cognitive_abort(req, transaction)
+                self.pending_cognitive.pop(req.rid, None)
+                continue
+            try:
+                result = self._commit_pending_cognitive(transaction)
+                if runtime.cancel_requested.is_set():
+                    self.discard_pending_cognitive(transaction, remove_pending=False)
+                    if req.to_finish is None:
+                        from sglang.srt.managers.schedule_batch import FINISH_ABORT
+
+                        req.to_finish = FINISH_ABORT(runtime.cancel_reason or "request cancelled")
+                    req.update_finish_state(0)
+                    runtime.record(req, f"micro_extend_resource_release:{time.monotonic():.9f}")
+                    self.scheduler.finish_pending_cognitive_abort(req, transaction)
+                    self.pending_cognitive.pop(req.rid, None)
+                    continue
+            except BaseException as exc:
+                if transaction.reservation is not None:
+                    transaction.reservation.release()
+                self.discard_pending_cognitive(transaction, remove_pending=False)
+                req.set_finish_with_abort(
+                    f"Cognitive runtime operation {transaction.step.operation_id} failed: {exc}",
+                    status_code=500,
+                    err_type="InternalServerError",
+                )
+                req.update_finish_state(0)
+                self.scheduler.batch_result_processor.finish_pending_cognitive_abort(req)
+                self.pending_cognitive.pop(req.rid, None)
+                continue
+            self.pending_cognitive.pop(req.rid, None)
+            runtime.pending_operation = None
+            runtime.phase = runtime.phase.__class__.DECODE
+            runtime.record(req, f"cognitive_resume_ready:{transaction.step.operation_id}")
+            runtime.record(req, f"micro_extend_resource_release:{time.monotonic():.9f}")
+            runtime.record(req, f"micro_extend_safe_point_complete:{time.monotonic():.9f}")
+            self.scheduler.output_streamer.stream_output([req], req.return_logprob)
+            responses.extend(result)
+        return responses
+
+    def run_cognitive_steps(self, req, steps):
+        """Run due test-plan operations while the Scheduler owns a live Decode Req."""
+        runtime = getattr(req, "cognitive_runtime", None)
+        if runtime is None:
+            return []
+        results = []
+        for step in steps:
+            if req.finished() or req.kv.req_pool_idx is None:
+                raise RuntimeError("Cognitive operation reached a non-resident request")
+            runtime.phase = runtime.phase.__class__.PAUSED_FOR_MICRO_EXTEND
+            runtime.record(req, f"pause_decode:{step.operation_id}")
+            if step.cancel_at in {"paused", "prepare"}:
+                runtime.request_cancel(f"injected cancellation at {step.cancel_at}")
+            if step.cancel_at == "decode":
+                runtime.request_cancel("injected cancellation at decode")
+            runtime.phase = runtime.phase.__class__.MICRO_EXTEND_RUNNING
+            cancel_event = threading.Event()
+            self._cancel_events[req.rid] = cancel_event
+            prefix = int(req.kv.kv_committed_len)
+            pending_count = len(req.origin_input_ids) + len(req.output_ids) - prefix
+            score_positions = tuple(
+                prefix + pending_count + position for position in step.score_positions
+            )
+            operation = {
+                "cancel_after_ms": step.cancel_after_ms,
+                "failure_point": step.failure_point,
+                "mode": (
+                    MicroExtendMode.SEQUENCE_SCORE.value
+                    if step.score_kind == "candidate"
+                    else step.mode
+                ),
+                "token_ids": step.token_ids,
+                "score_positions": score_positions,
+                "candidate_token_ids": step.candidate_token_ids,
+            }
+            try:
+                runtime.raise_if_cancelled()
+                if step.cancel_at == "decode":
+                    runtime.request_cancel("injected cancellation at decode")
+                    runtime.raise_if_cancelled()
+                if getattr(step, "inject_error", False):
+                    raise RuntimeError("injected cognitive runtime operation failure")
+                if step.failure_point in {
+                    "prepare", "forward", "score_readout", "append_commit", "probe_discard"
+                }:
+                    operation["failure_point"] = step.failure_point
+                else:
+                    operation["failure_point"] = None
+                operation["cancel_at"] = step.cancel_at
+                prepared = self.execute(
+                    req, operation, internal=True, defer_decision=True
+                )
+                transaction = PendingCognitiveTransaction(
+                    req=req,
+                    step=step,
+                    operation=operation,
+                    tx=prepared["tx"],
+                    reservation=prepared["reservation"],
+                    result=prepared["result"],
+                    span=prepared["span"],
+                    prefix=prepared["prefix"],
+                    created_at=prepared["created_at"],
+                    forward_completed_at=prepared["forward_completed_at"],
+                )
+                self.pending_cognitive[req.rid] = transaction
+                runtime.pending_operation = step.operation_id
+                runtime.phase = runtime.phase.__class__.PAUSED_FOR_MICRO_EXTEND
+                runtime.record(req, f"micro_extend_forward_complete:{step.operation_id}")
+                return results
+            except BaseException as exc:
+                if runtime.cancel_requested.is_set():
+                    req.set_finish_with_abort(runtime.cancel_reason or "request cancelled")
+                else:
+                    req.set_finish_with_abort(
+                        f"Cognitive runtime operation {step.operation_id} failed: {exc}",
+                        status_code=500,
+                        err_type="InternalServerError",
+                    )
+                runtime.phase = runtime.phase.__class__.FINALIZING
+                runtime.record(req, f"operation_error:{step.operation_id}")
+                break
+        return results
+
+    def cancel(self, rid: str, operation_id: Optional[str] = None):
+        responses = []
+        with self._lock:
+            cancel_event = self._cancel_events.setdefault(rid, threading.Event())
+            cancel_event.set()
+            pending = self.pending_cognitive.get(rid)
+            if pending is not None:
+                pending.req.cognitive_runtime.request_cancel("request cancelled")
+                if pending.req.to_finish is None:
+                    from sglang.srt.managers.schedule_batch import FINISH_ABORT
+                    pending.req.to_finish = FINISH_ABORT("request cancelled")
+            for frame_info in __import__("sys")._current_frames().values():
+                frame = frame_info
+                while frame is not None:
+                    scheduler = frame.f_locals.get("self")
+                    if scheduler is self.scheduler:
+                        for name in ("batch", "tmp_batch"):
+                            batch = frame.f_locals.get(name)
+                            if batch is not None:
+                                for req in batch.reqs:
+                                    if req.rid == rid and getattr(req, "cognitive_runtime", None):
+                                        req.cognitive_runtime.request_cancel("request cancelled")
+                                        if req.to_finish is None:
+                                            from sglang.srt.managers.schedule_batch import FINISH_ABORT
+                                            req.to_finish = FINISH_ABORT("request cancelled")
+                    frame = frame.f_back
+            requests = self._pending.get(rid, [])
+            retained = []
+            for request in requests:
+                if operation_id is None or request.operation_id == operation_id:
+                    responses.append((
+                        MicroExtendReqOutput(
+                            rid=rid,
+                            operation_id=request.operation_id,
+                            success=False,
+                            message="operation cancelled",
+                        ),
+                        request,
+                    ))
+                else:
+                    retained.append(request)
+            if retained:
+                self._pending[rid] = retained
+            else:
+                self._pending.pop(rid, None)
+        return responses
+
+    def _run_one(self, req, request):
+        try:
+            result = self.execute(
+                req,
+                {
+                    "mode": request.mode,
+                    "token_ids": request.token_ids or (),
+                    "score_positions": request.score_positions or (),
+                    "candidate_token_ids": request.candidate_token_ids or (),
+                },
+            )
+            response = MicroExtendReqOutput(
+                rid=request.rid,
+                operation_id=request.operation_id,
+                success=True,
+                result={
+                    "mode": result.mode,
+                    "next_token_id": result.next_token_id,
+                    "token_logprobs": result.token_logprobs,
+                    "score_positions": result.score_positions,
+                },
+            )
+        except BaseException:
+            import traceback
+
+            response = MicroExtendReqOutput(
+                rid=request.rid,
+                operation_id=request.operation_id,
+                success=False,
+                message=traceback.format_exc(),
+            )
+        return [(response, request)]
+
+    def _find_live_req(self, rid: str):
+        scheduler = self.scheduler
+        batches = (
+            getattr(scheduler, "running_batch", None),
+            getattr(scheduler, "last_batch", None),
+            getattr(scheduler, "cur_batch_for_debug", None),
+        )
+        for req in getattr(scheduler, "waiting_queue", ()):
+            if req.rid == rid and not req.finished():
+                return req
+        req = self._batch_reqs.get(rid)
+        if req is not None and not req.finished():
+            return req
+        # The synchronous non-overlap loop may not publish a batch into
+        # running_batch/last_batch until its result processing has completed.
+        # During that interval, the resident request is owned by the current
+        # batch in the scheduler stack frame.
+        for frame_info in __import__("sys")._current_frames().values():
+            frame = frame_info
+            while frame is not None:
+                if frame.f_locals.get("self") is scheduler:
+                    for name in ("batch", "tmp_batch"):
+                        batch = frame.f_locals.get(name)
+                        if batch is not None:
+                            for req in batch.reqs:
+                                if req.rid == rid and not req.finished():
+                                    return req
+                frame = frame.f_back
+        for batch in batches:
+            if batch is None:
+                continue
+            for req in batch.reqs:
+                if req.rid == rid and not req.finished():
+                    return req
+        return None
+
+    def _commit_pending_cognitive(self, transaction: PendingCognitiveTransaction):
+        req = transaction.req
+        step = transaction.step
+        runtime = req.cognitive_runtime
+        if step.failure_point == "decode_resume":
+            raise RuntimeError("injected failure at decode_resume")
+        if transaction.operation.get("cancel_at") == "resume":
+            runtime.request_cancel("injected cancellation at resume")
+            return []
+        if transaction.reservation is None:
+            operation_result = {
+                "operation_id": step.operation_id,
+                "mode": step.mode,
+                "result": [],
+                "score_positions": list(transaction.operation.get("score_positions", ())),
+            }
+            req.cognitive_operation_results.append(operation_result)
+            runtime.operation_results.append(operation_result)
+            runtime.operation_seq += 1
+            runtime.record(req, f"{step.mode}:{step.operation_id}")
+            return []
+        if step.failure_point == "score_readout":
+            raise RuntimeError("injected failure at Micro-Extend score readout")
+        if step.failure_point == "append_commit":
+            raise RuntimeError("injected failure at Append Commit")
+        if transaction.operation.get("cancel_at") == "commit":
+            runtime.request_cancel("injected cancellation at Append Commit")
+            return []
+        if transaction.operation["mode"] == MicroExtendMode.APPEND.value:
+            result = transaction.result
+            if result.next_token_ids is None:
+                raise RuntimeError("normal sampler returned no Append token")
+            token_id = int(result.next_token_ids[0].item())
+            transaction.reservation.commit(req=req, forward_span=transaction.span)
+            additions = tuple(transaction.operation.get("token_ids", ()))
+            req.output_ids.extend(additions)
+            req.refresh_fill_ids()
+            req.kv.kv_allocated_len = req.kv.kv_committed_len = transaction.span.stop
+            req.already_computed = req.extend_end = transaction.span.stop
+            req.output_ids.append(token_id)
+            req.refresh_fill_ids()
+            runtime.appended_tokens.extend(additions)
+            req.appended_token_ids = getattr(req, "appended_token_ids", [])
+            req.appended_token_ids.extend(additions)
+            runtime.operation_seq += 1
+            runtime.record(req, f"append_commit:{runtime.operation_seq}")
+            operation_result = {
+                "operation_id": step.operation_id,
+                "mode": step.mode,
+                "result": None,
+                "score_positions": None,
+            }
+        else:
+            if transaction.operation.get("cancel_at") == "discard":
+                runtime.request_cancel("injected cancellation at Probe Discard")
+                return []
+            if step.failure_point == "probe_discard":
+                raise RuntimeError("injected failure at Probe Discard")
+            transaction.reservation.release()
+            selected = []
+            output = transaction.result.logits_output
+            scores = (
+                output.input_token_logprobs.detach().float().cpu().tolist()
+                if output.input_token_logprobs is not None else None
+            )
+            candidate_ids = tuple(transaction.operation.get("candidate_token_ids", ()))
+            score_positions = tuple(transaction.operation.get("score_positions", ()))
+            if scores is not None and candidate_ids:
+                log_probs = torch.log_softmax(output.next_token_logits[-1].float(), dim=-1)
+                selected = [float(log_probs[token_id].item()) for token_id in candidate_ids]
+            elif scores is not None:
+                selected = [scores[position - transaction.prefix] for position in score_positions]
+            operation_result = {
+                "operation_id": step.operation_id,
+                "mode": step.mode,
+                "result": selected,
+                "score_positions": list(score_positions),
+            }
+        req.cognitive_operation_results.append(operation_result)
+        runtime.operation_results.append(operation_result)
+        runtime.operation_seq += 1
+        runtime.record(req, f"{step.mode}:{step.operation_id}")
+        device = self.scheduler.device
+        row = torch.tensor([req.kv.req_pool_idx], dtype=torch.int64, device=device)
+        self.scheduler.future_map.publish(
+            row,
+            torch.tensor([req.kv.kv_committed_len], dtype=torch.int64, device=device),
+        )
+        self.scheduler.future_map.stash_bonus_tokens(
+            row,
+            torch.tensor([req.output_ids[-1]], dtype=torch.long, device=device),
+        )
+        runtime.phase = runtime.phase.__class__.DECODE
+        return []
+
+    def execute(
+        self, req, operation: dict, *, internal: bool = False, defer_decision: bool = False
+    ):
+        scheduler = self.scheduler
+        runtime = getattr(req, "cognitive_runtime", None) if internal else None
+        mode = MicroExtendMode(operation["mode"])
+        if scheduler.enable_overlap or not scheduler.spec_algorithm.is_none():
+            raise RuntimeError("Micro-Extend requires non-overlap, speculation NONE")
+        if getattr(scheduler.disaggregation_mode, "value", scheduler.disaggregation_mode) not in ("null", "none"):
+            raise RuntimeError("Micro-Extend excludes disaggregated execution")
+        if req.finished() or req.is_retracted or req.kv.req_pool_idx is None:
+            raise RuntimeError(
+                "Micro-Extend requires a live resident request: "
+                f"finished={req.finished()} retracted={req.is_retracted} "
+                f"req_pool_idx={req.kv.req_pool_idx} "
+                f"finish_reason={req.finished_reason}"
+            )
+        worker = scheduler.tp_worker
+        model_runner = worker.model_runner
+        if getattr(worker.pp_group, "world_size", 1) != 1:
+            raise RuntimeError("Micro-Extend currently requires PP=1")
+        pool = scheduler.req_to_token_pool
+        allocator = scheduler.token_to_kv_pool_allocator
+        if allocator.page_size != 1 or getattr(pool, "mamba_pool", None) is None:
+            raise RuntimeError("Micro-Extend requires the verified page_size=1 hybrid target")
+
+        prefix = int(req.kv.kv_committed_len)
+        sampled = tuple(req.origin_input_ids) + tuple(req.output_ids)
+        if len(sampled) != prefix + 1:
+            raise RuntimeError(f"request cursor mismatch: sampled={len(sampled)} committed={prefix}")
+        additions = tuple(int(t) for t in operation.get("token_ids", ()))
+        score_positions = tuple(int(p) for p in operation.get("score_positions", ()))
+        failure_point = operation.get("failure_point")
+        tx = MicroExtendTransaction.begin(
+            mode,
+            RequestTokenCursor(sampled, prefix),
+            append_token_ids=additions,
+            score_positions=score_positions,
+        )
+        tx.own(lambda: None)
+        span = tx.forward_span
+        if not span.length:
+            if defer_decision:
+                return {
+                    "tx": tx,
+                    "reservation": None,
+                    "result": None,
+                    "span": span,
+                    "prefix": prefix,
+                    "created_at": time.monotonic(),
+                    "forward_completed_at": time.monotonic(),
+                }
+            if failure_point in {"forward", "score_readout", "probe_discard"}:
+                raise RuntimeError(f"injected failure at {failure_point}")
+            return MicroExtendResult(mode.value, token_logprobs=[], score_positions=list(score_positions))
+        reservation = allocate_temporary_kv_reservation(
+            req=req,
+            req_to_token_pool=pool,
+            allocator=allocator,
+            append_len=span.length,
+            sliding_window_size=scheduler.sliding_window_size,
+        )
+        tx.own(reservation.release)
+        try:
+            if internal and runtime is not None:
+                runtime.raise_if_cancelled()
+            if failure_point == "prepare":
+                raise RuntimeError("injected failure at Micro-Extend prepare")
+            if defer_decision:
+                reservation_created_at = time.monotonic()
+            if internal and operation.get("cancel_at") in {"paused", "prepare", "micro_extend_prepare"}:
+                runtime.request_cancel("injected cancellation at Micro-Extend prepare")
+            if failure_point is None and runtime is not None and not defer_decision:
+                runtime.raise_if_cancelled()
+            device = model_runner.device
+            row = reservation.req_pool_index
+            ids = torch.tensor(tx.forward_token_ids, dtype=torch.int64, device=device)
+            seq_len = span.stop
+            seq_lens = torch.tensor([seq_len], dtype=torch.int64, device=device)
+            from sglang.srt.managers.schedule_batch import ScheduleBatch
+            from sglang.srt.sampling.sampling_batch_info import SamplingBatchInfo
+
+            sb = ScheduleBatch.init_new(
+                reqs=[req], req_to_token_pool=pool,
+                token_to_kv_pool_allocator=allocator, tree_cache=scheduler.tree_cache,
+                model_config=scheduler.model_config, enable_overlap=False,
+                spec_algorithm=SpeculativeAlgorithm.NONE,
+            )
+            sb.sampling_info = SamplingBatchInfo.from_schedule_batch(
+                sb, scheduler.model_config.vocab_size
+            )
+            raw_scores = mode is not MicroExtendMode.APPEND
+            fwd = ForwardBatch(
+                forward_mode=ForwardMode.EXTEND,
+                batch_size=1,
+                input_ids=ids,
+                req_pool_indices=torch.tensor([row], dtype=torch.int64, device=device),
+                seq_lens=seq_lens,
+                out_cache_loc=reservation.allocated_indices,
+                seq_lens_sum=seq_len,
+                orig_seq_lens=seq_lens.to(torch.int32),
+                req_pool_indices_cpu=torch.tensor([row], dtype=torch.int64),
+                return_logprob=raw_scores,
+                is_prefill_only=raw_scores,
+                spec_algorithm=SpeculativeAlgorithm.NONE,
+                capture_hidden_mode=CaptureHiddenMode.NULL,
+                return_hidden_states_before_norm=False,
+                rids=[req.rid],
+                lora_ids=[req.lora_id],
+                sampling_info=sb.sampling_info,
+                extend_num_tokens=span.length,
+                extend_seq_lens=torch.tensor([span.length], dtype=torch.int32, device=device),
+                extend_prefix_lens=torch.tensor([span.start], dtype=torch.int32, device=device),
+                extend_prefix_lens_cpu=[span.start],
+                extend_seq_lens_cpu=[span.length],
+                extend_logprob_start_lens_cpu=[0] if raw_scores else None,
+                extend_start_loc=torch.zeros(1, dtype=torch.int32, device=device),
+                top_logprobs_nums=[0],
+                token_ids_logprobs=[None],
+                extend_input_logprob_token_ids_gpu=ids,
+                temperature=torch.ones((1, 1), dtype=torch.float32, device=device),
+                top_p=torch.ones((1,), dtype=torch.float32, device=device),
+                positions=torch.arange(span.start, span.stop, dtype=torch.int32, device=device),
+                num_token_non_padded=torch.tensor(span.length, dtype=torch.int32, device=device),
+                global_num_token_non_padded_cpu=span.length,
+            )
+            fwd.kv_index_translator = model_runner.kv_index_translator
+            fwd.kv_loc_plan = model_runner.kv_index_translator.own_plan(fwd)
+            fwd.kv_loc_plan.bind(fwd, model_runner.kv_index_translator)
+            cancel_after_ms = operation.get("cancel_after_ms")
+            if internal and cancel_after_ms is not None:
+                def inject_cancel():
+                    time.sleep(cancel_after_ms / 1000.0)
+                    self._cancel_events.setdefault(req.rid, threading.Event()).set()
+                    req.cognitive_runtime.request_cancel(
+                        "injected cancellation during GPU forward"
+                    )
+                threading.Thread(target=inject_cancel, daemon=True).start()
+            with forward_context(
+                ForwardContext(attn_backend=model_runner.attn_backend),
+                forward_batch=fwd,
+            ):
+                if failure_point == "forward":
+                    raise RuntimeError("injected failure at Micro-Extend forward")
+                result = worker.forward_batch_generation(
+                    batch=None, forward_batch=fwd, is_verify=raw_scores
+                )
+            if result.copy_done is not None:
+                result.copy_done.synchronize()
+            torch.cuda.synchronize(device)
+            runtime = getattr(req, "cognitive_runtime", None) if internal else None
+            forward_completed_at = time.monotonic()
+            if defer_decision:
+                return {
+                    "tx": tx,
+                    "reservation": reservation,
+                    "result": result,
+                    "span": span,
+                    "prefix": prefix,
+                    "created_at": time.monotonic(),
+                    "forward_completed_at": forward_completed_at,
+                }
+            if internal and operation.get("cancel_at") == "readout":
+                runtime.request_cancel("injected cancellation at Readout")
+            if internal and operation.get("cancel_at") == "forward_in_flight":
+                runtime.request_cancel("injected cancellation during GPU forward")
+            output = result.logits_output
+            scores = (
+                output.input_token_logprobs.detach().float().cpu().tolist()
+                if output.input_token_logprobs is not None else None
+            )
+            if failure_point == "score_readout":
+                raise RuntimeError("injected failure at Micro-Extend score readout")
+            if mode is MicroExtendMode.APPEND:
+                if result.next_token_ids is None:
+                    raise RuntimeError("normal sampler returned no Append token")
+                token_id = int(result.next_token_ids[0].item())
+                if failure_point == "append_commit":
+                    raise RuntimeError("injected failure at Append Commit")
+                if internal and operation.get("cancel_at") == "commit":
+                    runtime.request_cancel("injected cancellation at Append Commit")
+                if runtime is not None:
+                    runtime.raise_if_cancelled()
+                if internal and self._cancel_events.get(req.rid, threading.Event()).is_set():
+                    raise RuntimeError("request cancellation reached pre-commit safe point")
+                reservation.commit(req=req, forward_span=span)
+                req.output_ids.extend(additions)
+                req.refresh_fill_ids()
+                req.kv.kv_allocated_len = req.kv.kv_committed_len = span.stop
+                req.already_computed = req.extend_end = span.stop
+                req.output_ids.append(token_id)
+                req.refresh_fill_ids()
+                if internal:
+                    runtime = req.cognitive_runtime
+                    runtime.appended_tokens.extend(additions)
+                    req.appended_token_ids = getattr(req, "appended_token_ids", [])
+                    req.appended_token_ids.extend(additions)
+                    runtime.phase = runtime.phase.__class__.RESUME_DECODE
+                    runtime.operation_seq += 1
+                    runtime.record(req, f"append_commit:{runtime.operation_seq}")
+                else:
+                    req.update_finish_state(1)
+                    scheduler.batch_result_processor._maybe_update_reasoning_tokens(
+                        req, [token_id]
+                    )
+                if not internal and req.finished():
+                    scheduler.batch_result_processor._prepare_kv_cache_release(req)
+                    from sglang.srt.mem_cache.common import release_kv_cache
+
+                    release_kv_cache(req, scheduler.tree_cache, checkpoint=req.finished_reason is None)
+                    req.time_stats.set_completion_time()
+                if not req.finished() and not internal:
+                    index = torch.tensor([req.kv.req_pool_idx], dtype=torch.int64, device=device)
+                    scheduler.future_map.publish(
+                        index, torch.tensor([span.stop + 1], dtype=torch.int64, device=device)
+                    )
+                    from sglang.srt.managers.overlap_utils import RelayPayload
+
+                    scheduler.future_map.stash(
+                        index,
+                        RelayPayload(bonus_tokens=torch.tensor([token_id], dtype=torch.long, device=device)),
+                    )
+                if not internal:
+                    scheduler.output_streamer.stream_output([req], req.return_logprob)
+                return MicroExtendResult(mode.value, next_token_id=token_id)
+
+            if internal and operation.get("cancel_at") == "discard":
+                runtime.request_cancel("injected cancellation at Probe Discard")
+            if runtime is not None:
+                runtime.raise_if_cancelled()
+            if internal and self._cancel_events.get(req.rid, threading.Event()).is_set():
+                raise RuntimeError("request cancellation reached pre-discard safe point")
+            reservation.release()
+            if failure_point == "probe_discard" and mode is MicroExtendMode.TRANSIENT_PROBE:
+                raise RuntimeError("injected failure at Probe Discard")
+            selected = []
+            candidate_ids = tuple(int(t) for t in operation.get("candidate_token_ids", ()))
+            if scores is not None and candidate_ids:
+                log_probs = torch.log_softmax(output.next_token_logits[-1].float(), dim=-1)
+                selected = [float(log_probs[token_id].item()) for token_id in candidate_ids]
+            elif scores is not None:
+                for position in score_positions:
+                    if prefix <= position < span.stop:
+                        selected.append(scores[position - prefix])
+                    elif position < prefix:
+                        raise ValueError("score position is not in the uncomputed suffix")
+                    else:
+                        raise ValueError(f"score position {position} was not computed")
+            return MicroExtendResult(mode.value, token_logprobs=selected, score_positions=list(score_positions))
+        except BaseException:
+            reservation.release()
+            raise

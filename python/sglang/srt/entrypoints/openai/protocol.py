@@ -1340,6 +1340,7 @@ class ChatCompletionResponseChoice(BaseModel):
     hidden_states: Optional[object] = None
     prompt_token_ids: Optional[List[int]] = None
     response_token_ids: Optional[List[int]] = None
+    cognitive_operation_results: Optional[List[Dict[str, Any]]] = None
     meta_info: Optional[Dict[str, Any]] = None
 
     @model_serializer(mode="wrap")
@@ -1351,6 +1352,8 @@ class ChatCompletionResponseChoice(BaseModel):
             data.pop("prompt_token_ids", None)
         if self.response_token_ids is None:
             data.pop("response_token_ids", None)
+        if self.cognitive_operation_results is None:
+            data.pop("cognitive_operation_results", None)
         if self.meta_info is None:
             data.pop("meta_info", None)
         return data
@@ -1399,12 +1402,16 @@ class ChatCompletionResponseStreamChoice(BaseModel):
         ]
     ] = None
     matched_stop: Union[None, int, str] = None
+    # Present only on the terminal chunk for request-local cognitive operations.
+    cognitive_operation_results: Optional[List[Dict[str, Any]]] = None
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
         data = handler(self)
         if self.delta.tool_calls is None:
             data["delta"].pop("tool_calls", None)
+        if self.cognitive_operation_results is None:
+            data.pop("cognitive_operation_results", None)
         return data
 
 

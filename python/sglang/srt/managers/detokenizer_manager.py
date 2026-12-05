@@ -469,6 +469,7 @@ class DetokenizerManager(MultiHttpWorkerDetokenizerMixin):
             rids=recv_obj.rids,
             http_worker_ipcs=recv_obj.http_worker_ipcs,
             finished_reasons=recv_obj.finished_reasons,
+            cognitive_operation_results=recv_obj.cognitive_operation_results,
             output_strs=output_strs,
             output_ids=recv_obj.output_ids,
             prompt_tokens=recv_obj.prompt_tokens,

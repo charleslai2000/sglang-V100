@@ -101,6 +101,7 @@ class SchedulerOutputStreamer:
     # detokenizer. None otherwise. (Rust-specific state lives in RustServer.)
     rust_server: Optional[RustServer] = None
     _test_stream_output_count: int = 0
+    cognitive_operation_results: list = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.has_additional_customized_info and self.rust_server is not None:
@@ -448,6 +449,7 @@ class _GenerationStreamAccumulator:
     decode_ids_list: list = field(default_factory=list)
     read_offsets: list = field(default_factory=list)
     output_ids: list = field(default_factory=list)
+    cognitive_operation_results: list = field(default_factory=list)
     skip_special_tokens: list = field(default_factory=list)
     spaces_between_special_tokens: list = field(default_factory=list)
     no_stop_trim: list = field(default_factory=list)
@@ -534,6 +536,9 @@ class _GenerationStreamAccumulator:
         return req.is_beam_leader and req.finished()
 
     def accept(self, *, req: Req) -> None:
+        cognitive_runtime = getattr(req, "cognitive_runtime", None)
+        if cognitive_runtime is not None:
+            cognitive_runtime.record(req, "output_streamer_accept")
         if req.beam_group is not None and not self._beam_admits(req=req):
             return
         if req.finished():
@@ -580,8 +585,21 @@ class _GenerationStreamAccumulator:
         )
         # Exclude the tokens after stop condition
         output_ids_ = req.output_ids_through_stop
-        self.output_ids.append(output_ids_[send_token_offset:])
-        req.send_token_offset = len(output_ids_)
+        emitted_ids = list(output_ids_[send_token_offset:])
+        if req.finished():
+            emitted_ids.extend(getattr(req, "appended_token_ids", ()))
+        self.output_ids.append(emitted_ids)
+        req.send_token_offset = len(output_ids_) + len(
+            getattr(req, "appended_token_ids", ()) if req.finished() else ()
+        )
+        runtime = getattr(req, "cognitive_runtime", None)
+        if runtime is not None and req.finished():
+            runtime.record(req, "final_output_published")
+        self.cognitive_operation_results.append(
+            list(runtime.operation_results)
+            if runtime is not None and req.finished()
+            else None
+        )
         self.prompt_tokens.append(len(req.origin_input_ids))
         self.reasoning_tokens.append(req.reasoning_tokens)
         self.cached_tokens.append(req.cached_tokens)
@@ -615,6 +633,7 @@ class _GenerationStreamAccumulator:
                 beam_completion_tokens(beam_output)
                 if beam_output is not None
                 else len(output_ids_)
+                + (len(getattr(req, "appended_token_ids", ())) if req.finished() else 0)
             )
 
             # Collect detailed cache breakdown if available
@@ -833,6 +852,9 @@ class _GenerationStreamAccumulator:
             decode_ids=self.decode_ids_list,
             read_offsets=self.read_offsets,
             output_ids=self.output_ids,
+            cognitive_operation_results=(
+                self.cognitive_operation_results or None
+            ),
             skip_special_tokens=self.skip_special_tokens,
             spaces_between_special_tokens=self.spaces_between_special_tokens,
             no_stop_trim=self.no_stop_trim,

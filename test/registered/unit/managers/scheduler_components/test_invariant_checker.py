@@ -316,6 +316,18 @@ class TestShardedFullPoolInvariant(CustomTestCase):
                 with envs.SGLANG_CHECK_KV_PAGE_INVARIANTS.override(False):
                     checker.self_check_during_busy()
 
+    def test_pending_transaction_req_is_counted_as_private_owner(self):
+        checker = self._make_checker()
+        req = self._active_partial_page(checker)
+        checker.get_last_batch = lambda: SimpleNamespace(
+            reqs=[], is_empty=lambda: True
+        )
+        checker.get_running_batch = checker.get_last_batch
+        checker.get_pending_reqs = lambda: [req]
+        self.assertEqual(checker._requests_owning_rows(), [req])
+        uncached, swa_uncached = checker._get_total_uncached_sizes()
+        self.assertEqual((uncached, swa_uncached), (self.PAGE_SIZE, 0))
+
     def test_session_record_is_counted_once_by_its_owner(self):
         checker = self._make_checker()
         req = self._active_partial_page(checker)

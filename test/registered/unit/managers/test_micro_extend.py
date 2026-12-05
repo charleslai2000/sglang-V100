@@ -81,6 +81,64 @@ def test_sequence_score_positions_are_absolute_and_checked():
         gather_sequence_scores((-0.1,), (1,))
 
 
+def test_commit_cleanup_failure_never_releases_transferred_resources():
+    class Allocator:
+        def __init__(self):
+            self.freed = []
+
+        def free(self, indices):
+            self.freed.append(indices.clone())
+
+    class MambaAllocator:
+        def __init__(self):
+            self.freed = []
+
+        def free(self, indices):
+            self.freed.append(indices.clone())
+            raise RuntimeError("old slot cleanup failed")
+
+    class ReqPool:
+        def __init__(self):
+            self.req_to_token = torch.zeros((2, 8), dtype=torch.int32)
+            self.req_index_to_mamba_index_mapping = torch.zeros(2, dtype=torch.int32)
+            self.mamba_allocator = MambaAllocator()
+
+        def free_rows(self, rows):
+            raise RuntimeError("temporary row cleanup failed")
+
+    allocator = Allocator()
+    req_pool = ReqPool()
+    req_pool.req_to_token[1, 2:4] = torch.tensor([9, 10], dtype=torch.int32)
+    req = type("ReqStub", (), {})()
+    req.kv = type("KvStub", (), {
+        "req_pool_idx": 0,
+        "kv_committed_len": 2,
+        "kv_allocated_len": 2,
+        "mamba_pool_idx": torch.tensor([3], dtype=torch.int64),
+    })()
+    reservation = TemporaryKVReservation(
+        req_pool_index=1,
+        allocated_indices=torch.tensor([9, 10], dtype=torch.int64),
+        allocator=allocator,
+        req_to_token_pool=req_pool,
+        mamba_slot=torch.tensor([4], dtype=torch.int64),
+    )
+    with pytest.raises(ExceptionGroup, match="committed reservation cleanup"):
+        reservation.commit(req=req, forward_span=type("Span", (), {"start": 2, "stop": 4})())
+
+    assert req_pool.req_to_token[0, 2:4].tolist() == [9, 10]
+    assert req.kv.kv_committed_len == req.kv.kv_allocated_len == 4
+    assert req.kv.mamba_pool_idx.item() == 4
+    assert req_pool.req_index_to_mamba_index_mapping[0].item() == 4
+    assert reservation._released
+    assert reservation.allocated_indices.numel() == 0
+    assert reservation.mamba_slot is None
+    # Cleanup after ownership transfer is idempotent and must not free the
+    # committed live suffix a second time.
+    reservation.release()
+    assert allocator.freed == []
+
+
 def test_temporary_reservation_releases_resources_once():
     class Allocator:
         def __init__(self):
@@ -109,8 +167,9 @@ def test_temporary_reservation_releases_resources_once():
     reservation.release()
     assert allocator.freed == [kv]
     assert req_pool.freed_rows == [[4]]
-    with pytest.raises(RuntimeError, match="already released"):
-        reservation.release()
+    reservation.release()
+    assert allocator.freed == [kv]
+    assert req_pool.freed_rows == [[4]]
 
 
 def test_invalid_transaction_modes_and_positions_are_rejected():

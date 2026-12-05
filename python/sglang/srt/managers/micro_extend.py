@@ -152,6 +152,10 @@ class TemporaryKVReservation:
     mamba_slot: Optional[torch.Tensor] = None
     _released: bool = False
 
+    @property
+    def owns_temporary_resources(self) -> bool:
+        return not self._released
+
     def commit(self, *, req, forward_span: ExtendSpan) -> None:
         """Promote private suffix slots and recurrent state into the live row."""
         if self._released:
@@ -166,29 +170,42 @@ class TemporaryKVReservation:
             raise ValueError("commit span does not match the reserved suffix")
         live_row = self.req_to_token_pool.req_to_token[req.kv.req_pool_idx]
         temp_row = self.req_to_token_pool.req_to_token[self.req_pool_index]
-        live_row[start:stop].copy_(temp_row[start:stop])
-        req.kv.kv_allocated_len = stop
-        req.kv.kv_committed_len = stop
-        if self.mamba_slot is not None:
-            old_slot = req.kv.mamba_pool_idx
-            req.kv.mamba_pool_idx = self.mamba_slot.clone()
+        # Perform all potentially failing copies before changing ownership.
+        suffix = temp_row[start:stop].clone()
+        new_mamba_slot = None if self.mamba_slot is None else self.mamba_slot.clone()
+        live_row[start:stop].copy_(suffix)
+        old_slot = req.kv.mamba_pool_idx
+        if new_mamba_slot is not None:
             self.req_to_token_pool.req_index_to_mamba_index_mapping[
                 req.kv.req_pool_idx
-            ] = self.mamba_slot[0]
-            self.mamba_slot = None  # ownership transferred to the live request
-            if old_slot is not None:
-                self.req_to_token_pool.mamba_allocator.free(old_slot.reshape(-1))
-        # New KV slots now belong to the request; discard only the temporary row.
+            ] = new_mamba_slot[0]
+            req.kv.mamba_pool_idx = new_mamba_slot[0]
+            self.mamba_slot = None
+        req.kv.kv_allocated_len = stop
+        req.kv.kv_committed_len = stop
+        # Ownership has crossed to the live request. From here onward cleanup
+        # failures must never make release() free committed KV or Conv state.
         self.allocated_indices = self.allocated_indices[:0]
         self.req_to_token_pool.req_index_to_mamba_index_mapping[
             self.req_pool_index
         ] = 0
-        self.req_to_token_pool.free_rows([self.req_pool_index])
         self._released = True
+        errors = []
+        if old_slot is not None and new_mamba_slot is not None:
+            try:
+                self.req_to_token_pool.mamba_allocator.free(old_slot.reshape(-1))
+            except BaseException as exc:
+                errors.append(exc)
+        try:
+            self.req_to_token_pool.free_rows([self.req_pool_index])
+        except BaseException as exc:
+            errors.append(exc)
+        if errors:
+            raise ExceptionGroup("committed reservation cleanup failed", errors)
 
     def release(self) -> None:
         if self._released:
-            raise RuntimeError("temporary KV reservation was already released")
+            return
         self._released = True
         errors = []
         if self.mamba_slot is not None:

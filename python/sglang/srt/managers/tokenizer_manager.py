@@ -96,6 +96,8 @@ from sglang.srt.managers.io_struct import (
     GenerateReqInput,
     HealthCheckOutput,
     LoadLoRAAdapterReqInput,
+    MicroExtendReqInput,
+    MicroExtendReqOutput,
     OpenSessionReqOutput,
     PauseGenerationReqInput,
     ScaleElasticEPReqInput,
@@ -873,6 +875,7 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
         self._result_dispatcher = TypeBasedDispatcher(
             [
                 (AbortReq, self._handle_abort_req),
+                (MicroExtendReqOutput, self._handle_micro_extend_output),
                 (OpenSessionReqOutput, self._handle_open_session_req_output),
                 (
                     UpdateWeightFromDiskReqOutput,
@@ -1624,6 +1627,15 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
                 multi_item_delimiter_indices=obj.multi_item_delimiter_indices,
                 token_indices_to_pool=obj.token_indices_to_pool,
                 encoder_urls=obj.encoder_urls,
+                cognitive_operation=(
+                    obj.cognitive_operation.model_dump(mode="json")
+                    if isinstance(obj, GenerateReqInput)
+                    and obj.cognitive_operation is not None
+                    and hasattr(obj.cognitive_operation, "model_dump")
+                    else obj.cognitive_operation
+                    if isinstance(obj, GenerateReqInput)
+                    else None
+                ),
             )
         elif isinstance(obj, EmbeddingReqInput):
             # Resolve unresolved embed overrides now that input_ids are available
@@ -2511,6 +2523,9 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
                 "weight_version": self.config_value("weight_version"),
                 "num_retractions": recv_obj.retraction_counts[i],
             }
+            operation_results = getattr(recv_obj, "cognitive_operation_results", None)
+            if operation_results is not None and i < len(operation_results):
+                meta_info["cognitive_operation_results"] = operation_results[i]
 
             if self.enable_metrics:
                 if recv_obj.time_stats is not None:
@@ -2638,6 +2653,16 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
                 meta_info["dp_rank"] = recv_obj.dp_ranks[i]
 
             state.finished = recv_obj.finished_reasons[i] is not None
+            if (
+                getattr(state.obj, "cognitive_operation", None) is not None
+                and recv_obj.finished_reasons[i] is not None
+            ):
+                logger.info(
+                    "Cognitive lifecycle ReqState finish rid=%s state_id=%s reason=%s",
+                    rid,
+                    id(state),
+                    recv_obj.finished_reasons[i],
+                )
 
             # Must run after meta_info is fully populated.
             beam_out_dict = try_build_beam_search_out_dict(recv_obj, i, meta_info)
@@ -2793,6 +2818,12 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
                     )
 
                 del self.rid_to_state[rid]
+                if getattr(state.obj, "cognitive_operation", None) is not None:
+                    logger.info(
+                        "Cognitive lifecycle ReqState delete rid=%s state_id=%s",
+                        rid,
+                        id(state),
+                    )
 
                 self._release_lora_once(state)
 
@@ -3597,6 +3628,11 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
         pass
 
     def _handle_abort_req(self, recv_obj: AbortReq):
+        logger.info(
+            "Cognitive lifecycle AbortReq receive rid=%s reason=%s",
+            recv_obj.rid,
+            recv_obj.finished_reason,
+        )
         if is_health_check_generate_req(recv_obj):
             return
         # Two scheduler messages can race in handle_loop for the same rid: a
@@ -3658,11 +3694,24 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
         if state.prompt_token_ids is not None:
             out["prompt_token_ids"] = state.prompt_token_ids
         del self.rid_to_state[recv_obj.rid]
+        if getattr(state.obj, "cognitive_operation", None) is not None:
+            logger.info(
+                "Cognitive lifecycle ReqState abort_finish rid=%s state_id=%s reason=%s",
+                recv_obj.rid,
+                id(state),
+                finish_reason,
+            )
 
         self._release_lora_once(state)
 
         state.out_list.append(out)
         state.event.set()
+        if getattr(state.obj, "cognitive_operation", None) is not None:
+            logger.info(
+                "Cognitive lifecycle ReqState abort_delete rid=%s state_id=%s",
+                recv_obj.rid,
+                id(state),
+            )
 
     def update_active_ranks(self, ranks: ActiveRanksOutput):
         self._dispatch_to_scheduler(ranks)
@@ -3722,6 +3771,93 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
         self.elastic_scale_phase = responses[0].scale_phase
         self.elastic_last_error = None
         return responses[0]
+
+    def submit_micro_extend(
+        self,
+        rid: str,
+        operation_id: str,
+        mode: str,
+        *,
+        token_ids=None,
+        score_positions=None,
+        candidate_token_ids=None,
+        timeout: float = 120.0,
+    ):
+        future = asyncio.run_coroutine_threadsafe(
+            self._submit_micro_extend_async(
+                rid, operation_id, mode, token_ids, score_positions, candidate_token_ids
+            ),
+            self.event_loop,
+        )
+        return future.result(timeout=timeout)
+
+    async def submit_micro_extend_async(
+        self,
+        rid: str,
+        operation_id: str,
+        mode: str,
+        *,
+        token_ids=None,
+        score_positions=None,
+        candidate_token_ids=None,
+        timeout: float = 120.0,
+    ):
+        self.auto_create_handle_loop()
+        future = asyncio.run_coroutine_threadsafe(
+            self._submit_micro_extend_async(
+                rid,
+                operation_id,
+                mode,
+                token_ids,
+                score_positions,
+                candidate_token_ids,
+                timeout,
+            ),
+            self.event_loop,
+        )
+        return await asyncio.wrap_future(future)
+
+    async def _submit_micro_extend_async(
+        self, rid, operation_id, mode, token_ids, score_positions, candidate_token_ids,
+        timeout=120.0,
+    ):
+        future = asyncio.get_running_loop().create_future()
+        key = (rid, operation_id)
+        if not hasattr(self, "micro_extend_futures"):
+            self.micro_extend_futures = {}
+        if key in self.micro_extend_futures:
+            raise ValueError(f"duplicate Micro-Extend operation id: {operation_id}")
+        self.micro_extend_futures[key] = future
+        request = MicroExtendReqInput(
+            rid=rid,
+            http_worker_ipc=(
+                getattr(self, "tokenizer_ipc_name", None)
+                or f"sglang-rid:{rid}"
+            ),
+            operation_id=operation_id,
+            mode=mode,
+            token_ids=token_ids,
+            score_positions=score_positions,
+            candidate_token_ids=candidate_token_ids,
+        )
+        try:
+            await self._async_dispatch_to_scheduler(request)
+            return await asyncio.wait_for(future, timeout=timeout)
+        except asyncio.TimeoutError:
+            raise
+        except asyncio.CancelledError:
+            raise
+        finally:
+            self.micro_extend_futures.pop(key, None)
+
+    def _handle_micro_extend_output(self, recv_obj):
+        key = (recv_obj.rid, recv_obj.operation_id)
+        future = getattr(self, "micro_extend_futures", {}).get(key)
+        if future is not None and not future.done():
+            if recv_obj.success:
+                future.set_result(recv_obj.result)
+            else:
+                future.set_exception(RuntimeError(recv_obj.message or "Micro-Extend failed"))
 
     def _handle_open_session_req_output(self, recv_obj):
         future = self.session_futures.get(recv_obj.session_id)
