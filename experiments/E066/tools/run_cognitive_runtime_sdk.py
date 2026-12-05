@@ -37,7 +37,7 @@ def main():
         "source_user_file": "experiments/prompts/user-01.md",
         "runtime_test_plan": [
             {"after_output_tokens": 2, "mode": "append", "token_ids": [101, 102], "operation_id": "append-1"},
-            {"after_output_tokens": 4, "mode": "transient_probe", "token_ids": [103], "operation_id": "probe-1"},
+            {"after_output_tokens": 4, "mode": "transient_probe", "token_ids": [103], "candidate_token_ids": [104, 105], "operation_id": "probe-1"},
             {"after_output_tokens": 6, "mode": "sequence_score", "score_kind": "candidate", "token_ids": [104, 105], "candidate_token_ids": [104, 105], "operation_id": "candidate-score-1"},
             {"after_output_tokens": 8, "mode": "sequence_score", "token_ids": [106, 107], "score_positions": [0, 1], "operation_id": "sequence-score-1"},
             {"after_output_tokens": 10, "mode": "append", "token_ids": [110, 111], "operation_id": "append-2"},
@@ -147,8 +147,13 @@ def main():
         operation_results = getattr(response.choices[0], "cognitive_operation_results", None)
         if not operation_results or len(operation_results) != 5:
             raise RuntimeError(f"expected five operation results in the final response, got {operation_results!r}")
-        if any(not isinstance(item.get("result"), list) for item in operation_results if "score" in item["mode"]):
-            raise RuntimeError(f"score operations did not return numeric results: {operation_results!r}")
+        scored = {item["operation_id"]: item for item in operation_results if item["mode"] in {"transient_probe", "sequence_score"}}
+        for operation_id in ("probe-1", "candidate-score-1", "sequence-score-1"):
+            item = scored.get(operation_id)
+            if item is None or not isinstance(item.get("result"), list) or not item["result"]:
+                raise RuntimeError(f"{operation_id} returned no scores: {operation_results!r}")
+            if any(not isinstance(value, (int, float)) for value in item["result"]):
+                raise RuntimeError(f"{operation_id} returned a non-numeric score: {item!r}")
     if args.scenario in {"error", "failure", "cancel_phase"} and response.choices[0].finish_reason != "abort":
         raise RuntimeError(f"expected operation failure/abort, got {response.choices[0].finish_reason}")
     payload = {

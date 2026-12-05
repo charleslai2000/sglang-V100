@@ -481,6 +481,15 @@ def run_case(name: str, prefix_len: int, delta: list[int], commit: bool):
     )
     error = (candidate_cpu - ref.float()).abs()
     score_error = (input_logprobs - reference_input_logprobs).abs()
+    # Probe/CandidateScore read candidate-token probabilities from the final
+    # position logits after the supplied text. Compare against an independently
+    # recomputed full-sequence EXTEND's final logits.
+    scored_candidate_ids = [104, 105]
+    candidate_log_probs = torch.log_softmax(candidate_cpu[-1], dim=-1)
+    reference_log_probs = torch.log_softmax(ref.float()[-1], dim=-1)
+    candidate_prob_scores = candidate_log_probs[scored_candidate_ids]
+    reference_prob_scores = reference_log_probs[scored_candidate_ids]
+    candidate_probability_error = (candidate_prob_scores - reference_prob_scores).abs()
     full_score_reference = sequence_score_oracle(
         list(tx_ids), name + "-sequence-score-oracle"
     )
@@ -527,6 +536,9 @@ def run_case(name: str, prefix_len: int, delta: list[int], commit: bool):
         "mean_abs_logit_error": mean_error,
         "candidate_score_max_abs_error": float(score_error.max()) if score_error.numel() else 0.0,
         "candidate_score_token_count": len(input_logprobs),
+        "final_candidate_logprob_max_abs_error": float(candidate_probability_error.max()),
+        "final_candidate_logprobs": [float(x) for x in candidate_prob_scores.tolist()],
+        "oracle_final_candidate_logprobs": [float(x) for x in reference_prob_scores.tolist()],
         "sequence_score_max_abs_error": float(sequence_score_error.max()) if sequence_score_error.numel() else 0.0,
         "sequence_score_max_abs_error": float(sequence_score_error.max()) if sequence_score_error.numel() else 0.0,
         "next_token_equal": int(candidate_logits.argmax(-1)[0]) == int(ref.argmax(-1)[0]),

@@ -48,6 +48,16 @@ class MicroExtendResult:
     score_positions: Optional[list[int]] = None
 
 
+def sequence_score_rows(prefix: int, span_stop: int, score_positions):
+    """Map absolute target-token positions to causal input-logprob rows."""
+    rows = []
+    for position in score_positions:
+        if not prefix < position < span_stop:
+            raise ValueError(f"score position {position} is not a scored target in the uncached span")
+        rows.append(position - prefix - 1)
+    return rows
+
+
 class SchedulerMicroExtendExecutor:
     """Serialize same-request operations with normal scheduler Decode work."""
 
@@ -208,6 +218,8 @@ class SchedulerMicroExtendExecutor:
             self._cancel_events[req.rid] = cancel_event
             prefix = int(req.kv.kv_committed_len)
             pending_count = len(req.origin_input_ids) + len(req.output_ids) - prefix
+            # Plan positions index target tokens in the explicit extension;
+            # the pending sampled token is already present in req.output_ids.
             score_positions = tuple(
                 prefix + pending_count + position for position in step.score_positions
             )
@@ -454,11 +466,20 @@ class SchedulerMicroExtendExecutor:
             )
             candidate_ids = tuple(transaction.operation.get("candidate_token_ids", ()))
             score_positions = tuple(transaction.operation.get("score_positions", ()))
-            if scores is not None and candidate_ids:
+            if candidate_ids:
+                if output.next_token_logits is None:
+                    raise RuntimeError("candidate scoring requires final-position logits")
                 log_probs = torch.log_softmax(output.next_token_logits[-1].float(), dim=-1)
                 selected = [float(log_probs[token_id].item()) for token_id in candidate_ids]
-            elif scores is not None:
-                selected = [scores[position - transaction.prefix] for position in score_positions]
+            elif score_positions:
+                if scores is None:
+                    raise RuntimeError("SequenceScore requested but input logprobs are missing")
+                selected = [
+                    scores[row]
+                    for row in sequence_score_rows(
+                        transaction.prefix, transaction.span.stop, score_positions
+                    )
+                ]
             operation_result = {
                 "operation_id": step.operation_id,
                 "mode": step.mode,
@@ -513,7 +534,15 @@ class SchedulerMicroExtendExecutor:
         if len(sampled) != prefix + 1:
             raise RuntimeError(f"request cursor mismatch: sampled={len(sampled)} committed={prefix}")
         additions = tuple(int(t) for t in operation.get("token_ids", ()))
+        candidate_ids = tuple(int(t) for t in operation.get("candidate_token_ids", ()))
         score_positions = tuple(int(p) for p in operation.get("score_positions", ()))
+        if mode is MicroExtendMode.TRANSIENT_PROBE:
+            if not additions:
+                raise ValueError("Probe requires non-empty token_ids text")
+            if not candidate_ids:
+                raise ValueError("Probe requires candidate_token_ids to return conditional probabilities")
+        if mode is MicroExtendMode.SEQUENCE_SCORE and not candidate_ids and not score_positions:
+            raise ValueError("SequenceScore requires candidate_token_ids or score_positions")
         failure_point = operation.get("failure_point")
         tx = MicroExtendTransaction.begin(
             mode,
@@ -559,6 +588,11 @@ class SchedulerMicroExtendExecutor:
             device = model_runner.device
             row = reservation.req_pool_index
             ids = torch.tensor(tx.forward_token_ids, dtype=torch.int64, device=device)
+            # SGLang's input-logprob rows are causal: the hidden state for
+            # input token i predicts input token i+1. The final row predicts
+            # the next token after the supplied span and is not an input-token
+            # score, so its target is an unused placeholder.
+            input_logprob_targets = torch.cat((ids[1:], ids[-1:]))
             seq_len = span.stop
             seq_lens = torch.tensor([seq_len], dtype=torch.int64, device=device)
             from sglang.srt.managers.schedule_batch import ScheduleBatch
@@ -601,7 +635,7 @@ class SchedulerMicroExtendExecutor:
                 extend_start_loc=torch.zeros(1, dtype=torch.int32, device=device),
                 top_logprobs_nums=[0],
                 token_ids_logprobs=[None],
-                extend_input_logprob_token_ids_gpu=ids,
+                extend_input_logprob_token_ids_gpu=input_logprob_targets,
                 temperature=torch.ones((1, 1), dtype=torch.float32, device=device),
                 top_p=torch.ones((1,), dtype=torch.float32, device=device),
                 positions=torch.arange(span.start, span.stop, dtype=torch.int32, device=device),
@@ -718,18 +752,21 @@ class SchedulerMicroExtendExecutor:
             if failure_point == "probe_discard" and mode is MicroExtendMode.TRANSIENT_PROBE:
                 raise RuntimeError("injected failure at Probe Discard")
             selected = []
-            candidate_ids = tuple(int(t) for t in operation.get("candidate_token_ids", ()))
-            if scores is not None and candidate_ids:
+            if mode is MicroExtendMode.TRANSIENT_PROBE and not candidate_ids:
+                raise ValueError("Probe requires candidate_token_ids to return conditional probabilities")
+            if candidate_ids:
+                if output.next_token_logits is None:
+                    raise RuntimeError("candidate scoring requires final-position logits")
                 log_probs = torch.log_softmax(output.next_token_logits[-1].float(), dim=-1)
                 selected = [float(log_probs[token_id].item()) for token_id in candidate_ids]
-            elif scores is not None:
-                for position in score_positions:
-                    if prefix <= position < span.stop:
-                        selected.append(scores[position - prefix])
-                    elif position < prefix:
-                        raise ValueError("score position is not in the uncomputed suffix")
-                    else:
-                        raise ValueError(f"score position {position} was not computed")
+            elif score_positions:
+                if scores is None:
+                    raise RuntimeError("SequenceScore requested but input logprobs are missing")
+                # score_positions identify target-token positions. The causal
+                # predictor is the preceding input token's logprob row.
+                selected = [
+                    scores[row] for row in sequence_score_rows(prefix, span.stop, score_positions)
+                ]
             return MicroExtendResult(mode.value, token_logprobs=selected, score_positions=list(score_positions))
         except BaseException:
             reservation.release()
