@@ -1151,7 +1151,11 @@ class SchedulerBatchResultProcessor:
                     f"cancel={cognitive_runtime.cancel_requested.is_set()} "
                     f"mask_finish={sampling_mask_finish_reason!r}",
                 )
-            if not req.finished() or getattr(req, "cognitive_output_finalized", False):
+            if (
+                cognitive_runtime is None
+                or not req.finished()
+                or getattr(req, "cognitive_output_finalized", False)
+            ):
                 self._handle_finish_state_updated_req(req, batch, result, i, logits_output)
 
             if req.return_logprob:
