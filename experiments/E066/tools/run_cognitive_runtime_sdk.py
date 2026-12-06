@@ -26,6 +26,7 @@ def main():
     parser.add_argument("--user-text", help="Override user message for controlled prompt-length boundary cases")
     parser.add_argument("--rid-file", help="Write the scheduler RID early for an external abort controller")
     parser.add_argument("--hold-pending-ms", type=int, default=0, help="Keep a real transaction reservation pending for an external Abort")
+    parser.add_argument("--pending-double-abort", action="store_true", help="Abort twice only after this RID owns a live pending transaction")
     parser.add_argument(
         "--cancel-at",
         choices=("decode", "paused", "prepare", "forward_in_flight", "readout", "commit", "discard", "resume"),
@@ -109,13 +110,30 @@ def main():
         },
     )
     cancellation = None
-    if args.scenario in {"cancel", "stream"}:
+    if args.scenario in {"cancel", "stream"} or args.pending_double_abort:
         def cancel_request():
             try:
-                time.sleep(12 if args.scenario == "cancel" else 90)
+                if args.pending_double_abort:
+                    tx_path = Path(__import__("os").environ.get("SGLANG_E066_TX_EVIDENCE_FILE", "/tmp/e066_tx_evidence.jsonl"))
+                    deadline = time.monotonic() + args.timeout
+                    while time.monotonic() < deadline:
+                        if tx_path.exists() and any(
+                            json.loads(line).get("rid") == rid
+                            and json.loads(line).get("decision") == "pending"
+                            for line in tx_path.read_text().splitlines()
+                            if line.strip()
+                        ):
+                            break
+                        time.sleep(0.02)
+                    else:
+                        return
+                    time.sleep(0.1)
+                else:
+                    time.sleep(12 if args.scenario == "cancel" else 90)
                 abort_url = args.base_url.rsplit("/v1", 1)[0] + "/abort_request"
                 requests.post(abort_url, json={"rid": rid}, timeout=10)
-                if args.scenario == "cancel":
+                if args.scenario == "cancel" or args.pending_double_abort:
+                    time.sleep(0.05)
                     requests.post(abort_url, json={"rid": rid}, timeout=10)
             except Exception:
                 pass
