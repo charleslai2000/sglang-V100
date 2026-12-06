@@ -310,7 +310,7 @@ class SchedulerMicroExtendExecutor:
             ),
         }
         with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(record) + "\\n")
+            f.write(json.dumps(record) + "\n")
             f.flush()
 
     def discard_pending_cognitive(
@@ -472,7 +472,7 @@ class SchedulerMicroExtendExecutor:
                                 transaction.reservation is not None
                                 and transaction.reservation.owns_temporary_resources
                             ),
-                        }) + "\\n")
+                        }) + "\n")
                         f.flush()
                 hold_ms = int(os.environ.get("SGLANG_E066_HOLD_PENDING_MS", "0"))
                 if hold_ms > 0:
