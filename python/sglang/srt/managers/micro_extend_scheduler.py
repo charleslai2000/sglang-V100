@@ -41,6 +41,7 @@ class PendingCognitiveTransaction:
     prefix: int
     created_at: float
     forward_completed_at: float
+    decision_not_before: float = 0.0
 
 
 @dataclass
@@ -341,6 +342,8 @@ class SchedulerMicroExtendExecutor:
         for transaction in pending:
             req = transaction.req
             runtime = req.cognitive_runtime
+            if time.monotonic() < transaction.decision_not_before:
+                continue
             runtime.safe_point_at = time.monotonic()
             runtime.record(req, "micro_extend_safe_point")
             if runtime.cancel_requested.is_set() or req.to_finish is not None:
@@ -481,8 +484,7 @@ class SchedulerMicroExtendExecutor:
                         }) + "\n")
                         f.flush()
                 hold_ms = int(os.environ.get("SGLANG_E066_HOLD_PENDING_MS", "0"))
-                if hold_ms > 0:
-                    time.sleep(hold_ms / 1000.0)
+                transaction.decision_not_before = time.monotonic() + hold_ms / 1000.0
                 runtime.pending_operation = step.operation_id
                 runtime.phase = runtime.phase.__class__.PAUSED_FOR_MICRO_EXTEND
                 runtime.record(req, f"micro_extend_forward_complete:{step.operation_id}")
