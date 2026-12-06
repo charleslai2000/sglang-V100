@@ -141,9 +141,29 @@ def main():
         return
     if args.scenario == "success":
         ids = response.choices[0].response_token_ids or []
-        append_ids = [101, 102, 110, 111]
-        if ids[-len(append_ids) :] != append_ids:
-            raise RuntimeError(f"committed Append IDs are not present once at the formal-output tail: {append_ids}, observed tail {ids[-8:]}")
+        usage = response.usage.model_dump() if response.usage else None
+        usage_consistent = (
+            usage is not None and usage.get("completion_tokens") == len(ids)
+        )
+        append_sequences = [
+            [101, 102],
+            [110, 111],
+        ]
+        append_positions = []
+        for sequence in append_sequences:
+            positions = [
+                index
+                for index in range(len(ids) - len(sequence) + 1)
+                if ids[index : index + len(sequence)] == sequence
+            ]
+            if len(positions) != 1:
+                raise RuntimeError(
+                    f"expected Append sequence {sequence} exactly once, got {positions}; "
+                    f"id_count={len(ids)}"
+                )
+            append_positions.append(positions[0])
+        if append_positions != sorted(append_positions):
+            raise RuntimeError(f"Append sequences are out of order: {append_positions}")
         operation_results = getattr(response.choices[0], "cognitive_operation_results", None)
         if not operation_results or len(operation_results) != 5:
             raise RuntimeError(f"expected five operation results in the final response, got {operation_results!r}")
@@ -165,12 +185,21 @@ def main():
         "response_token_ids": response.choices[0].response_token_ids,
         "cognitive_operation_results": getattr(response.choices[0], "cognitive_operation_results", None),
         "usage": response.usage.model_dump() if response.usage else None,
+        "usage_consistent_with_response_token_ids": (
+            response.usage is not None
+            and response.usage.completion_tokens == len(response.choices[0].response_token_ids or [])
+        ),
         "response_count": 1,
         "runtime_test_plan": context["runtime_test_plan"],
         "final_after_output_tokens": context["final_after_output_tokens"],
     }
     Path(args.output).write_text(json.dumps(payload, ensure_ascii=False, indent=2))
     print(json.dumps(payload, ensure_ascii=False, indent=2))
+    if args.scenario == "success" and not payload["usage_consistent_with_response_token_ids"]:
+        raise RuntimeError(
+            f"response_token_ids length {len(payload['response_token_ids'] or [])} "
+            f"disagrees with completion Usage {payload['usage']['completion_tokens'] if payload['usage'] else None}"
+        )
 
 
 if __name__ == "__main__":

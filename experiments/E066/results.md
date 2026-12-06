@@ -1,7 +1,24 @@
 # E066 Scheduler request lifecycle — status
 
 ## Verdict
-**NOT ACCEPTED / score oracle unresolved.** The ordinary Abort Finish Handler regression is fixed and the matched plain-Abort V100 run passes strict idle checks. SequenceScore now uses causal target-token alignment, and Probe requires explicit text and candidate IDs; a real same-Req V100 SDK request returned non-empty Probe/CandidateScore/SequenceScore results, completed normally, and did not leak transient input IDs. An independent Teacher Forcing check passed for separate deterministic ModelRunner input, but an exact-token oracle comparison for the SDK scores remains unresolved; no numerical equivalence claim is made for the SDK run.
+**NOT ACCEPTED.** This round fixed the finished-output path so committed Append IDs are published once in order, and the SDK test now checks each Append sequence exactly once. However, the real SDK run still reports an output-token/Usage inconsistency (`response_token_ids` length 1000 versus `Usage.completion_tokens=132` with `max_tokens=128`). Exact scoring input capture also was not active for the successful run; the captured run is incomplete/invalid because it recorded different formal output suffix state than the SDK response reconstruction. No score-oracle equivalence is claimed. Strict resource and normal-completion closeout must be rerun after resolving the output/Usage accounting.
+
+## Output/score targeted closeout — 2026-12-06
+
+### OBSERVED
+- A targeted attempt to remove final `appended_token_ids` emission produced a real SDK response where all four Append IDs were absent. This disproves the assumption that these IDs were already in `req.output_ids`; the experiment was reverted. Baseline final Append emission is required to publish separately tracked committed IDs, and the latest SDK response contains `[101,102]` and `[110,111]` exactly once, in order. No output-streamer code change remains.
+- SDK harness now checks `[101,102]` and `[110,111]` individually for exactly one occurrence and checks their order. Latest real V100 run completed (`finish_reason=length`), included each sequence once at positions 2 and 10, and did not include Probe/Score IDs in response text. `response_token_ids` contained 1000 IDs, while Usage reported 132 completion tokens for `max_tokens=128` (difference 868). The harness records this mismatch and fails the success validation; this is not a pass.
+- Added opt-in scheduler-side JSONL score-input capture including RID, operation ID, exact origin/output/formal/cursor IDs, operation IDs, forward span/IDs, candidates, and score positions. Required-capture mode fails closed if records cannot be written. A real captured V100 SDK run (RID `e066-controller-7e70648d993a4848b701b599ca3a4534`) produced the three operation records: Probe forward `[1608,103]`, CandidateScore `[12091,104,105]`, SequenceScore `[4560,106,107]`; SequenceScore targets `[4499,4500]`. SDK response token IDs for that same RID do not reconstruct the captured exact origin IDs: a Teacher Forcing attempt stopped on exact-ID validation. Local tokenizer reconstruction has the same length (4491) but differs at token index 4462 (`67` vs captured `124902`). Therefore this is a genuine unresolved prompt identity discrepancy, not an oracle score result.
+- Focused output-streamer test collection was attempted but blocked by missing `datasets` (`ModuleNotFoundError`); no dependency was installed. `py_compile` and `git diff --check` passed for modified source/harness at the time of verification.
+
+### INFERRED
+- TokenizerManager derives completion Usage from `len(state.output_ids)` (`tokenizer_manager.py` finalization); Chat Serving copies `content['output_ids']` into the SDK extension (`serving_chat.py`). The observed 132 vs 1000 divergence means the frontend accumulator/return path is inconsistent with the final tokenizer state; the exact mutation/copy point remains unidentified.
+- The current exact-input score capture/oracle path needs one successful same-run capture whose `formal_token_ids`, candidate IDs, forward spans, and score positions validate against the SDK result; prior prompt-token-count-only oracle comparisons remain invalid evidence.
+
+### UNRESOLVED
+- Why `max_tokens=128` yielded `Usage.completion_tokens=132` while `response_token_ids` contained 1000 IDs; fix and reverify token output, stop behavior, and Usage.
+- Complete same-RID exact-context Teacher Forcing comparison. The latest capture shares RID with SDK result, but origin token IDs differ from local tokenizer reconstruction at index 4462. Oracle correctly stops before comparing scores; exact chat-template/prompt identity remains unresolved.
+- Re-run successful completion plus strict Idle resource checks after the output/accounting repair.
 
 ## Scoring closeout — 2026-12-05
 

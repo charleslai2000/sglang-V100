@@ -30,12 +30,15 @@ from sglang.srt.speculative.spec_info import SpeculativeAlgorithm
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sdk-result", required=True)
+    parser.add_argument("--score-inputs", required=True, help="JSONL captured by the E066 SDK run")
     parser.add_argument("--output", default="/tmp/e066_sdk_teacher_forcing.json")
     parser.add_argument("--master-port", type=int, default=29862)
     args = parser.parse_args()
     sdk = json.load(open(args.sdk_result))
     plan = sdk["runtime_test_plan"]
     sdk_ops = {op["operation_id"]: op for op in sdk["cognitive_operation_results"]}
+    captured_rows = [json.loads(line) for line in open(args.score_inputs, encoding="utf-8") if line.strip()]
+    captured = {row["operation_id"]: row for row in captured_rows}
     tok = AutoTokenizer.from_pretrained("/var/tmp/lfm3", trust_remote_code=True)
     system = open("experiments/prompts/system-01.md").read()
     user = open("experiments/prompts/user-01.md").read()
@@ -48,11 +51,19 @@ def main():
     prompt_tokens = list(enc.encodings[0].ids)
     test_prefix = "[FR-N1 | CognitiveReasoning]\n    [Reasoning]\n        [FR-N2 | Infon]\n            [Statement] "
     request_tokens = prompt_tokens + tok.encode(test_prefix, add_special_tokens=False)
-    # Generation has consumed the initial statement-separator whitespace token.
+    # The serving template's final separator is already part of the model-side
+    # prompt encoding; its token is captured below, not guessed from standalone
+    # encoding (which can differ at a special-token boundary).
     request_tokens.append(tok.encode("\n ", add_special_tokens=False)[-1])
     if len(request_tokens) != sdk["usage"]["prompt_tokens"]:
         raise RuntimeError(f"reconstructed scheduler prompt length {len(request_tokens)} != SDK prompt_tokens {sdk['usage']['prompt_tokens']}")
     generated = list(sdk["response_token_ids"])
+    usage_token_count = int(sdk["usage"]["completion_tokens"])
+    response_token_ids_match_usage = len(generated) == usage_token_count
+    if len(request_tokens) != len(prompt_tokens) + len(tok.encode(test_prefix, add_special_tokens=False)) + 1:
+        raise RuntimeError("internal prompt token construction length mismatch")
+    if len(request_tokens) != int(sdk["usage"]["prompt_tokens"]):
+        raise RuntimeError("SDK prompt token count changed after input capture")
 
     server_args = ServerArgs(
         model_path="/var/tmp/lfm3", tokenizer_path="/var/tmp/lfm3", trust_remote_code=True,
@@ -118,7 +129,11 @@ def main():
                 extend_prefix_lens_cpu=[start], extend_seq_lens_cpu=[len(chunk)], extend_logprob_start_lens_cpu=[0],
                 extend_start_loc=torch.zeros(1, dtype=torch.int32, device=device), top_logprobs_nums=[0],
                 token_ids_logprobs=[None],
-                extend_input_logprob_token_ids_gpu=torch.tensor(chunk[1:] + [chunk[-1]], dtype=torch.int64, device=device),
+                extend_input_logprob_token_ids_gpu=torch.tensor(
+                    chunk[1:] + [tokens[end] if end < len(tokens) else chunk[-1]],
+                    dtype=torch.int64,
+                    device=device,
+                ),
                 temperature=torch.ones((1, 1), dtype=torch.float32, device=device),
                 top_p=torch.ones((1,), dtype=torch.float32, device=device),
                 positions=torch.arange(start, end, dtype=torch.int32, device=device),
@@ -147,31 +162,61 @@ def main():
         # per-chunk SWA eviction has already returned out-of-window slots.
         return log_probs.detach().cpu(), input_lps
 
-    # First isolate tokenization and operation plan by rebuilding the exact prompt+generated prefix.
+    if any(row["rid"] != sdk["rid"] for row in captured_rows):
+        raise RuntimeError("captured score inputs contain a different RID")
     scores = {}
     for operation_id in ("probe-1", "candidate-score-1", "sequence-score-1"):
         step = next(x for x in plan if x["operation_id"] == operation_id)
-        boundary = int(step["after_output_tokens"])
-        formal = request_tokens + generated[:boundary]
-        explicit_text = list(step.get("token_ids", ()))
-        # Reproduce scheduler's test-plan determinism: on this CPU-side test
-        # adapter the synthetic prefix beyond the original prompt is generated
-        # from the recorded formal output IDs. Positions before the extension
-        # are still teacher-forced, never sampled from the oracle path.
-        pending = formal[-1:]
-        supplied = formal + explicit_text
+        row = captured[operation_id]
+        if list(row["origin_input_ids"]) != request_tokens:
+            raise RuntimeError(
+                f"captured exact origin IDs differ from tokenizer reconstruction for {operation_id}"
+            )
+        formal = list(row["origin_input_ids"]) + list(row["output_ids"])
+        if list(row["candidate_token_ids"]) != list(step.get("candidate_token_ids", ())):
+            raise RuntimeError(f"candidate IDs differ from SDK plan for {operation_id}")
+        forward_ids = list(row["forward_token_ids"])
+        start, stop = int(row["forward_span"]["start"]), int(row["forward_span"]["stop"])
+        if forward_ids != formal[start:stop] + list(row["operation_token_ids"]):
+            raise RuntimeError(
+                f"captured forward span/token order mismatch for {operation_id}: "
+                f"span={start}:{stop}, forward={forward_ids}"
+            )
+        supplied = formal + list(row["operation_token_ids"])
         oracle_logits, oracle_input = teacher_force(supplied, f"oracle-{operation_id}")
-        if operation_id in {"probe-1", "candidate-score-1"}:
-            candidates = step.get("candidate_token_ids", ())
-            scores[operation_id] = [float(oracle_logits[-1, t].item()) for t in candidates]
+        # The production transaction predicts with the final EXTEND row logits.
+        # Compare raw logits at that exact row before comparing derived scores.
+        raw = oracle_logits[-1]
+        candidate_logits = [float(raw[token_id].item()) for token_id in row["candidate_token_ids"]]
+        if operation_id == "probe-1":
+            scores[operation_id] = [float(torch.log_softmax(raw, dim=-1)[token_id].item()) for token_id in row["candidate_token_ids"]]
+        elif operation_id == "candidate-score-1":
+            # CandidateScore is the causal log probability of each supplied candidate token.
+            target_rows = [len(formal) - 1 + i for i in range(len(row["operation_token_ids"]))]
+            scores[operation_id] = [float(oracle_input[r].item()) for r in target_rows]
         else:
-            targets = step.get("score_positions", ())
-            # SequenceScore relative positions name targets in explicit_text; preceding rows start at formal length - 1.
-            rows = [len(formal) - 1 + int(pos) for pos in targets]
-            scores[operation_id] = [float(oracle_input[row].item()) for row in rows]
-    report = {"rid": sdk["rid"], "prompt_tokens": len(request_tokens), "sdk_completion_tokens": len(generated),
-              "oracle": scores, "sdk": {k: sdk_ops[k]["result"] for k in scores},
-              "max_abs_error": {k: max(abs(a-b) for a,b in zip(sdk_ops[k]["result"],scores[k])) for k in scores}}
+            positions = list(row["score_positions"])
+            relative_positions = list(step.get("score_positions", ()))
+            if not positions or len(positions) != len(relative_positions):
+                raise RuntimeError(f"captured SequenceScore target count differs from plan: {positions}")
+            target_rows = [int(position) - 1 for position in positions]
+            scores[operation_id] = [float(oracle_input[r].item()) for r in target_rows]
+        row["oracle_candidate_logits"] = candidate_logits
+        row["oracle_candidate_scores"] = scores[operation_id]
+    report = {
+        "rid": sdk["rid"],
+        "prompt_tokens": len(request_tokens),
+        "sdk_completion_tokens": len(generated),
+        "usage_completion_tokens": usage_token_count,
+        "response_token_ids_match_usage": response_token_ids_match_usage,
+        "captured_operations": captured,
+        "oracle": scores,
+        "sdk": {k: sdk_ops[k]["result"] for k in scores},
+        "max_abs_error": {
+            k: max(abs(a - b) for a, b in zip(sdk_ops[k]["result"], scores[k]))
+            for k in scores
+        },
+    }
     json.dump(report, open(args.output,"w"), indent=2)
     print(json.dumps(report, indent=2))
 

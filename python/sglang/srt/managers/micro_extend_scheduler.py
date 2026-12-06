@@ -3,6 +3,8 @@
 """Scheduler-owned Micro-Extend operations at a synchronous Decode boundary."""
 from __future__ import annotations
 
+import json
+import os
 import threading
 import time
 from dataclasses import dataclass
@@ -234,6 +236,7 @@ class SchedulerMicroExtendExecutor:
                 "token_ids": step.token_ids,
                 "score_positions": score_positions,
                 "candidate_token_ids": step.candidate_token_ids,
+                "operation_id": step.operation_id,
             }
             try:
                 runtime.raise_if_cancelled()
@@ -544,9 +547,10 @@ class SchedulerMicroExtendExecutor:
         if mode is MicroExtendMode.SEQUENCE_SCORE and not candidate_ids and not score_positions:
             raise ValueError("SequenceScore requires candidate_token_ids or score_positions")
         failure_point = operation.get("failure_point")
+        cursor = RequestTokenCursor(sampled, prefix)
         tx = MicroExtendTransaction.begin(
             mode,
-            RequestTokenCursor(sampled, prefix),
+            cursor,
             append_token_ids=additions,
             score_positions=score_positions,
         )
@@ -588,6 +592,34 @@ class SchedulerMicroExtendExecutor:
             device = model_runner.device
             row = reservation.req_pool_index
             ids = torch.tensor(tx.forward_token_ids, dtype=torch.int64, device=device)
+            evidence_path = os.environ.get("SGLANG_E066_SCORE_INPUTS_FILE")
+            evidence_required = os.environ.get("SGLANG_E066_SCORE_INPUTS_REQUIRED") == "1"
+            if evidence_required and mode is not MicroExtendMode.APPEND and not evidence_path:
+                raise RuntimeError("E066 score input capture is required but no output path is configured")
+            if evidence_path and mode is not MicroExtendMode.APPEND:
+                record = {
+                    "rid": req.rid,
+                    "operation_id": operation.get("operation_id"),
+                    "mode": mode.value,
+                    "origin_input_ids": [int(x) for x in req.origin_input_ids],
+                    "output_ids": [int(x) for x in req.output_ids],
+                    "sampled_pending_token_ids": [int(x) for x in sampled],
+                    "formal_token_ids": [int(x) for x in req.origin_input_ids]
+                    + [int(x) for x in req.output_ids],
+                    "operation_token_ids": list(operation.get("token_ids", ())),
+                    "tx_cursor_token_ids": list(tx.cursor.token_ids),
+                    "forward_span": {"start": span.start, "stop": span.stop},
+                    "forward_token_ids": list(tx.forward_token_ids),
+                    "candidate_token_ids": list(candidate_ids),
+                    "score_positions": list(score_positions),
+                }
+                try:
+                    with open(evidence_path, "a", encoding="utf-8") as evidence_file:
+                        evidence_file.write(json.dumps(record) + "\n")
+                        evidence_file.flush()
+                except OSError:
+                    if evidence_required:
+                        raise
             # SGLang's input-logprob rows are causal: the hidden state for
             # input token i predicts input token i+1. The final row predicts
             # the next token after the supplied span and is not an input-token
