@@ -1068,6 +1068,10 @@ class SchedulerBatchResultProcessor:
                     + [int(token) for token in req.output_ids],
                     "output_ids": [int(token) for token in req.output_ids],
                     "pending_token_id": int(next_token_id[0]),
+                    "pending_token_is_probe_unobserved": not any(
+                        result.get("mode") == "transient_probe"
+                        for result in getattr(req, "cognitive_operation_results", ())
+                    ),
                     "kv_committed_len": int(req.kv.kv_committed_len),
                     "logits": logits_output.next_token_logits[i].detach().float().cpu().tolist(),
                 }
