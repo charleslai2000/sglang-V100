@@ -5,6 +5,25 @@
 
 ## Output/score targeted closeout — 2026-12-06
 
+### Final targeted rerun after fixes
+
+#### OBSERVED
+- Same-RID capture and SDK response for `e066-controller-13a71b203efa47cd978daba898ca5d91` ran on Tesla V100-SXM2-16GB, LFM3 FP16, page_size=1, non-overlap, Radix disabled. Scheduler captured Probe/CandidateScore/SequenceScore formal IDs and operation spans. Captured candidate operation IDs were `[104,105]`; SequenceScore targets were `[4499,4500]` -> `[106,107]`.
+- Append tokens remain present exactly once and in order in the SDK-returned IDs: `[101,102]` at `[2,3]`, `[110,111]` at `[10,11]`. Completion Usage is now exactly 128, and `finish_reason=length`; the server request itself respects `max_tokens=128`.
+- Removed the secondary `appended_token_ids` publication path. Append Commit's `req.output_ids` is now the one formal output source. Scheduler length accounting includes committed Append tokens; Chat Serving caps Cognitive max output budget by the OpenAI max token request.
+- A real same-RID Teacher Forcing run consumed captured `formal_token_ids` and operation spans; prompt reconstruction is no longer used as its input gate. The Oracle completed but did **not** match production scores: max absolute errors Probe=0.53239, CandidateScore=5.06148, SequenceScore=1.75360. These values are discrepancies, not equivalence evidence. The Oracle checks RID, operation IDs, forward IDs, candidate order, target positions, and result cardinality.
+- The initial explanation that mutable tokenizer chunk aliases caused the 1000-ID mismatch was not sufficient: after snapshotting non-incremental chunk IDs, the response still contained 1150 IDs while Usage remained 128. Therefore that edit is not accepted as a root-cause fix and must not be used to claim output reconciliation. Sglext and `response_token_ids` agreed on the same 1150-ID list. The first duplicated/malformed publication boundary remains unresolved.
+- Focused CPU suites passed: 13 tests (`test_cognitive_score_alignment.py`, `test_micro_extend.py`, `test_output_streamer_logprobs.py`). `py_compile` and `git diff --check` passed. Oracle process completed and exited; validation service was stopped and GPU returned to 0 MiB.
+
+#### INFERRED
+- CandidateScore's production path selects causal input-token logprob rows over the candidate operation span, while Probe selects final-position candidate conditional logprobs and SequenceScore selects causal rows at requested target positions. The Oracle encodes those as distinct scoring paths; observed numerical deltas mean at least one forward/logprob alignment or captured-context assumption still differs from the production path.
+- The `response_token_ids`/Usage mismatch is not merely duplicate `appended_token_ids`: Append tokens are unique, but the returned SDK ID list is much longer than the terminal Scheduler/Usage count. Its first divergence must be isolated at Scheduler output snapshots, TokenizerManager response yields, or Chat Serving chunk collection before this output contract can be accepted.
+
+#### UNRESOLVED
+- Locate and correct the earliest point where response token IDs diverge from the same RID's formal `req.output_ids`; validate the entire sequence (order and multiplicity) against Scheduler final output and Usage, under both Append insertion and `max_tokens` enforcement.
+- Resolve the real V100 Teacher Forcing discrepancies for all three scoring semantics against the captured same-RID IDs; do not use direct-runner comparisons from other contexts as a substitute.
+- Run final normal completion followed by strict resource/Idle checks for the repaired build. The runs above verify the service exited and GPU memory returned to zero, but do not replace strict Scheduler owner-level Idle accounting.
+
 ### OBSERVED
 - A targeted attempt to remove final `appended_token_ids` emission produced a real SDK response where all four Append IDs were absent. This disproves the assumption that these IDs were already in `req.output_ids`; the experiment was reverted. Baseline final Append emission is required to publish separately tracked committed IDs, and the latest SDK response contains `[101,102]` and `[110,111]` exactly once, in order. No output-streamer code change remains.
 - SDK harness now checks `[101,102]` and `[110,111]` individually for exactly one occurrence and checks their order. Latest real V100 run completed (`finish_reason=length`), included each sequence once at positions 2 and 10, and did not include Probe/Score IDs in response text. `response_token_ids` contained 1000 IDs, while Usage reported 132 completion tokens for `max_tokens=128` (difference 868). The harness records this mismatch and fails the success validation; this is not a pass.

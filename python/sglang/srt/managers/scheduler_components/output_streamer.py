@@ -586,12 +586,8 @@ class _GenerationStreamAccumulator:
         # Exclude the tokens after stop condition
         output_ids_ = req.output_ids_through_stop
         emitted_ids = list(output_ids_[send_token_offset:])
-        if req.finished():
-            emitted_ids.extend(getattr(req, "appended_token_ids", ()))
         self.output_ids.append(emitted_ids)
-        req.send_token_offset = len(output_ids_) + len(
-            getattr(req, "appended_token_ids", ()) if req.finished() else ()
-        )
+        req.send_token_offset = len(output_ids_)
         runtime = getattr(req, "cognitive_runtime", None)
         if runtime is not None and req.finished():
             runtime.record(req, "final_output_published")
@@ -633,7 +629,6 @@ class _GenerationStreamAccumulator:
                 beam_completion_tokens(beam_output)
                 if beam_output is not None
                 else len(output_ids_)
-                + (len(getattr(req, "appended_token_ids", ())) if req.finished() else 0)
             )
 
             # Collect detailed cache breakdown if available

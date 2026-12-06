@@ -1453,7 +1453,16 @@ class OpenAIServingChat(OpenAIServingBase):
         )
         if request.cognitive_operation is not None:
             operation_request = self._cognitive_operation_contract(request)
-            sampling_params["max_new_tokens"] = operation_request.max_new_tokens
+            # The cognitive contract's output budget is capped by the OpenAI
+            # request budget. Scheduler output accounting includes committed
+            # Append tokens, so this remains a hard ceiling on published IDs.
+            requested_max_tokens = request.max_completion_tokens or request.max_tokens
+            sampling_params["max_new_tokens"] = min(
+                operation_request.max_new_tokens,
+                requested_max_tokens
+                if requested_max_tokens is not None
+                else operation_request.max_new_tokens,
+            )
             sampling_params["temperature"] = operation_request.temperature
             sampling_params["top_p"] = operation_request.top_p
             sampling_params["sampling_seed"] = operation_request.seed

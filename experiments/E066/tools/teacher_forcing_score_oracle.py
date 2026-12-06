@@ -11,7 +11,6 @@ os.environ.setdefault("WORLD_SIZE", "1")
 os.environ.setdefault("LOCAL_RANK", "0")
 
 import torch
-from transformers import AutoTokenizer
 from sglang.srt.server_args import ServerArgs
 from sglang.srt.configs.model_config import ModelConfig
 from sglang.srt.model_executor.model_runner import ModelRunner
@@ -36,34 +35,27 @@ def main():
     args = parser.parse_args()
     sdk = json.load(open(args.sdk_result))
     plan = sdk["runtime_test_plan"]
-    sdk_ops = {op["operation_id"]: op for op in sdk["cognitive_operation_results"]}
+    sdk_result_rows = sdk.get("cognitive_operation_results") or []
+    sdk_ops = {}
+    for item in sdk_result_rows:
+        operation_id = item.get("operation_id")
+        if not operation_id or operation_id in sdk_ops:
+            raise RuntimeError(f"missing or duplicate SDK operation result ID: {operation_id!r}")
+        sdk_ops[operation_id] = item
     captured_rows = [json.loads(line) for line in open(args.score_inputs, encoding="utf-8") if line.strip()]
-    captured = {row["operation_id"]: row for row in captured_rows}
-    tok = AutoTokenizer.from_pretrained("/var/tmp/lfm3", trust_remote_code=True)
-    system = open("experiments/prompts/system-01.md").read()
-    user = open("experiments/prompts/user-01.md").read()
-    enc = tok.apply_chat_template(
-        [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        tokenize=True,
-        add_generation_prompt=True,
-    )
-    # Backend encodings preserve the flattened exact prompt IDs.
-    prompt_tokens = list(enc.encodings[0].ids)
-    test_prefix = "[FR-N1 | CognitiveReasoning]\n    [Reasoning]\n        [FR-N2 | Infon]\n            [Statement] "
-    request_tokens = prompt_tokens + tok.encode(test_prefix, add_special_tokens=False)
-    # The serving template's final separator is already part of the model-side
-    # prompt encoding; its token is captured below, not guessed from standalone
-    # encoding (which can differ at a special-token boundary).
-    request_tokens.append(tok.encode("\n ", add_special_tokens=False)[-1])
-    if len(request_tokens) != sdk["usage"]["prompt_tokens"]:
-        raise RuntimeError(f"reconstructed scheduler prompt length {len(request_tokens)} != SDK prompt_tokens {sdk['usage']['prompt_tokens']}")
-    generated = list(sdk["response_token_ids"])
-    usage_token_count = int(sdk["usage"]["completion_tokens"])
+    if not captured_rows:
+        raise RuntimeError("no Scheduler score-input records were captured")
+    if any(row.get("rid") != sdk.get("rid") for row in captured_rows):
+        raise RuntimeError("Scheduler score-input RID does not match SDK RID")
+    captured = {}
+    for row in captured_rows:
+        operation_id = row.get("operation_id")
+        if not operation_id or operation_id in captured:
+            raise RuntimeError(f"missing or duplicate captured operation ID: {operation_id!r}")
+        captured[operation_id] = row
+    generated = list(sdk.get("response_token_ids") or [])
+    usage_token_count = int((sdk.get("usage") or {}).get("completion_tokens", 0))
     response_token_ids_match_usage = len(generated) == usage_token_count
-    if len(request_tokens) != len(prompt_tokens) + len(tok.encode(test_prefix, add_special_tokens=False)) + 1:
-        raise RuntimeError("internal prompt token construction length mismatch")
-    if len(request_tokens) != int(sdk["usage"]["prompt_tokens"]):
-        raise RuntimeError("SDK prompt token count changed after input capture")
 
     server_args = ServerArgs(
         model_path="/var/tmp/lfm3", tokenizer_path="/var/tmp/lfm3", trust_remote_code=True,
@@ -166,46 +158,85 @@ def main():
         raise RuntimeError("captured score inputs contain a different RID")
     scores = {}
     for operation_id in ("probe-1", "candidate-score-1", "sequence-score-1"):
-        step = next(x for x in plan if x["operation_id"] == operation_id)
-        row = captured[operation_id]
-        if list(row["origin_input_ids"]) != request_tokens:
-            raise RuntimeError(
-                f"captured exact origin IDs differ from tokenizer reconstruction for {operation_id}"
-            )
-        formal = list(row["origin_input_ids"]) + list(row["output_ids"])
-        if list(row["candidate_token_ids"]) != list(step.get("candidate_token_ids", ())):
-            raise RuntimeError(f"candidate IDs differ from SDK plan for {operation_id}")
-        forward_ids = list(row["forward_token_ids"])
+        step = next((x for x in plan if x["operation_id"] == operation_id), None)
+        row = captured.get(operation_id)
+        sdk_item = sdk_ops.get(operation_id)
+        if step is None or row is None or sdk_item is None:
+            raise RuntimeError(f"operation {operation_id} missing from plan, capture, or SDK response")
+        formal = [int(x) for x in row["formal_token_ids"]]
+        origin = [int(x) for x in row["origin_input_ids"]]
+        output_before = [int(x) for x in row["output_ids"]]
+        if formal != origin + output_before:
+            raise RuntimeError(f"{operation_id}: formal IDs are not exactly origin+formal output")
+        operation_ids = [int(x) for x in row["operation_token_ids"]]
+        forward_ids = [int(x) for x in row["forward_token_ids"]]
         start, stop = int(row["forward_span"]["start"]), int(row["forward_span"]["stop"])
-        if forward_ids != formal[start:stop] + list(row["operation_token_ids"]):
+        supplied = formal + operation_ids
+        if not 0 <= start < stop <= len(supplied):
+            raise RuntimeError(f"{operation_id}: invalid forward span {start}:{stop}/{len(supplied)}")
+        cursor_ids = [int(x) for x in row["tx_cursor_token_ids"]]
+        if cursor_ids != formal[-len(cursor_ids) :]:
+            raise RuntimeError(f"{operation_id}: transaction cursor is not the captured formal suffix")
+        if forward_ids != supplied[start:stop]:
             raise RuntimeError(
-                f"captured forward span/token order mismatch for {operation_id}: "
-                f"span={start}:{stop}, forward={forward_ids}"
+                f"{operation_id}: forward IDs mismatch: span={start}:{stop}, "
+                f"captured={forward_ids}, expected={supplied[start:stop]}"
             )
-        supplied = formal + list(row["operation_token_ids"])
-        oracle_logits, oracle_input = teacher_force(supplied, f"oracle-{operation_id}")
-        # The production transaction predicts with the final EXTEND row logits.
-        # Compare raw logits at that exact row before comparing derived scores.
-        raw = oracle_logits[-1]
-        candidate_logits = [float(raw[token_id].item()) for token_id in row["candidate_token_ids"]]
-        if operation_id == "probe-1":
-            scores[operation_id] = [float(torch.log_softmax(raw, dim=-1)[token_id].item()) for token_id in row["candidate_token_ids"]]
-        elif operation_id == "candidate-score-1":
-            # CandidateScore is the causal log probability of each supplied candidate token.
-            target_rows = [len(formal) - 1 + i for i in range(len(row["operation_token_ids"]))]
-            scores[operation_id] = [float(oracle_input[r].item()) for r in target_rows]
+        candidate_ids = [int(x) for x in row["candidate_token_ids"]]
+        if candidate_ids != [int(x) for x in step.get("candidate_token_ids", ())]:
+            raise RuntimeError(f"{operation_id}: candidate IDs/order differ from operation plan")
+        targets = [int(x) for x in row["score_positions"]]
+        sdk_targets = [int(x) for x in sdk_item.get("score_positions", ())]
+        if targets != sdk_targets:
+            raise RuntimeError(f"{operation_id}: captured targets {targets} != SDK targets {sdk_targets}")
+        if operation_id == "sequence-score-1":
+            expected_targets = list(range(len(formal), len(formal) + len(operation_ids)))
+            if targets != expected_targets:
+                raise RuntimeError(f"{operation_id}: targets {targets} != explicit operation positions {expected_targets}")
+        oracle_log_probs, oracle_input = teacher_force(supplied, f"oracle-{operation_id}")
+        # CandidateScore/Probe each use the terminal distribution of precisely
+        # their captured formal+operation input; SequenceScore uses only causal
+        # target-token logprobs at the recorded absolute positions.
+        if operation_id in {"probe-1", "candidate-score-1"}:
+            if not candidate_ids or len(candidate_ids) != len(sdk_item.get("result") or []):
+                raise RuntimeError(f"{operation_id}: candidate/result cardinality mismatch")
+            if operation_id == "candidate-score-1":
+                if candidate_ids != operation_ids:
+                    raise RuntimeError(
+                        f"{operation_id}: CandidateScore IDs/order differ from the scored span"
+                    )
+                if len(candidate_ids) > len(oracle_input):
+                    raise RuntimeError(f"{operation_id}: candidate span is outside causal logprob rows")
+                scores[operation_id] = [
+                    float(oracle_input[index].item())
+                    for index in range(len(candidate_ids))
+                ]
+            else:
+                scores[operation_id] = [
+                    float(oracle_log_probs[0, token_id].item())
+                    for token_id in candidate_ids
+                ]
+            row["oracle_candidate_logits"] = [
+                float(torch.log_softmax(oracle_log_probs[0], dim=-1)[token_id].item())
+                for token_id in candidate_ids
+            ]
         else:
-            positions = list(row["score_positions"])
-            relative_positions = list(step.get("score_positions", ()))
-            if not positions or len(positions) != len(relative_positions):
-                raise RuntimeError(f"captured SequenceScore target count differs from plan: {positions}")
-            target_rows = [int(position) - 1 for position in positions]
-            scores[operation_id] = [float(oracle_input[r].item()) for r in target_rows]
-        row["oracle_candidate_logits"] = candidate_logits
-        row["oracle_candidate_scores"] = scores[operation_id]
+            if not targets or len(targets) != len(sdk_item.get("result") or []):
+                raise RuntimeError(f"{operation_id}: target/result cardinality mismatch")
+            if any(position <= 0 or position >= len(supplied) for position in targets):
+                raise RuntimeError(f"{operation_id}: target outside teacher-forced inputs: {targets}")
+            target_ids = [supplied[position] for position in targets]
+            row["target_token_ids"] = target_ids
+            scores[operation_id] = [
+                float(oracle_input[position - 1].item()) for position in targets
+            ]
+        sdk_values = sdk_item.get("result")
+        if not isinstance(sdk_values, list) or len(sdk_values) != len(scores[operation_id]):
+            raise RuntimeError(f"{operation_id}: SDK score count does not match oracle result")
+        row["oracle_scores"] = scores[operation_id]
     report = {
         "rid": sdk["rid"],
-        "prompt_tokens": len(request_tokens),
+        "formal_token_counts": {key: len(value["formal_token_ids"]) for key, value in captured.items()},
         "sdk_completion_tokens": len(generated),
         "usage_completion_tokens": usage_token_count,
         "response_token_ids_match_usage": response_token_ids_match_usage,

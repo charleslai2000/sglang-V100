@@ -444,8 +444,6 @@ class SchedulerMicroExtendExecutor:
             req.output_ids.append(token_id)
             req.refresh_fill_ids()
             runtime.appended_tokens.extend(additions)
-            req.appended_token_ids = getattr(req, "appended_token_ids", [])
-            req.appended_token_ids.extend(additions)
             runtime.operation_seq += 1
             runtime.record(req, f"append_commit:{runtime.operation_seq}")
             operation_result = {
@@ -743,8 +741,6 @@ class SchedulerMicroExtendExecutor:
                 if internal:
                     runtime = req.cognitive_runtime
                     runtime.appended_tokens.extend(additions)
-                    req.appended_token_ids = getattr(req, "appended_token_ids", [])
-                    req.appended_token_ids.extend(additions)
                     runtime.phase = runtime.phase.__class__.RESUME_DECODE
                     runtime.operation_seq += 1
                     runtime.record(req, f"append_commit:{runtime.operation_seq}")

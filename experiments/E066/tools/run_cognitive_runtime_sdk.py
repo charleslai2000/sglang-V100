@@ -142,8 +142,14 @@ def main():
     if args.scenario == "success":
         ids = response.choices[0].response_token_ids or []
         usage = response.usage.model_dump() if response.usage else None
+        expected_max_tokens = min(
+            context["final_after_output_tokens"],
+            request_kwargs["max_tokens"],
+        )
         usage_consistent = (
-            usage is not None and usage.get("completion_tokens") == len(ids)
+            usage is not None
+            and usage.get("completion_tokens") == len(ids)
+            and len(ids) <= expected_max_tokens
         )
         append_sequences = [
             [101, 102],
@@ -188,6 +194,8 @@ def main():
         "usage_consistent_with_response_token_ids": (
             response.usage is not None
             and response.usage.completion_tokens == len(response.choices[0].response_token_ids or [])
+            and len(response.choices[0].response_token_ids or [])
+            <= min(context["final_after_output_tokens"], request_kwargs["max_tokens"])
         ),
         "response_count": 1,
         "runtime_test_plan": context["runtime_test_plan"],
@@ -198,7 +206,9 @@ def main():
     if args.scenario == "success" and not payload["usage_consistent_with_response_token_ids"]:
         raise RuntimeError(
             f"response_token_ids length {len(payload['response_token_ids'] or [])} "
-            f"disagrees with completion Usage {payload['usage']['completion_tokens'] if payload['usage'] else None}"
+            f"disagrees with completion Usage {payload['usage']['completion_tokens'] if payload['usage'] else None} "
+            f"or exceeds the effective completion budget "
+            f"{min(context['final_after_output_tokens'], request_kwargs['max_tokens'])}"
         )
 
 

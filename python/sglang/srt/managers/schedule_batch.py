@@ -1675,8 +1675,18 @@ class Req(ReqDllmMixin):
         return self.finished_reason is not None
 
     def next_output_finishes_by_length(self) -> bool:
-        # Whether committing one more output token reaches max_new_tokens
-        return len(self.output_ids) + 1 >= self.sampling_params.max_new_tokens
+        # Whether committing one more output token reaches max_new_tokens.
+        # Cognitive Append tokens are formal output too, even though an Append
+        # Commit can atomically add a block larger than one sampled token.
+        pending_append_tokens = len(
+            getattr(self.cognitive_runtime, "appended_tokens", ())
+        )
+        return (
+            len(self.output_ids)
+            + pending_append_tokens
+            + 1
+            >= self.sampling_params.max_new_tokens
+        )
 
     @property
     def extend_len(self) -> int:
@@ -2061,7 +2071,11 @@ class Req(ReqDllmMixin):
             self._cap_finished_len_at_max_new_tokens()
             return
 
-        if len(self.output_ids) >= self.sampling_params.max_new_tokens:
+        if (
+            len(self.output_ids)
+            + len(getattr(cognitive_runtime, "appended_tokens", ()))
+            >= self.sampling_params.max_new_tokens
+        ):
             if (
                 cognitive_runtime is not None
                 and cognitive_runtime.phase
@@ -2073,7 +2087,9 @@ class Req(ReqDllmMixin):
             self.finished_reason = FINISH_LENGTH(
                 length=self.sampling_params.max_new_tokens
             )
-            self.finished_len = self.sampling_params.max_new_tokens
+            self.finished_len = min(
+                len(self.output_ids), self.sampling_params.max_new_tokens
+            )
             return
 
         if self.grammar is not None and self.grammar.is_terminated():
