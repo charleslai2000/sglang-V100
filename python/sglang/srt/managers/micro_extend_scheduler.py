@@ -96,6 +96,149 @@ class SchedulerMicroExtendExecutor:
         with self._lock:
             self._batch_reqs.update((req.rid, req) for req in batch.reqs)
 
+    def _synchronize_batch_after_append(self, req) -> None:
+        """Make the next non-overlap Decode start at the committed KV boundary."""
+        target_len = int(req.kv.kv_committed_len)
+        batches = []
+        seen = set()
+        for batch in (self.scheduler.running_batch, self.scheduler.last_batch):
+            if batch is None or id(batch) in seen or not batch.spec_algorithm.is_none():
+                continue
+            seen.add(id(batch))
+            try:
+                index = next(i for i, item in enumerate(batch.reqs) if item.rid == req.rid)
+            except StopIteration:
+                continue
+            if batch.seq_lens is None or batch.seq_lens_cpu is None:
+                raise RuntimeError("Append Commit found a batch without concrete sequence lengths")
+            current = int(batch.seq_lens_cpu[index].item())
+            if current > target_len:
+                raise RuntimeError(
+                    f"Append Commit cannot move batch length backwards: batch={current}, KV={target_len}"
+                )
+            seq_lens = batch.seq_lens.clone()
+            seq_lens[index] = target_len
+            batch.seq_lens = seq_lens
+            seq_lens_cpu = batch.seq_lens_cpu.clone()
+            seq_lens_cpu[index] = target_len
+            batch.seq_lens_cpu = seq_lens_cpu
+            if batch.orig_seq_lens is not None:
+                orig_seq_lens = batch.orig_seq_lens.clone()
+                orig_seq_lens[index] = target_len
+                batch.orig_seq_lens = orig_seq_lens
+            batch.seq_lens_sum = int(seq_lens_cpu.sum().item())
+            batches.append(
+                {
+                    "forward_mode": batch.forward_mode.name,
+                    "index": index,
+                    "old_seq_len": current,
+                    "new_seq_len": target_len,
+                }
+            )
+        if not batches:
+            raise RuntimeError("Append Commit did not find the owning live ScheduleBatch")
+        if any(item["new_seq_len"] != target_len for item in batches):
+            raise RuntimeError("Append Commit failed to synchronize owning batch sequence length")
+        path = os.environ.get("SGLANG_E066_BATCH_STATE_FILE")
+        if path:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(
+                    json.dumps(
+                        {
+                            "rid": req.rid,
+                            "stage": "append_batch_sync",
+                            "target_len": target_len,
+                            "batches": batches,
+                        }
+                    )
+                    + "\n"
+                )
+                f.flush()
+
+    def capture_batch_state(self, req, stage, *, transaction=None, forward_batch=None):
+        """Opt-in E066 evidence for Req/batch/forward cursor alignment."""
+        path = os.environ.get("SGLANG_E066_BATCH_STATE_FILE")
+        if not path or getattr(req, "cognitive_runtime", None) is None:
+            return
+
+        def values(tensor):
+            return None if tensor is None else tensor.detach().cpu().tolist()
+
+        batches = []
+        seen = set()
+        for name, batch in (
+            ("running", self.scheduler.running_batch),
+            ("last", self.scheduler.last_batch),
+            ("current", self.scheduler.cur_batch_for_debug),
+        ):
+            if batch is None or id(batch) in seen:
+                continue
+            seen.add(id(batch))
+            try:
+                index = next(i for i, item in enumerate(batch.reqs) if item.rid == req.rid)
+            except StopIteration:
+                continue
+            batches.append({
+                "name": name,
+                "forward_mode": getattr(batch.forward_mode, "name", str(batch.forward_mode)),
+                "req_pool_indices": values(batch.req_pool_indices),
+                "seq_lens": values(batch.seq_lens),
+                "seq_lens_cpu": values(batch.seq_lens_cpu),
+                "orig_seq_lens": values(batch.orig_seq_lens),
+                "input_ids": values(batch.input_ids),
+                "out_cache_loc": values(batch.out_cache_loc),
+                "req_index": index,
+            })
+        row = req.kv.req_pool_idx
+        prefix = int(req.kv.kv_committed_len)
+        record = {
+            "rid": req.rid,
+            "stage": stage,
+            "req": {
+                "origin_len": len(req.origin_input_ids),
+                "output_len": len(req.output_ids),
+                "seqlen": req.seqlen,
+                "kv_committed_len": prefix,
+                "kv_allocated_len": int(req.kv.kv_allocated_len),
+                "already_computed": int(req.already_computed),
+                "extend_end": int(req.extend_end),
+                "req_pool_idx": row,
+            },
+            "transaction": None if transaction is None else {
+                "prefix": int(transaction.prefix),
+                "span": {
+                    "start": int(transaction.span.start),
+                    "stop": int(transaction.span.stop),
+                },
+                "operation_ids": list(transaction.operation.get("token_ids", ())),
+                "forward_token_ids": list(transaction.tx.forward_token_ids),
+                "sampled_token_id": (
+                    None if transaction.result.next_token_ids is None
+                    else int(transaction.result.next_token_ids[0].item())
+                ),
+                "temporary_req_pool_idx": transaction.reservation.req_pool_index,
+                "allocated_kv_indices": values(transaction.reservation.allocated_indices),
+            },
+            "forward": None if forward_batch is None else {
+                "input_ids": values(forward_batch.input_ids),
+                "positions": values(forward_batch.positions),
+                "seq_lens": values(forward_batch.seq_lens),
+                "orig_seq_lens": values(forward_batch.orig_seq_lens),
+                "req_pool_indices": values(forward_batch.req_pool_indices),
+                "out_cache_loc": values(forward_batch.out_cache_loc),
+                "extend_prefix_lens": values(forward_batch.extend_prefix_lens),
+                "extend_seq_lens": values(forward_batch.extend_seq_lens),
+            },
+            "live_row_kv_at_committed": (
+                None if row is None or prefix >= self.scheduler.req_to_token_pool.req_to_token.shape[1]
+                else int(self.scheduler.req_to_token_pool.req_to_token[row, prefix].item())
+            ),
+            "batches": batches,
+        }
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record) + "\n")
+            f.flush()
+
     def after_batch_result(self, batch):
         responses = []
         with self._lock:
@@ -435,6 +578,7 @@ class SchedulerMicroExtendExecutor:
             if result.next_token_ids is None:
                 raise RuntimeError("normal sampler returned no Append token")
             token_id = int(result.next_token_ids[0].item())
+            self.capture_batch_state(req, "append_commit_before", transaction=transaction)
             transaction.reservation.commit(req=req, forward_span=transaction.span)
             additions = tuple(transaction.operation.get("token_ids", ()))
             req.output_ids.extend(additions)
@@ -443,7 +587,9 @@ class SchedulerMicroExtendExecutor:
             req.already_computed = req.extend_end = transaction.span.stop
             req.output_ids.append(token_id)
             req.refresh_fill_ids()
+            self._synchronize_batch_after_append(req)
             runtime.appended_tokens.extend(additions)
+            self.capture_batch_state(req, "append_commit_after", transaction=transaction)
             runtime.operation_seq += 1
             runtime.record(req, f"append_commit:{runtime.operation_seq}")
             operation_result = {
@@ -675,6 +821,20 @@ class SchedulerMicroExtendExecutor:
             fwd.kv_index_translator = model_runner.kv_index_translator
             fwd.kv_loc_plan = model_runner.kv_index_translator.own_plan(fwd)
             fwd.kv_loc_plan.bind(fwd, model_runner.kv_index_translator)
+            if mode is MicroExtendMode.APPEND:
+                self.capture_batch_state(
+                    req,
+                    "append_forward",
+                    transaction=type("AppendSnapshot", (), {
+                        "prefix": prefix,
+                        "span": span,
+                        "operation": operation,
+                        "tx": tx,
+                        "result": type("ForwardResult", (), {"next_token_ids": None})(),
+                        "reservation": reservation,
+                    })(),
+                    forward_batch=fwd,
+                )
             cancel_after_ms = operation.get("cancel_after_ms")
             if internal and cancel_after_ms is not None:
                 def inject_cancel():
@@ -738,6 +898,7 @@ class SchedulerMicroExtendExecutor:
                 req.already_computed = req.extend_end = span.stop
                 req.output_ids.append(token_id)
                 req.refresh_fill_ids()
+                self._synchronize_batch_after_append(req)
                 if internal:
                     runtime = req.cognitive_runtime
                     runtime.appended_tokens.extend(additions)

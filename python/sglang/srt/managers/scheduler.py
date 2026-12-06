@@ -15,6 +15,7 @@
 
 import dataclasses
 import faulthandler
+import json
 import logging
 import math
 import os
@@ -4641,6 +4642,11 @@ class Scheduler(
 
         # Update batch tensors
         batch.prepare_for_decode()
+        for req in batch.reqs:
+            if getattr(req, "cognitive_runtime", None) is not None:
+                self.micro_extend_executor.capture_batch_state(
+                    req, "scheduler_prepare_decode_after_append"
+                )
         return batch
 
     def record_batch_in_overlap(self, batch: ScheduleBatch):
@@ -5406,6 +5412,41 @@ class Scheduler(
                     self.invariant_checker._report_leak(
                         "pool-bytes", "\n".join(byte_violations)
                     )
+                evidence_path = os.environ.get("SGLANG_E066_IDLE_EVIDENCE_FILE")
+                if evidence_path:
+                    stats = self.pool_stats_observer.get_pool_stats()
+                    full_uncached, swa_uncached = self.invariant_checker._get_total_uncached_sizes()
+                    full_leak, full_msg = self.invariant_checker._check_full_pool(
+                        stats, uncached=full_uncached
+                    )
+                    swa_leak, swa_msg = (
+                        self.invariant_checker._check_swa_pool(stats, uncached=swa_uncached)
+                        if self.invariant_checker.is_hybrid_swa else (False, "")
+                    )
+                    mamba_leak, mamba_msg = (
+                        self.invariant_checker._check_mamba_pool(stats)
+                        if self.invariant_checker.is_hybrid_ssm else (False, "")
+                    )
+                    row_total = self.req_to_token_pool.size + self.req_to_token_pool.pre_alloc_size
+                    row_available = len(self.req_to_token_pool.free_slots)
+                    session_rows = self.pool_stats_observer.session_held_req_count()
+                    record = {
+                        "fully_idle": self.is_fully_idle(),
+                        "full": {"leak": full_leak, "message": full_msg},
+                        "swa": {"leak": swa_leak, "message": swa_msg},
+                        "mamba": {"leak": mamba_leak, "message": mamba_msg},
+                        "req_rows": {
+                            "available": row_available,
+                            "session_held": session_rows,
+                            "total": row_total,
+                            "conserved": row_available + session_rows == row_total,
+                        },
+                        "byte_violations": byte_violations,
+                        "strict_idle_check_enabled": True,
+                    }
+                    with open(evidence_path, "a", encoding="utf-8") as evidence_file:
+                        evidence_file.write(json.dumps(record) + "\n")
+                        evidence_file.flush()
 
             # tree cache sanity check
             self.invariant_checker._check_tree_cache()

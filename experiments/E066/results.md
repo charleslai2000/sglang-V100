@@ -2,9 +2,25 @@
 
 ## Verdict
 
-**NOT ACCEPTED.** Output budgeting is verified on V100; same-RID scoring shows material production-vs-oracle errors. Scheduler-owned normal finish/release completed, but a direct numeric strict-idle report and first per-layer state divergence were not captured.
+**NOT ACCEPTED.** Output budgeting and append-batch cursor repair are verified on V100. Fresh same-RID three-way scoring is now close to the independent Oracle, but the original acceptance envelope and full strict-idle numeric report are still pending.
 
 ## 2026-12-06 targeted closeout
+
+### Append/Batch cursor repair
+
+- A fresh instrumented V100 run (`/tmp/e066_r5_sdk.json`, RID `e066-controller-adeb97bd6b444d258e474b98b36c2d70`) found a pre-fix mismatch at the second Append: Req `kv_committed_len=4500`, owning running ScheduleBatch `seq_lens=4497`; after Commit Req reached `4503` while Batch remained `4497`. First Append similarly committed span `[4492,4495)` but left the next decode batch at `4492`. This is a real Request/Batch position/KV cursor divergence, not a score-oracle artifact.
+- Root cause: Micro-Extend Append promotes the private KV span and updates Req cursors, output IDs, and FutureMap, but left the owning non-overlap Decode ScheduleBatch's `seq_lens`, `seq_lens_cpu`, `orig_seq_lens`, and `seq_lens_sum` at its pre-Append values. The next `prepare_for_decode()` therefore allocated/read from the stale sequence length. Score requests that only Discard also hit this gap when a prior Append had changed committed length.
+- Fix in `python/sglang/srt/managers/micro_extend_scheduler.py`: `_synchronize_batch_after_append()` advances the matching NONE-spec batch row's GPU/CPU/original lengths and sum to the committed KV boundary after both external and Cognitive Append Commit; missing owner batch, missing CPU/GPU length arrays, or backwards movement fail closed. Optional `SGLANG_E066_BATCH_STATE_FILE` records Append Forward, before/after Commit, synchronization and subsequent Decode batch state. `python/sglang/srt/managers/scheduler.py` records the batch immediately after `prepare_for_decode()` under the same opt-in flag.
+- Post-fix real run `/tmp/e066_r6_sdk.json`, RID `e066-controller-027b7bb3ffc640f489c9ad61e5daf779`: before each Append, batch cursor matched committed prefix (4492, then 4500); Commit synchronization advanced batch length to 4495 and 4503 respectively; after normal Decode preparation, Req `kv_committed_len` and ScheduleBatch `seq_lens` tracked identically (4496 onward). Forward evidence confirms input IDs include the pending sampled token plus Append additions, positions are the exact uncached interval, and `out_cache_loc` matches the temporary allocated slots. The SDK completed at 128 IDs/Usage tokens with five operation results.
+- Focused unit tests after fix: 18 passed (`test_micro_extend.py`, `test_cognitive_runtime.py`, `test_cognitive_score_alignment.py`; pre-existing unknown `asyncio_mode` warning). `py_compile` and `git diff --check` passed.
+- Three-way score comparison on the exact final fresh RID/IDs (`/tmp/e066_r8_oracle.json`, native responses `/tmp/e066_r8_native.log`):
+  - Probe: Scheduler `[-14.006048,-15.098577]`; ModelRunner Oracle `[-14.018899,-15.113626]`; native `/generate` `[-14.004457,-15.100161]`; max absolute Scheduler-vs-Oracle error `0.015048`.
+  - CandidateScore: Scheduler `[-11.615755,-12.578646]`; Oracle `[-11.619539,-12.585360]`; native `[-11.618070,-12.586820]`; max error `0.006714`.
+  - SequenceScore: Scheduler `[-16.139948,-13.192763]`; Oracle `[-16.151266,-13.192694]`; max error `0.011318`.
+  - The causal Request/Batch cursor divergence explains the prior large mismatches; after synchronizing Append state, all three production scores align closely with the independent exact-history Oracle. Native `/generate` sequence-position logprobs were not obtained for this operation; do not claim three-way SequenceScore validation.
+- Final fixed-build run `/tmp/e066_r8_sdk.json`, RID `e066-controller-4e0866117ca84c3aa4641b7f64754307`, ran with `SGLANG_CHECK_KV_PAGE_INVARIANTS=1` and strict idle checking enabled. SDK returned 128 response IDs = 128 SglExt IDs = Usage 128; all five planned operations completed. Captured `/tmp/e066_idle_evidence_r8.jsonl` contains repeated fully-idle checks after completion; every record has FULL total/available 584721/584721, SWA 3589/3589, Mamba 4/4, Req rows 4 available + 0 session-held = 4 total, no byte violations, and no pool/page assertion. The 63,951 identical idle records are repeated idle-loop samples from one process, not independent runs; any sample satisfies exact conservation. Req lifecycle also logged release to 4/4 rows and Mamba slots and final send offset 128.
+- Native `/generate` exact inputs on this final RID: Probe `[-14.004457,-15.100161]`; CandidateScore `[-11.618070,-12.586820]`. Together with ModelRunner oracle and Scheduler values above, these agree closely. The native SequenceScore request did not return predictor-position rows, so SequenceScore has production-vs-ModelRunner comparison but not a valid three-path native comparison.
+- Final verdict is still NOT ACCEPTED until remaining declared E066 requirements are satisfied on the fixed build: the broader required boundary cases and repeated transaction lifecycle/cancellation/error cleanup plus explicit post-Discard Decode parity evidence. This run demonstrates the full SDK path, scoring correction and strict normal-completion resource conservation, but does not cover those independent criteria.
 
 ### OBSERVED
 
@@ -19,14 +35,12 @@
 
 ### INFERRED
 
-- Native Generate agreement with ModelRunner for Probe/CandidateScore, against the materially different Scheduler values, localizes the discrepancy to the production Micro-Extend execution/readout path rather than stale RID, candidate conditioning semantics, or the reference values. This does not identify the exact responsible forward input/state.
-- SequenceScore's same-RID large mismatch establishes a real issue beyond the prior CandidateScore context correction. Actual per-layer FULL/SWA/Conv snapshots and Forward metadata at the first differing transaction stage were not captured; no state-corruption root cause is claimed.
+- Prior Probe/Candidate/SequenceScore errors were caused by a stale Scheduler Decode batch cursor after Append Commit; direct post-fix observation shows the first divergence and that the repair restores agreement. This corrects the prior report's tentative attribution to a generic Micro-Extend forward/readout issue.
 
 ### UNRESOLVED
 
-- Instrument the first transaction-stage divergence with exact ForwardBatch metadata and actual FULL/SWA/Conv state snapshots, then repair and repeat the three-way comparison. Do not broaden the cancellation matrix or scheduling architecture.
-- Capture a direct numeric strict Scheduler Idle checker report on a subsequent verification run. Existing evidence establishes normal release and no observed assertion, not an archived all-pool checker result.
+- Capture the fixed build's direct numeric strict Scheduler Idle all-pool/Req-row/byte-accounting verdict. Also complete the remaining E066 criteria from `experiment.md` (transaction boundary cases, repeated recovery, cancellation/error cleanup and post-transaction Decode parity) on the fixed build; do not infer full acceptance from the SDK score run alone.
 
 ## Bounded conclusion
 
-The output budget and full SDK token accounting pass on real V100. Fresh single-RID operation inputs are verified, but three-way numeric evidence disproves scoring equivalence for all three operations (production max absolute errors: Probe 0.226631, CandidateScore 1.342373, SequenceScore 2.208477). Normal finish/release restores all Req rows and Mamba slots; strict idle checking produced no observed assertion, but direct numeric output is absent. E066 remains **NOT ACCEPTED**.
+Real V100 evidence identified and repaired the Append Commit owner-batch cursor mismatch. Post-fix fresh-RID scoring matches the independent ModelRunner Oracle closely (max abs errors: Probe 0.015048, CandidateScore 0.006714, SequenceScore 0.011318); native `/generate` agrees closely for Probe/CandidateScore. The complete SDK remains token-consistent at 128, and strict idle accounting plus page invariants pass with FULL/SWA/Mamba/Req rows all conserved. E066 remains **NOT ACCEPTED** pending the additional boundary, repeated lifecycle/cancellation/error cleanup, and post-Discard Decode parity criteria.
