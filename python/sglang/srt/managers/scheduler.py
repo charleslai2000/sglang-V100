@@ -2049,8 +2049,24 @@ class Scheduler(
             # Receive requests first, then resolve any temporary Micro-Extend
             # ownership before selecting or launching the next Decode batch.
             self.ingest_requests()
+            # A pending c1 Micro-Extend transaction retains the owning Req and
+            # Decode batch. Keep the gate raised across this intake pass; the
+            # transaction may resolve below only after all AbortReqs received
+            # in the same pass have been applied.
+            pending_micro_extend_at_intake = bool(
+                getattr(
+                    getattr(self, "micro_extend_executor", None),
+                    "pending_cognitive",
+                    {},
+                )
+            )
             self.process_pending_micro_extend_cancellations()
             self.resolve_pending_micro_extend_transactions()
+            if pending_micro_extend_at_intake and not getattr(
+                getattr(self, "micro_extend_executor", None), "pending_cognitive", {}
+            ):
+                time.sleep(0.001)
+                continue
             if getattr(
                 getattr(self, "micro_extend_executor", None), "pending_cognitive", {}
             ):
