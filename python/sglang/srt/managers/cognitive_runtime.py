@@ -183,6 +183,9 @@ class CognitiveRuntimeState:
             "operation_seq": self.operation_seq,
             "phase": self.phase.value,
             "finished_reason": repr(getattr(req, "finished_reason", None)),
+            "output_ids_len": len(getattr(req, "output_ids", ())),
+            "finished_len": getattr(req, "finished_len", None),
+            "send_token_offset": getattr(req, "send_token_offset", None),
             "to_finish": repr(getattr(req, "to_finish", None)),
             "req_finished": bool(
                 getattr(req, "finished_reason", None) is not None

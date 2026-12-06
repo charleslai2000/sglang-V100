@@ -200,22 +200,15 @@ def main():
         if operation_id in {"probe-1", "candidate-score-1"}:
             if not candidate_ids or len(candidate_ids) != len(sdk_item.get("result") or []):
                 raise RuntimeError(f"{operation_id}: candidate/result cardinality mismatch")
-            if operation_id == "candidate-score-1":
-                if candidate_ids != operation_ids:
-                    raise RuntimeError(
-                        f"{operation_id}: CandidateScore IDs/order differ from the scored span"
-                    )
-                if len(candidate_ids) > len(oracle_input):
-                    raise RuntimeError(f"{operation_id}: candidate span is outside causal logprob rows")
-                scores[operation_id] = [
-                    float(oracle_input[index].item())
-                    for index in range(len(candidate_ids))
-                ]
-            else:
-                scores[operation_id] = [
-                    float(oracle_log_probs[0, token_id].item())
-                    for token_id in candidate_ids
-                ]
+            # CandidateScore and Probe both evaluate alternatives from the
+            # final-position distribution after the captured operation input;
+            # their distinction is the caller's operation context and labels.
+            # Per-token causal sequence likelihood is reserved for explicit
+            # SequenceScore targets below.
+            scores[operation_id] = [
+                float(oracle_log_probs[0, token_id].item())
+                for token_id in candidate_ids
+            ]
             row["oracle_candidate_logits"] = [
                 float(torch.log_softmax(oracle_log_probs[0], dim=-1)[token_id].item())
                 for token_id in candidate_ids

@@ -2700,14 +2700,12 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
                             "meta_info": meta_info,
                         }
                     else:
-                        # Defer text rebuilding, but keep token IDs as a stable
-                        # per-chunk snapshot. Downstream Chat Serving stores
-                        # each intermediate chunk until finalization; sharing
-                        # this mutable list makes all chunks serialize as the
-                        # final token sequence and duplicates output IDs.
+                        # Non-incremental intermediate: pass reference (no
+                        # copy) and defer text to _wait_one_response to avoid
+                        # O(n) per-step cost that compounds to O(n^2).
                         out_dict = {
                             "text": None,
-                            "output_ids": state.output_ids.copy(),
+                            "output_ids": state.output_ids,
                             "meta_info": meta_info,
                         }
                 elif state.finished:
@@ -2747,7 +2745,7 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
                         }
                     else:
                         out_dict = {
-                            "output_ids": state.output_ids.copy(),
+                            "output_ids": state.output_ids,
                             "meta_info": meta_info,
                         }
                 elif state.finished:

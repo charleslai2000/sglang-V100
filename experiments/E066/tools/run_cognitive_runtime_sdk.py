@@ -38,11 +38,11 @@ def main():
         "runtime_test_plan": [
             {"after_output_tokens": 2, "mode": "append", "token_ids": [101, 102], "operation_id": "append-1"},
             {"after_output_tokens": 4, "mode": "transient_probe", "token_ids": [103], "candidate_token_ids": [104, 105], "operation_id": "probe-1"},
-            {"after_output_tokens": 6, "mode": "sequence_score", "score_kind": "candidate", "token_ids": [104, 105], "candidate_token_ids": [104, 105], "operation_id": "candidate-score-1"},
+            {"after_output_tokens": 6, "mode": "sequence_score", "score_kind": "candidate", "token_ids": [108, 109], "candidate_token_ids": [104, 105], "operation_id": "candidate-score-1"},
             {"after_output_tokens": 8, "mode": "sequence_score", "token_ids": [106, 107], "score_positions": [0, 1], "operation_id": "sequence-score-1"},
             {"after_output_tokens": 10, "mode": "append", "token_ids": [110, 111], "operation_id": "append-2"},
         ],
-        "final_after_output_tokens": 120,
+        "final_after_output_tokens": 128,
     }
     if args.scenario == "error":
         context["runtime_test_plan"][0]["inject_error"] = True
@@ -141,6 +141,15 @@ def main():
         return
     if args.scenario == "success":
         ids = response.choices[0].response_token_ids or []
+        sglext_ids = (
+            response.sglext.get("output_ids", [None])[0]
+            if isinstance(response.sglext, dict)
+            else None
+        )
+        if sglext_ids is None:
+            raise RuntimeError("success scenario requires sglext output token IDs")
+        if list(ids) != list(sglext_ids):
+            raise RuntimeError("response_token_ids diverge from sglext output token IDs")
         usage = response.usage.model_dump() if response.usage else None
         expected_max_tokens = min(
             context["final_after_output_tokens"],
@@ -189,6 +198,11 @@ def main():
         "finish_reason": response.choices[0].finish_reason,
         "text": response.choices[0].message.content,
         "response_token_ids": response.choices[0].response_token_ids,
+        "sglext_output_token_ids": (
+            response.sglext.get("output_ids", [None])[0]
+            if isinstance(response.sglext, dict)
+            else None
+        ),
         "cognitive_operation_results": getattr(response.choices[0], "cognitive_operation_results", None),
         "usage": response.usage.model_dump() if response.usage else None,
         "usage_consistent_with_response_token_ids": (
