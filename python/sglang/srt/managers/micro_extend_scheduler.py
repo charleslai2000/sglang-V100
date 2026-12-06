@@ -645,7 +645,6 @@ class SchedulerMicroExtendExecutor:
                 raise RuntimeError("normal sampler returned no Append token")
             token_id = int(result.next_token_ids[0].item())
             self.capture_batch_state(req, "append_commit_before", transaction=transaction)
-            self._capture_transaction_evidence(transaction, "commit")
             transaction.reservation.commit(req=req, forward_span=transaction.span)
             additions = tuple(transaction.operation.get("token_ids", ()))
             req.output_ids.extend(additions)
@@ -655,7 +654,20 @@ class SchedulerMicroExtendExecutor:
             req.output_ids.append(token_id)
             req.refresh_fill_ids()
             self._synchronize_batch_after_append(req)
+            if os.environ.get("SGLANG_E066_EVICT_SWA_AFTER_APPEND") == "1":
+                from sglang.srt.mem_cache.common import free_swa_out_of_window_slots
+
+                free_swa_out_of_window_slots(
+                    req,
+                    transaction.span.stop,
+                    sliding_window_size=int(self.scheduler.sliding_window_size),
+                    page_size=int(self.scheduler.token_to_kv_pool_allocator.page_size),
+                    req_to_token_pool=self.scheduler.req_to_token_pool,
+                    token_to_kv_pool_allocator=self.scheduler.token_to_kv_pool_allocator,
+                    supports_prefix_sharing=False,
+                )
             runtime.appended_tokens.extend(additions)
+            self._capture_transaction_evidence(transaction, "commit")
             self.capture_batch_state(req, "append_commit_after", transaction=transaction)
             runtime.operation_seq += 1
             runtime.record(req, f"append_commit:{runtime.operation_seq}")
