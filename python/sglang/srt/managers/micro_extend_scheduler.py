@@ -342,8 +342,6 @@ class SchedulerMicroExtendExecutor:
         for transaction in pending:
             req = transaction.req
             runtime = req.cognitive_runtime
-            if time.monotonic() < transaction.decision_not_before:
-                continue
             runtime.safe_point_at = time.monotonic()
             runtime.record(req, "micro_extend_safe_point")
             if runtime.cancel_requested.is_set() or req.to_finish is not None:
@@ -355,6 +353,8 @@ class SchedulerMicroExtendExecutor:
                 req.update_finish_state(0)
                 self.scheduler.finish_pending_cognitive_abort(req, transaction)
                 self.pending_cognitive.pop(req.rid, None)
+                continue
+            if time.monotonic() < transaction.decision_not_before:
                 continue
             try:
                 result = self._commit_pending_cognitive(transaction)
