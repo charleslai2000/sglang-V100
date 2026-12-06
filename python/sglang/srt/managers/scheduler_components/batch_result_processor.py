@@ -1042,6 +1042,30 @@ class SchedulerBatchResultProcessor:
                 self._handle_finish_state_updated_req(req, batch, result, i, logits_output)
                 continue
             next_token_id = next_token_ids[i]
+            import os
+            evidence_path = os.environ.get("SGLANG_E066_DECODE_PARITY_FILE")
+            evidence_len = os.environ.get("SGLANG_E066_DECODE_PARITY_OUTPUT_LEN")
+            if (
+                evidence_path
+                and evidence_len is not None
+                and len(req.output_ids) == int(evidence_len)
+                and logits_output is not None
+                and logits_output.next_token_logits is not None
+            ):
+                import json
+
+                record = {
+                    "rid": req.rid,
+                    "output_len_before_token": len(req.output_ids),
+                    "input_ids": [int(token) for token in req.origin_input_ids]
+                    + [int(token) for token in req.output_ids],
+                    "pending_token_id": int(next_token_id[0]),
+                    "kv_committed_len": int(req.kv.kv_committed_len),
+                    "logits": logits_output.next_token_logits[i].detach().float().cpu().tolist(),
+                }
+                with open(evidence_path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(record) + "\n")
+                    f.flush()
             is_spec = not batch.spec_algorithm.is_none()
 
             req.time_stats.set_last_decode_finish_time()

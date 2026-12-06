@@ -451,6 +451,32 @@ class SchedulerMicroExtendExecutor:
                     forward_completed_at=prepared["forward_completed_at"],
                 )
                 self.pending_cognitive[req.rid] = transaction
+                pending_evidence = os.environ.get("SGLANG_E066_TX_EVIDENCE_FILE")
+                if pending_evidence:
+                    with open(pending_evidence, "a", encoding="utf-8") as f:
+                        f.write(json.dumps({
+                            "rid": req.rid,
+                            "operation_id": step.operation_id,
+                            "mode": operation["mode"],
+                            "decision": "pending",
+                            "forward_tokens": int(transaction.span.length),
+                            "forward_latency_ms": max(
+                                0.0,
+                                (transaction.forward_completed_at - transaction.created_at) * 1000.0,
+                            ),
+                            "forward_span": [int(transaction.span.start), int(transaction.span.stop)],
+                            "req_kv_committed_len": int(req.kv.kv_committed_len),
+                            "output_ids_len": len(req.output_ids),
+                            "pending_token_id": int(req.output_ids[-1]) if req.output_ids else None,
+                            "temporary_reservation_owned": bool(
+                                transaction.reservation is not None
+                                and transaction.reservation.owns_temporary_resources
+                            ),
+                        }) + "\\n")
+                        f.flush()
+                hold_ms = int(os.environ.get("SGLANG_E066_HOLD_PENDING_MS", "0"))
+                if hold_ms > 0:
+                    time.sleep(hold_ms / 1000.0)
                 runtime.pending_operation = step.operation_id
                 runtime.phase = runtime.phase.__class__.PAUSED_FOR_MICRO_EXTEND
                 runtime.record(req, f"micro_extend_forward_complete:{step.operation_id}")

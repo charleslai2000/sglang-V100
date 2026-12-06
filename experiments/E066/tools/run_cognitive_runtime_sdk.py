@@ -21,6 +21,8 @@ def main():
     parser.add_argument("--scenario", choices=("success", "stream", "cancel", "error", "failure", "cancel_phase"), default="success")
     parser.add_argument("--plan-json", help="JSON Cognitive runtime plan override for bounded E066 acceptance cases")
     parser.add_argument("--final-after-output-tokens", type=int, default=128)
+    parser.add_argument("--max-tokens", type=int, default=128)
+    parser.add_argument("--minimal-prompt", action="store_true", help="Use short deterministic messages for SWA boundary tests")
     parser.add_argument(
         "--cancel-at",
         choices=("decode", "paused", "prepare", "forward_in_flight", "readout", "commit", "discard", "resume"),
@@ -68,13 +70,16 @@ def main():
             step["cancel_after_ms"] = 1
     # Preserve source prompt contents; deterministic system prefill is added by
     # the test-only serving path before the scheduler creates its single Req.
-    system = (ROOT / "experiments/prompts/system-01.md").read_text()
-    user = (ROOT / "experiments/prompts/user-01.md").read_text()
+    if args.minimal_prompt:
+        system, user = "", "x"
+    else:
+        system = (ROOT / "experiments/prompts/system-01.md").read_text()
+        user = (ROOT / "experiments/prompts/user-01.md").read_text()
     client = OpenAI(base_url=args.base_url, api_key="not-required", timeout=args.timeout, max_retries=0)
     request_kwargs = dict(
         model="lfm3",
         messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-        max_tokens=128,
+        max_tokens=args.max_tokens,
         temperature=0,
         stream=args.scenario == "stream",
         extra_body={
@@ -85,7 +90,7 @@ def main():
                 "output_type": "CognitiveReasoning",
                 "output_protocol": "CognitiveOutput",
                 "constraint_level": "basic",
-                "max_new_tokens": 128,
+                "max_new_tokens": args.max_tokens,
                 "context": context,
             },
         },
@@ -143,7 +148,7 @@ def main():
         Path(args.output).write_text(json.dumps(payload, ensure_ascii=False, indent=2))
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return
-    if args.scenario == "success":
+    if args.scenario == "success" and not args.plan_json:
         ids = response.choices[0].response_token_ids or []
         sglext_ids = (
             response.sglext.get("output_ids", [None])[0]
@@ -218,6 +223,8 @@ def main():
         "response_count": 1,
         "runtime_test_plan": context["runtime_test_plan"],
         "final_after_output_tokens": context["final_after_output_tokens"],
+        "plan_override": bool(args.plan_json),
+        "minimal_prompt": args.minimal_prompt,
     }
     Path(args.output).write_text(json.dumps(payload, ensure_ascii=False, indent=2))
     print(json.dumps(payload, ensure_ascii=False, indent=2))
