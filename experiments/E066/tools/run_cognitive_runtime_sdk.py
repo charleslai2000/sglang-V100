@@ -24,6 +24,7 @@ def main():
     parser.add_argument("--max-tokens", type=int, default=128)
     parser.add_argument("--minimal-prompt", action="store_true", help="Use short deterministic messages for SWA boundary tests")
     parser.add_argument("--user-text", help="Override user message for controlled prompt-length boundary cases")
+    parser.add_argument("--rid-file", help="Write the scheduler RID early for an external abort controller")
     parser.add_argument(
         "--cancel-at",
         choices=("decode", "paused", "prepare", "forward_in_flight", "readout", "commit", "discard", "resume"),
@@ -36,6 +37,8 @@ def main():
     )
     args = parser.parse_args()
     rid = f"e066-controller-{uuid.uuid4().hex}"
+    if args.rid_file:
+        Path(args.rid_file).write_text(rid)
     operation_id = f"e066-plan-{uuid.uuid4().hex}"
     context = {
         "source_system_file": "experiments/prompts/system-01.md",
