@@ -2051,6 +2051,15 @@ class Scheduler(
             self.ingest_requests()
             self.process_pending_micro_extend_cancellations()
             self.resolve_pending_micro_extend_transactions()
+            if getattr(
+                getattr(self, "micro_extend_executor", None), "pending_cognitive", {}
+            ):
+                # c1 has one owning Decode batch. Keep it and its Req/resource
+                # ownership intact, but do not execute another model step until
+                # every pending transaction has committed or discarded. Intake
+                # runs again before the next decision so AbortReq stays live.
+                time.sleep(0.001)
+                continue
             if self._engine_paused:
                 self._record_scheduler_state_for_paused_engine()
                 continue
@@ -4537,6 +4546,17 @@ class Scheduler(
     def update_running_batch(self, batch: ScheduleBatch) -> Optional[ScheduleBatch]:
         """Update the running decoding batch in place; None skips decode this step."""
         initial_bs = batch.batch_size()
+
+        # Scheduler-owned Cognitive Micro-Extend keeps the Req in its owning
+        # non-overlap batch while its temporary transaction awaits a decision.
+        # Do not advance any batch row (especially the paused Req's token/KV
+        # cursor) until Commit/Discard resolves it. The normal event loop still
+        # runs intake before reaching this gate, so AbortReq remains serviceable.
+        pending = getattr(
+            getattr(self, "micro_extend_executor", None), "pending_cognitive", {}
+        )
+        if any(req.rid in pending for req in batch.reqs):
+            return None
 
         cancel_reqs = [
             req for req in batch.reqs
