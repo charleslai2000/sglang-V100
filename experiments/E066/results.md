@@ -20,7 +20,8 @@
   - The causal Request/Batch cursor divergence explains the prior large mismatches; after synchronizing Append state, all three production scores align closely with the independent exact-history Oracle. Native `/generate` sequence-position logprobs were not obtained for this operation; do not claim three-way SequenceScore validation.
 - Final fixed-build run `/tmp/e066_r8_sdk.json`, RID `e066-controller-4e0866117ca84c3aa4641b7f64754307`, ran with `SGLANG_CHECK_KV_PAGE_INVARIANTS=1` and strict idle checking enabled. SDK returned 128 response IDs = 128 SglExt IDs = Usage 128; all five planned operations completed. Captured `/tmp/e066_idle_evidence_r8.jsonl` contains repeated fully-idle checks after completion; every record has FULL total/available 584721/584721, SWA 3589/3589, Mamba 4/4, Req rows 4 available + 0 session-held = 4 total, no byte violations, and no pool/page assertion. The 63,951 identical idle records are repeated idle-loop samples from one process, not independent runs; any sample satisfies exact conservation. Req lifecycle also logged release to 4/4 rows and Mamba slots and final send offset 128.
 - Native `/generate` exact inputs on this final RID: Probe `[-14.004457,-15.100161]`; CandidateScore `[-11.618070,-12.586820]`. Together with ModelRunner oracle and Scheduler values above, these agree closely. The native SequenceScore request did not return predictor-position rows, so SequenceScore has production-vs-ModelRunner comparison but not a valid three-path native comparison.
-- Final verdict is still NOT ACCEPTED until remaining declared E066 requirements are satisfied on the fixed build: the broader required boundary cases and repeated transaction lifecycle/cancellation/error cleanup plus explicit post-Discard Decode parity evidence. This run demonstrates the full SDK path, scoring correction and strict normal-completion resource conservation, but does not cover those independent criteria.
+- A separate fixed-build Prepare-failure request (`/tmp/e066_failure_r10_sdk.json`, RID `e066-controller-25b87969a02e4456889bb0a376628016`) returned the expected HTTP 500 for injected `append-1` prepare failure while the server stayed healthy. With strict idle checks and KV page invariants enabled, `/tmp/e066_idle_failure_r10.jsonl` recorded fully-idle conserved snapshots after abort: FULL 584721/584721, SWA 3589/3589, Mamba 4/4, Req rows 4/4, no byte violations, no page or memory assertion. This covers one error-cleanup path only, not the cancellation matrix.
+- Final verdict is still NOT ACCEPTED until remaining declared E066 requirements are satisfied on the fixed build: the broader required boundary cases and repeated transaction lifecycle/cancellation/error cleanup plus explicit post-Discard Decode parity evidence. These runs demonstrate the full SDK path, scoring correction and strict resource conservation, but do not cover all independent criteria.
 
 ### OBSERVED
 
@@ -39,7 +40,7 @@
 
 ### UNRESOLVED
 
-- Capture the fixed build's direct numeric strict Scheduler Idle all-pool/Req-row/byte-accounting verdict. Also complete the remaining E066 criteria from `experiment.md` (transaction boundary cases, repeated recovery, cancellation/error cleanup and post-transaction Decode parity) on the fixed build; do not infer full acceptance from the SDK score run alone.
+- Complete the remaining E066 criteria from `experiment.md` on the fixed build: additional transaction boundary cases, repeated recovery/cancellation cleanup, and explicit post-Discard Decode parity. Strict idle/all-pool/Req-row/byte accounting and one Prepare error cleanup now have direct numeric evidence; do not infer full acceptance from these runs alone.
 
 ## Bounded conclusion
 
