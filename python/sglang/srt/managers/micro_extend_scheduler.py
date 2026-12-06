@@ -274,9 +274,44 @@ class SchedulerMicroExtendExecutor:
     def run_pending(self):
         return []
 
+    def _capture_transaction_evidence(self, transaction, decision: str) -> None:
+        path = os.environ.get("SGLANG_E066_TX_EVIDENCE_FILE")
+        if not path:
+            return
+        req = transaction.req
+        now = time.monotonic()
+        record = {
+            "rid": req.rid,
+            "operation_id": transaction.step.operation_id,
+            "mode": transaction.operation.get("mode"),
+            "decision": decision,
+            "forward_tokens": int(transaction.span.length),
+            "forward_latency_ms": max(
+                0.0,
+                (transaction.forward_completed_at - transaction.created_at) * 1000.0,
+            ),
+            "decision_latency_ms": max(
+                0.0, (now - transaction.forward_completed_at) * 1000.0
+            ),
+            "forward_span": [int(transaction.span.start), int(transaction.span.stop)],
+            "req_kv_committed_len": int(req.kv.kv_committed_len),
+            "req_output_ids_len": len(req.output_ids),
+            "pending_token_id": (
+                int(req.output_ids[-1]) if req.output_ids else None
+            ),
+            "temporary_reservation_owned": bool(
+                transaction.reservation is not None
+                and transaction.reservation.owns_temporary_resources
+            ),
+        }
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record) + "\\n")
+            f.flush()
+
     def discard_pending_cognitive(
         self, transaction: PendingCognitiveTransaction, *, remove_pending: bool = True
     ) -> None:
+        self._capture_transaction_evidence(transaction, "discard")
         req = transaction.req
         if transaction.reservation is not None:
             transaction.reservation.release()
@@ -579,6 +614,7 @@ class SchedulerMicroExtendExecutor:
                 raise RuntimeError("normal sampler returned no Append token")
             token_id = int(result.next_token_ids[0].item())
             self.capture_batch_state(req, "append_commit_before", transaction=transaction)
+            self._capture_transaction_evidence(transaction, "commit")
             transaction.reservation.commit(req=req, forward_span=transaction.span)
             additions = tuple(transaction.operation.get("token_ids", ()))
             req.output_ids.extend(additions)
@@ -604,6 +640,7 @@ class SchedulerMicroExtendExecutor:
                 return []
             if step.failure_point == "probe_discard":
                 raise RuntimeError("injected failure at Probe Discard")
+            self._capture_transaction_evidence(transaction, "discard")
             transaction.reservation.release()
             selected = []
             output = transaction.result.logits_output
@@ -844,6 +881,7 @@ class SchedulerMicroExtendExecutor:
                         "injected cancellation during GPU forward"
                     )
                 threading.Thread(target=inject_cancel, daemon=True).start()
+            forward_started_at = time.monotonic()
             with forward_context(
                 ForwardContext(attn_backend=model_runner.attn_backend),
                 forward_batch=fwd,
@@ -865,7 +903,7 @@ class SchedulerMicroExtendExecutor:
                     "result": result,
                     "span": span,
                     "prefix": prefix,
-                    "created_at": time.monotonic(),
+                    "created_at": forward_started_at,
                     "forward_completed_at": forward_completed_at,
                 }
             if internal and operation.get("cancel_at") == "readout":
