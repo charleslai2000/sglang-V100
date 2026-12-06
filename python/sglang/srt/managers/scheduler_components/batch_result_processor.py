@@ -1066,6 +1066,7 @@ class SchedulerBatchResultProcessor:
                     "output_ids": [int(token) for token in req.output_ids],
                     "input_ids": [int(token) for token in req.origin_input_ids]
                     + [int(token) for token in req.output_ids],
+                    "output_ids": [int(token) for token in req.output_ids],
                     "pending_token_id": int(next_token_id[0]),
                     "kv_committed_len": int(req.kv.kv_committed_len),
                     "logits": logits_output.next_token_logits[i].detach().float().cpu().tolist(),
