@@ -23,6 +23,7 @@ def main():
     parser.add_argument("--final-after-output-tokens", type=int, default=128)
     parser.add_argument("--max-tokens", type=int, default=128)
     parser.add_argument("--minimal-prompt", action="store_true", help="Use short deterministic messages for SWA boundary tests")
+    parser.add_argument("--user-text", help="Override user message for controlled prompt-length boundary cases")
     parser.add_argument(
         "--cancel-at",
         choices=("decode", "paused", "prepare", "forward_in_flight", "readout", "commit", "discard", "resume"),
@@ -72,6 +73,9 @@ def main():
     # the test-only serving path before the scheduler creates its single Req.
     if args.minimal_prompt:
         system, user = "", "x"
+    elif args.user_text is not None:
+        system = (ROOT / "experiments/prompts/system-01.md").read_text()
+        user = args.user_text
     else:
         system = (ROOT / "experiments/prompts/system-01.md").read_text()
         user = (ROOT / "experiments/prompts/user-01.md").read_text()
@@ -90,7 +94,7 @@ def main():
                 "output_type": "CognitiveReasoning",
                 "output_protocol": "CognitiveOutput",
                 "constraint_level": "basic",
-                "max_new_tokens": args.max_tokens,
+                "max_new_tokens": max(128, args.max_tokens),
                 "context": context,
             },
         },
