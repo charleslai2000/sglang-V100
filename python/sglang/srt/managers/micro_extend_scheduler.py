@@ -308,6 +308,12 @@ class SchedulerMicroExtendExecutor:
                 transaction.reservation is not None
                 and transaction.reservation.owns_temporary_resources
             ),
+            "input_token_ids": [int(token) for token in req.origin_input_ids]
+            + [int(token) for token in req.output_ids],
+            "append_token_ids": [
+                int(token) for token in transaction.operation.get("token_ids", ())
+            ],
+            "pending_token_id": int(req.output_ids[-1]) if req.output_ids else None,
         }
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")

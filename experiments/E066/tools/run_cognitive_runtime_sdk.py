@@ -25,6 +25,7 @@ def main():
     parser.add_argument("--minimal-prompt", action="store_true", help="Use short deterministic messages for SWA boundary tests")
     parser.add_argument("--user-text", help="Override user message for controlled prompt-length boundary cases")
     parser.add_argument("--rid-file", help="Write the scheduler RID early for an external abort controller")
+    parser.add_argument("--hold-pending-ms", type=int, default=0, help="Keep a real transaction reservation pending for an external Abort")
     parser.add_argument(
         "--cancel-at",
         choices=("decode", "paused", "prepare", "forward_in_flight", "readout", "commit", "discard", "resume"),
@@ -36,6 +37,10 @@ def main():
         default="prepare",
     )
     args = parser.parse_args()
+    if args.hold_pending_ms:
+        import os
+
+        os.environ["SGLANG_E066_HOLD_PENDING_MS"] = str(args.hold_pending_ms)
     rid = f"e066-controller-{uuid.uuid4().hex}"
     if args.rid_file:
         Path(args.rid_file).write_text(rid)

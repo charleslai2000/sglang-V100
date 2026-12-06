@@ -1044,11 +1044,17 @@ class SchedulerBatchResultProcessor:
             next_token_id = next_token_ids[i]
             import os
             evidence_path = os.environ.get("SGLANG_E066_DECODE_PARITY_FILE")
-            evidence_len = os.environ.get("SGLANG_E066_DECODE_PARITY_OUTPUT_LEN")
+            evidence_lens = {
+                int(value)
+                for value in os.environ.get(
+                    "SGLANG_E066_DECODE_PARITY_OUTPUT_LENS",
+                    os.environ.get("SGLANG_E066_DECODE_PARITY_OUTPUT_LEN", ""),
+                ).split(",")
+                if value.strip()
+            }
             if (
                 evidence_path
-                and evidence_len is not None
-                and len(req.output_ids) == int(evidence_len)
+                and len(req.output_ids) in evidence_lens
                 and logits_output is not None
                 and logits_output.next_token_logits is not None
             ):
@@ -1057,6 +1063,7 @@ class SchedulerBatchResultProcessor:
                 record = {
                     "rid": req.rid,
                     "output_len_before_token": len(req.output_ids),
+                    "output_ids": [int(token) for token in req.output_ids],
                     "input_ids": [int(token) for token in req.origin_input_ids]
                     + [int(token) for token in req.output_ids],
                     "pending_token_id": int(next_token_id[0]),
