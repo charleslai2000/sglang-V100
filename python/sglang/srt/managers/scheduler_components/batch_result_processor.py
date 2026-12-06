@@ -1063,7 +1063,6 @@ class SchedulerBatchResultProcessor:
                 record = {
                     "rid": req.rid,
                     "output_len_before_token": len(req.output_ids),
-                    "output_ids": [int(token) for token in req.output_ids],
                     "input_ids": [int(token) for token in req.origin_input_ids]
                     + [int(token) for token in req.output_ids],
                     "output_ids": [int(token) for token in req.output_ids],
