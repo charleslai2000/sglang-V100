@@ -96,6 +96,7 @@ def main():
         stream=args.scenario == "stream",
         extra_body={
             **({} if args.scenario == "stream" else {"return_token_ids": True}),
+            **({"return_prompt_token_ids": True} if args.plan_json else {}),
             "rid": rid,
             "cognitive_operation": {
                 "operation_id": operation_id,
@@ -237,6 +238,7 @@ def main():
         "final_after_output_tokens": context["final_after_output_tokens"],
         "plan_override": bool(args.plan_json),
         "minimal_prompt": args.minimal_prompt,
+        "prompt_token_ids": response.choices[0].prompt_token_ids,
     }
     Path(args.output).write_text(json.dumps(payload, ensure_ascii=False, indent=2))
     print(json.dumps(payload, ensure_ascii=False, indent=2))
