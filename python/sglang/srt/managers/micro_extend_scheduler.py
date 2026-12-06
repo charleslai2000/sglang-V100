@@ -342,9 +342,9 @@ class SchedulerMicroExtendExecutor:
         for transaction in pending:
             req = transaction.req
             runtime = req.cognitive_runtime
-            runtime.safe_point_at = time.monotonic()
-            runtime.record(req, "micro_extend_safe_point")
             if runtime.cancel_requested.is_set() or req.to_finish is not None:
+                runtime.safe_point_at = time.monotonic()
+                runtime.record(req, "micro_extend_safe_point")
                 self.discard_pending_cognitive(transaction, remove_pending=False)
                 if req.to_finish is None:
                     from sglang.srt.managers.schedule_batch import FINISH_ABORT
@@ -356,6 +356,8 @@ class SchedulerMicroExtendExecutor:
                 continue
             if time.monotonic() < transaction.decision_not_before:
                 continue
+            runtime.safe_point_at = time.monotonic()
+            runtime.record(req, "micro_extend_safe_point")
             try:
                 result = self._commit_pending_cognitive(transaction)
                 if runtime.cancel_requested.is_set():
