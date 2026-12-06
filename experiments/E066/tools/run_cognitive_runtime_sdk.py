@@ -19,6 +19,8 @@ def main():
     parser.add_argument("--timeout", type=float, default=240)
     parser.add_argument("--output", default="/tmp/e066_cognitive_sdk_result.json")
     parser.add_argument("--scenario", choices=("success", "stream", "cancel", "error", "failure", "cancel_phase"), default="success")
+    parser.add_argument("--plan-json", help="JSON Cognitive runtime plan override for bounded E066 acceptance cases")
+    parser.add_argument("--final-after-output-tokens", type=int, default=128)
     parser.add_argument(
         "--cancel-at",
         choices=("decode", "paused", "prepare", "forward_in_flight", "readout", "commit", "discard", "resume"),
@@ -42,8 +44,10 @@ def main():
             {"after_output_tokens": 8, "mode": "sequence_score", "token_ids": [106, 107], "score_positions": [0, 1], "operation_id": "sequence-score-1"},
             {"after_output_tokens": 10, "mode": "append", "token_ids": [110, 111], "operation_id": "append-2"},
         ],
-        "final_after_output_tokens": 128,
+        "final_after_output_tokens": args.final_after_output_tokens,
     }
+    if args.plan_json:
+        context["runtime_test_plan"] = json.loads(args.plan_json)
     if args.scenario == "error":
         context["runtime_test_plan"][0]["inject_error"] = True
     if args.scenario == "failure":

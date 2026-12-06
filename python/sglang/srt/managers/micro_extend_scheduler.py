@@ -13,6 +13,7 @@ from typing import Optional
 import torch
 
 from sglang.srt.managers.io_struct import MicroExtendReqOutput
+from sglang.srt.mem_cache.common import ComponentType
 from sglang.srt.managers.micro_extend import (
     MicroExtendMode,
     MicroExtendTransaction,
@@ -299,6 +300,10 @@ class SchedulerMicroExtendExecutor:
             "pending_token_id": (
                 int(req.output_ids[-1]) if req.output_ids else None
             ),
+            "swa_evicted_seqlen": int(
+                req.kv.get_evicted_seqlen(ComponentType.SWA)
+            ),
+            "sliding_window_size": int(self.scheduler.sliding_window_size),
             "temporary_reservation_owned": bool(
                 transaction.reservation is not None
                 and transaction.reservation.owns_temporary_resources
