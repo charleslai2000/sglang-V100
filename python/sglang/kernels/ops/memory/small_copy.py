@@ -48,11 +48,6 @@ def _small_copy_kernel(
 
 
 def try_small_copy(dsts, srcs):
-    # Triton 3.5.1's tuple-of-runtime-strides specialization on SM70 can
-    # materialize None for nested tuple entries. Fall back to torch copies;
-    # this helper only accelerates small metadata/state transfers.
-    if torch.cuda.get_device_capability() == (7, 0):
-        return False
     if len(dsts) < 2 or len(dsts) != len(srcs):
         return False
     supported = (
