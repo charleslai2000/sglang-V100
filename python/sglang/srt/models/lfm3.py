@@ -29,9 +29,12 @@ from torch import nn
 from sglang.kernels.ops.mamba.mamba_state_scatter_triton import (
     track_mamba_states_if_needed,
 )
+from sglang.srt.layers.attention.mamba.causal_conv1d import causal_conv1d_fn
 from sglang.srt.configs.lfm3 import Lfm3Config
 from sglang.srt.layers.activation import SiluAndMul
 from sglang.srt.layers.attention.mamba.mamba2_metadata import Mamba2Metadata
+from sglang.srt.models.lfm3_conv import lfm3_short_conv_decode
+from sglang.srt.models.lfm3_conv import lfm3_short_conv_decode
 from sglang.srt.layers.layer_boundary import append_stages, declare_attn, declare_ffn
 from sglang.srt.layers.layer_boundary.output import OutputTransform
 from sglang.srt.layers.layer_boundary.residual import batch as residual_batch
@@ -548,31 +551,21 @@ class Lfm3ShortConv(nn.Module):
         update. Its per-request loop has data-dependent control flow (varlen slicing +
         .tolist()), so it stays eager -- only the elementwise gates are compiled.
         """
-        K = self.conv_kernel
-        D = self.hidden_size_per_partition
-        w = self.conv_weight.to(Bx_t.dtype).unsqueeze(1)  # (D, 1, K)
-        bias = self.conv_bias.to(Bx_t.dtype) if self.conv_bias is not None else None
-
-        starts = query_start_loc.tolist()
-        idxs = mamba_indices.tolist()
-        out_chunks: list[torch.Tensor] = []
-        for i, slot in enumerate(idxs):
-            s, e = starts[i], starts[i + 1]
-            if s == e:
-                continue
-            seg = Bx_t[:, s:e]  # (D, T_i)
-            state_i = conv_state[slot].to(Bx_t.dtype)  # (D, K-1)
-            cat = torch.cat([state_i, seg], dim=-1)  # (D, K-1 + T_i)
-            y = F.conv1d(cat.unsqueeze(0), w, bias=bias, groups=D)[0]  # (D, T_i)
-            out_chunks.append(y)
-            new_state = cat[:, -(K - 1) :]
-            if new_state.shape[-1] < K - 1:
-                new_state = F.pad(new_state, (K - 1 - new_state.shape[-1], 0))
-            conv_state[slot] = new_state.to(conv_state.dtype)
-
-        if not out_chunks:
-            return Bx_t.new_zeros(D, 0)
-        return torch.cat(out_chunks, dim=-1)
+        # Reuse the E049-validated continuous-batching width-7 Triton kernel.
+        # v1.0 Mamba2Metadata supplies the same physical slot indices and
+        # cumulative query starts, while conv_state remains [slot, D, K-1].
+        seq_lens_cpu = (query_start_loc[1:] - query_start_loc[:-1]).cpu().tolist()
+        return causal_conv1d_fn(
+            Bx_t,
+            self.conv_weight.to(Bx_t.dtype),
+            self.conv_bias.to(Bx_t.dtype) if self.conv_bias is not None else None,
+            query_start_loc=query_start_loc,
+            seq_lens_cpu=seq_lens_cpu,
+            cache_indices=mamba_indices,
+            has_initial_state=_ones_flags(mamba_indices.shape[0], Bx_t.device),
+            conv_states=conv_state,
+            activation=None,
+        )
 
     def _maybe_track_conv_prefill(
         self,
@@ -610,8 +603,8 @@ class Lfm3ShortConv(nn.Module):
         values of that window in place. Other devices use the compiled torch fallback.
         """
         if not _use_cute_conv:
-            return _lfm3_conv_decode_torch(
-                proj, conv_state, self.conv_weight, self.conv_bias, mamba_indices
+            return lfm3_short_conv_decode(
+                proj, self.conv_weight, self.conv_bias, conv_state, mamba_indices
             )
         bias = self.conv_bias.to(proj.dtype) if self.conv_bias is not None else None
         return gated_causal_conv1d_decode(

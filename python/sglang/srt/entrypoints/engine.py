@@ -2021,11 +2021,17 @@ def _set_envs_and_config(server_args: ServerArgs):
                 "at https://docs.flashinfer.ai/installation.html.",
             )
         if _is_cuda:
-            assert_pkg_version(
-                "sglang-kernel",
-                "0.4.11",
-                "Please reinstall the latest version with `pip install sglang-kernel --force-reinstall`",
-            )
+            from sglang.srt.utils.device import get_device_sm
+
+            # The PoC intentionally reuses the established SM70/CUDA 12
+            # sglang-kernel 0.4.3 artifact; v1.0's 0.4.11 wheel has no SM70
+            # binary. Keep upstream's minimum-version gate on all other GPUs.
+            if get_device_sm() != 70:
+                assert_pkg_version(
+                    "sglang-kernel",
+                    "0.4.11",
+                    "Please reinstall the latest version with `pip install sglang-kernel --force-reinstall`",
+                )
 
     # Signal handlers can only be registered from the main thread.
     if threading.current_thread() is threading.main_thread():

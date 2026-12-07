@@ -15,6 +15,9 @@ from sglang.kernels.ops.mamba.causal_conv1d_triton import (
 from sglang.kernels.ops.mamba.causal_conv1d_triton import (
     causal_conv1d_fn as _causal_conv1d_fn_triton,
 )
+from sglang.kernels.ops.mamba.causal_conv1d_triton_w7 import (
+    causal_conv1d_fn as _causal_conv1d_fn_triton_w7,
+)
 from sglang.kernels.ops.mamba.causal_conv1d_triton import (
     causal_conv1d_update as _causal_conv1d_update_triton,
 )
@@ -85,6 +88,24 @@ def causal_conv1d_fn(
     # or (2) input is non-contiguous and seq_lens_cpu is pre-computed by caller.
     # The Triton kernel accepts arbitrary strides, avoiding a .contiguous()
     # copy that can cost >0.6 ms/layer on large prefill batches.
+    # The in-tree AOT op supports only widths 2-4 and the shared Triton
+    # implementation supports widths 2-5. LFM3's width-7 path reuses the
+    # E049-validated varlen Triton implementation on SM70/other architectures.
+    if weight.shape[1] == 7:
+        if "seq_lens_cpu" not in kwargs:
+            kwargs["seq_lens_cpu"] = _get_seq_lens_cpu(query_start_loc, x)
+        return _causal_conv1d_fn_triton_w7(
+            x,
+            weight,
+            bias,
+            conv_states=conv_states,
+            query_start_loc=query_start_loc,
+            cache_indices=cache_indices,
+            has_initial_state=has_initial_state,
+            activation=activation,
+            pad_slot_id=pad_slot_id,
+            **kwargs,
+        )
     use_triton = not _HAS_CONV1D_KERNEL or (
         x.stride(-1) != 1 and "seq_lens_cpu" in kwargs
     )

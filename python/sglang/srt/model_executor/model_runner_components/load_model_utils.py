@@ -122,7 +122,9 @@ class LoadedModel(msgspec.Struct, frozen=True, kw_only=True):
     startup_weight_load: Any | None = None
 
 
-def maybe_downgrade_dtype_for_legacy_gpu(*, model_config: ModelConfig) -> None:
+def maybe_downgrade_dtype_for_legacy_gpu(
+    *, model_config: ModelConfig, allow_sm70: bool = False
+) -> None:
     if torch.cuda.get_device_capability()[0] < 8:
         logger.info(
             "Compute capability below sm80. Use float16 due to lack of bfloat16 support."
@@ -132,7 +134,9 @@ def maybe_downgrade_dtype_for_legacy_gpu(*, model_config: ModelConfig) -> None:
         # the per-runner truth is model_config.dtype, this is the record.
         get_context().override("ModelRunner._sm80_dtype_fallback", dtype="float16")
         model_config.dtype = torch.float16
-        if torch.cuda.get_device_capability()[1] < 5:
+        # LFM3's FP16 V100 path is supplied by the bounded E067 SM70 port;
+        # leave the generic upstream guard intact for unrelated model types.
+        if torch.cuda.get_device_capability()[1] < 5 and not allow_sm70:
             raise RuntimeError("SGLang only supports sm75 and above.")
 
 

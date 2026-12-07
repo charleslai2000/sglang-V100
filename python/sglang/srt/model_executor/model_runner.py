@@ -1380,7 +1380,10 @@ class ModelRunner:
         if self.device != "cpu":
             torch.set_num_threads(1)
         if self.device == "cuda":
-            maybe_downgrade_dtype_for_legacy_gpu(model_config=self.model_config)
+            maybe_downgrade_dtype_for_legacy_gpu(
+                model_config=self.model_config,
+                allow_sm70=self.model_config.hf_config.model_type == "lfm3",
+            )
 
         set_cuda_arch()
         # before the model looks up an aiter GEMM or fused-MoE config
