@@ -1,0 +1,14 @@
+{
+  "device": "Tesla V100-SXM2-16GB",
+  "software": "torch 2.9.1+cu128; Transformers 5.19.0; official HF remote LFM3 implementation",
+  "sampling": "greedy, max_new_tokens=16, repetition_penalty=1.0, use_cache=False to align with SGLang defaults",
+  "initial_defaults_probe": {
+    "repetition_penalty": 1.1,
+    "result": "HF generation diverged from SGLang after two IDs with default repetition penalty; rerunning HF at repetition_penalty=1.0 aligned all 16 tokens."
+  },
+  "cases": [
+    {"prompt": "The capital of France is", "prompt_ids": [597, 5205, 302, 3980, 355], "output_ids": [4741, 63908, 597, 5205, 302, 3888, 355, 18943, 63908, 597, 5205, 302, 5881, 355, 2076, 59405], "text": " Paris.\n\nThe capital of Japan is Tokyo.\n\nThe capital of Australia is Canberra"},
+    {"prompt": "2+2 equals", "prompt_ids": [26, 19, 26, 29821], "output_ids": [229, 28, 19, 26, 29821, 229, 30, 19, 26, 29821, 229, 32, 19, 26, 29821, 229], "text": " 4+2 equals 6+2 equals 8+2 equals "}
+  ],
+  "alignment": "HF generation config defaults to repetition_penalty=1.1; setting repetition_penalty=1.0 aligns the greedy sequences with SGLang. use_cache=False avoids comparing HF DynamicCache with SGLang hybrid state for this reference."
+}

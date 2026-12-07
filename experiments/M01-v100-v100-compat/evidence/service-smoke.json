@@ -1,0 +1,57 @@
+{
+  "source_tag": "v1.0.0",
+  "source_baseline_sha": "168f85b3a1d85935da845cef2dd7fdd777329db1",
+  "compat_branch_head_at_capture": "afb3be8349a1c41f69a829a82dc63f99e96e5e5e",
+  "host_gpu": "Tesla V100-SXM2-16GB, SM70",
+  "driver": "580.196.07",
+  "software": {
+    "torch": "2.9.1+cu128",
+    "torch_cuda": "12.8",
+    "triton": "3.5.1",
+    "transformers": "5.19.0",
+    "tokenizers": "0.23.2",
+    "xgrammar": "0.2.7",
+    "sglang_kernel": "0.4.3, prebuilt SM70 artifact"
+  },
+  "server_command": "SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK=1 tools/run_isolated.sh -m sglang.launch_server --model-path /var/tmp/lfm3 --served-model-name lfm3-v1-v100 --host 127.0.0.1 --port 31067 --dtype float16 --attention-backend triton --tp-size 1 --context-length 8192 --max-total-tokens 4096 --max-running-requests 1 --max-mamba-cache-size 256 --mem-fraction-static 0.72 --disable-radix-cache --disable-decode-cuda-graph --disable-prefill-cuda-graph --trust-remote-code",
+  "startup": {
+    "load_weights_seconds": 4.29,
+    "weight_memory_gib": 3.52,
+    "max_mamba_cache_slots": 256,
+    "conv_state_gib": 0.08,
+    "kv_tokens": 4096,
+    "kv_k_gib": 0.04,
+    "kv_v_gib": 0.04,
+    "available_gpu_memory_after_pools_gib": 11.67,
+    "scheduler_e2e_seconds": 27.03,
+    "tokenizer_e2e_seconds": 41.37
+  },
+  "http": {
+    "health_status": 200,
+    "model_info_status": 200,
+    "successful_openai_chat_requests": 7
+  },
+  "measured_chat_requests": [
+    {
+      "prompt": "What is 2+2? Answer with one short sentence.",
+      "seconds": 2.6582112059695646,
+      "completion_tokens": 56,
+      "finish_reason": "stop",
+      "answer_tail": "Two plus two equals four."
+    },
+    {
+      "prompt": "State your answer in one sentence: the capital of France is",
+      "seconds": 3.387964616995305,
+      "completion_tokens": 69,
+      "finish_reason": "stop",
+      "answer_tail": "The capital of France is Paris."
+    }
+  ],
+  "limitations": [
+    "Both CUDA Graph modes were disabled for this smoke run; graph capture and replay not yet accepted.",
+    "GPU pool was deliberately bounded to 256 Mamba slots and 4096 KV tokens, unlike E064.",
+    "This service smoke does not establish cache correctness, Abort cleanup, or performance parity.",
+    "Initial service attempts with unbounded pools were killed with exit 137 after allocating a 4.30 GiB conv state; bounded pool prevents that memory pressure.",
+    "CUDA 12.8 toolkit was found on the host under /data/t011/toolkit/cuda-12.8.1 and selected for subsequent JIT compilation; no system CUDA or driver was changed."
+  ]
+}

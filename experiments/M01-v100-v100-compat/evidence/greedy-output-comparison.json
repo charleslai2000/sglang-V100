@@ -1,0 +1,12 @@
+{
+  "sampling": "Greedy, max_new_tokens=16, repetition_penalty=1.0; HF uses use_cache=False; SGLang PoC disables Radix cache and CUDA Graph; same V100, Torch 2.9.1+cu128 and weights.",
+  "sequence_parity": [
+    {"prompt": "The capital of France is", "hf_output_ids": [4741,63908,597,5205,302,3888,355,18943,63908,597,5205,302,5881,355,2076,59405], "sglang_output_ids": [4741,63908,597,5205,302,3888,355,18943,63908,597,5205,302,5881,355,2076,59405], "all_16_match": true},
+    {"prompt": "2+2 equals", "hf_output_ids": [229,28,19,26,29821,229,30,19,26,29821,229,32,19,26,29821,229], "sglang_output_ids": [229,28,19,26,29821,229,30,19,26,29821,229,32,19,26,29821,229], "all_16_match": true}
+  ],
+  "score_parity_first_5_steps": [
+    {"prompt": "The capital of France is", "sglang_logprobs": [-0.17677323520183563,-1.5107715129852295,-0.9469042420387268,-0.18099044263362885,-0.026340622454881668], "hf_logprobs": [-0.1774270236492157,-1.5111464262008667,-0.9538024663925171,-0.17842571437358856,-0.025940310209989548], "max_abs_delta": 0.0068982244},
+    {"prompt": "2+2 equals", "sglang_logprobs": [-0.5530118942260742,-1.8843905925750732,-1.6946303844451904,-0.677756130695343,-1.67095148563385], "hf_logprobs": [-0.5527687072753906,-1.8838517665863037,-1.6909931898117065,-0.674598753452301,-1.6732898950576782], "max_abs_delta": 0.0036371946}
+  ],
+  "interpretation": "Greedy token sequences match exactly for both prompts across 16 generated tokens after aligning repetition_penalty=1.0. The output-token log-probability differences are small in the first five measured steps (max absolute delta 0.00690 and 0.00364); this is not a comprehensive all-vocabulary logits equivalence test."
+}

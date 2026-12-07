@@ -1,0 +1,23 @@
+{
+  "service_port": 31068,
+  "client": "OpenAI Python SDK from isolated M01 environment",
+  "server_options": {
+    "radix_cache": "enabled by default",
+    "decode_cuda_graph": "bs=1 captured; scheduler logs show cuda graph true during decode",
+    "prefill_cuda_graph": "automatically disabled because model layers do not apply Standard GQA",
+    "max_total_tokens": 16384,
+    "context_length": 8192,
+    "max_running_requests": 1,
+    "max_mamba_cache_size": 256
+  },
+  "identical_request_runs": [
+    {"elapsed_seconds": 0.993398898979065, "prompt_tokens": 23, "completion_tokens": 56, "finish_reason": "stop"},
+    {"elapsed_seconds": 0.418477360963, "prompt_tokens": 23, "completion_tokens": 56, "finish_reason": "stop"}
+  ],
+  "same_uncommon_prompt_runs": [
+    {"elapsed_seconds": 1.20796282601, "prompt_tokens": 26, "completion_tokens": 32, "finish_reason": "length"},
+    {"elapsed_seconds": 0.268019853975, "prompt_tokens": 26, "completion_tokens": 32, "finish_reason": "length"},
+    {"elapsed_seconds": 0.26372160099, "prompt_tokens": 26, "completion_tokens": 32, "finish_reason": "length"}
+  ],
+  "interpretation": "All calls completed; repeated latency decreased. Scheduler logs nevertheless showed #cached-token: 0 on every prompt and SDK usage carried no cache details. Therefore repeat latency is not evidence of a radix prefix-cache hit."
+}

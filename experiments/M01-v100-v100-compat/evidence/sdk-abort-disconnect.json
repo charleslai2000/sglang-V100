@@ -1,0 +1,12 @@
+{
+  "service_port": 31067,
+  "request": "OpenAI chat completions streaming; generated output was read through the first SSE chunk and then the HTTP response body was closed by the client.",
+  "observations": {
+    "request_reached_server": true,
+    "server_prefill_logged": true,
+    "server_logged_http_200": true,
+    "subsequent_nonstreaming_sdk_requests_succeeded": true,
+    "cuda_graph_replay_subsequently_succeeded": true
+  },
+  "limitation": "The short stream may have completed on the server before client disconnect was processed; logs did not show request ID or an explicit abort confirmation. This is a disconnect smoke, NOT proof of Abort cleanup or cache/state resource release."
+}
