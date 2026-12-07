@@ -48,6 +48,10 @@ def _small_copy_kernel(
 
 
 def try_small_copy(dsts, srcs):
+    # Triton 3.5.1 can materialize None for nested runtime-stride entries on
+    # SM70. Keep the portable copy fallback scoped to this architecture.
+    if torch.cuda.get_device_capability() == (7, 0):
+        return False
     if len(dsts) < 2 or len(dsts) != len(srcs):
         return False
     supported = (
