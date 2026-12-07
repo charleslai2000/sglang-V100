@@ -96,27 +96,33 @@ if _is_cuda:
         return out
 
     def silu_and_mul(input: torch.Tensor, out=None) -> torch.Tensor:
-        if torch.cuda.get_device_capability()[0] == 7 and torch.cuda.get_device_capability()[1] == 0:
-            if out is None:
-                out = input.new_empty(*input.shape[:-1], input.shape[-1] // 2)
-            _sgl_silu_and_mul(input, out)
-            return out
+        if torch.cuda.get_device_capability() == (7, 0):
+            gate, value = input.chunk(2, dim=-1)
+            result = torch.nn.functional.silu(gate) * value
+            if out is not None:
+                out.copy_(result)
+                return out
+            return result
         return _act_and_mul(_jit_silu_and_mul, _sgl_silu_and_mul, input, out)
 
     def gelu_and_mul(input: torch.Tensor, out=None) -> torch.Tensor:
         if torch.cuda.get_device_capability() == (7, 0):
-            if out is None:
-                out = input.new_empty(*input.shape[:-1], input.shape[-1] // 2)
-            _sgl_gelu_and_mul(input, out)
-            return out
+            gate, value = input.chunk(2, dim=-1)
+            result = torch.nn.functional.gelu(gate) * value
+            if out is not None:
+                out.copy_(result)
+                return out
+            return result
         return _act_and_mul(_jit_gelu_and_mul, _sgl_gelu_and_mul, input, out)
 
     def gelu_tanh_and_mul(input: torch.Tensor, out=None) -> torch.Tensor:
         if torch.cuda.get_device_capability() == (7, 0):
-            if out is None:
-                out = input.new_empty(*input.shape[:-1], input.shape[-1] // 2)
-            _sgl_gelu_tanh_and_mul(input, out)
-            return out
+            gate, value = input.chunk(2, dim=-1)
+            result = torch.nn.functional.gelu(gate, approximate="tanh") * value
+            if out is not None:
+                out.copy_(result)
+                return out
+            return result
         return _act_and_mul(_jit_gelu_tanh_and_mul, _sgl_gelu_tanh_and_mul, input, out)
 
 elif _is_xpu:
