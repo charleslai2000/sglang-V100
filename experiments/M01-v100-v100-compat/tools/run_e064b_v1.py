@@ -136,6 +136,7 @@ def main():
                     contexts["history"] = contexts["history"][: args.batch]
                 try:
                     history_setup["history"] = bench.warm_history(args.port,args,contexts)
+                    record.setdefault("setup", {})[name] = history_setup
                 finally:
                     args.warm_concurrency = saved_warm_concurrency
                     args.batch = saved_batch
