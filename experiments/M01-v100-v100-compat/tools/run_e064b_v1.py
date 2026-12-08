@@ -39,6 +39,8 @@ def main():
     p.add_argument("--tokens-per-turn", type=int, default=64)
     p.add_argument("--turns", type=int, default=4)
     p.add_argument("--warm-concurrency", type=int, default=8)
+    p.add_argument("--history-concurrency", type=int, default=8,
+                   help="Parallel warmup requests when populating per-row history KV.")
     p.add_argument("--page", type=int, default=256)
     p.add_argument("--prefix-groups", type=int, default=1)
     p.add_argument("--seed", type=int, default=7)
@@ -119,7 +121,15 @@ def main():
         for name in args.workloads.split(","):
             harness.flush(args.port); time.sleep(1.5)
             bench.warm_shared(args.port,args,contexts)
-            bench.warm_history(args.port,args,contexts)
+            # History warmup is setup, not the measured c32 workload. Populate
+            # distinct rows concurrently to avoid serializing a 32x16K prefill
+            # through the scheduler and GPU.
+            saved_warm_concurrency = args.warm_concurrency
+            args.warm_concurrency = args.history_concurrency
+            try:
+                bench.warm_history(args.port,args,contexts)
+            finally:
+                args.warm_concurrency = saved_warm_concurrency
             spans = SpanCollector(FPM).start()
             t0=time.monotonic()
             if name=="decode":
