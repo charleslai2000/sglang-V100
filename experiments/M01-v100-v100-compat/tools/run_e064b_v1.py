@@ -54,6 +54,7 @@ def main():
            "--sampling-backend", "pytorch", "--host", "127.0.0.1",
            "--mem-fraction-static", "0.82", "--max-running-requests", "32",
            "--page-size", "256", "--context-length", "36864",
+           "--swa-full-tokens-ratio", "0.2",
            "--cuda-graph-max-bs-decode", "32", "--enable-metrics",
            "--mamba-radix-cache-strategy", "extra_buffer",
            "--hybrid-cache-checkpoints-level", "2",
