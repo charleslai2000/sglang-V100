@@ -75,6 +75,13 @@ class ShortConvMetadata(NamedTuple):
     slot_ids_cpu: Optional[List[int]] = None
     # Host mirror of has_initial_state for extend host loops. None on decode.
     has_prefix_cpu: Optional[List[bool]] = None
+    # One physical checkpoint destination per tracked row, resolved once per
+    # forward from the same tracked-row selection used by the state backend.
+    track_cache_indices: Optional[torch.Tensor] = None
+    # Per-request physical tracking destinations for decode boundary copies.
+    mamba_track_indices: Optional[torch.Tensor] = None
+    # Flattened [num_tracked, conv_window] source positions in the prefill input.
+    track_conv_indices: Optional[torch.Tensor] = None
 
 
 class ShortConvAttnBackend(MambaAttnBackendBase):
@@ -107,11 +114,15 @@ class ShortConvAttnBackend(MambaAttnBackendBase):
         self._has_prefix_cpu: Optional[List[bool]] = None
         self._cache_indices: Optional[torch.Tensor] = None
         self._cache_indices_buf: Optional[torch.Tensor] = None
+        self._track_cache_indices: Optional[torch.Tensor] = None
+        self._track_conv_indices: Optional[torch.Tensor] = None
 
     def _reset_step_state(self):
         self._has_initial_state = None
         self._slot_ids_cpu = None
         self._has_prefix_cpu = None
+        self._track_cache_indices = None
+        self._track_conv_indices = None
 
     def _alloc_cache_indices_buf(self, max_bs: int):
         # Refilled in place per step so a captured graph reads a stable address.
@@ -170,6 +181,66 @@ class ShortConvAttnBackend(MambaAttnBackendBase):
                 self._has_prefix_cpu = [
                     int(p) > 0 for p in forward_batch.extend_prefix_lens_cpu
                 ]
+            self._resolve_prefill_track_metadata(forward_batch)
+
+    def _resolve_prefill_track_metadata(self, forward_batch: ForwardBatch) -> None:
+        """Resolve ShortConv checkpoint source rows and physical slots once/forward.
+
+        Prefer the CPU metadata already produced by ScheduleBatch; use the device
+        mask when those mirrors are unavailable. Destinations reuse the translated
+        track slots resolved by MambaAttnBackendBase for this same forward.
+        """
+        cpu_metadata = self._has_cpu_prefill_track_metadata(forward_batch)
+        if cpu_metadata:
+            rows = [
+                row
+                for row, tracked in enumerate(forward_batch.mamba_prefill_track_mask_cpu)
+                if tracked
+            ]
+            row_indices = self._track_indices_to_device(rows) if rows else None
+        elif forward_batch.mamba_track_mask is not None:
+            row_indices = forward_batch.mamba_track_mask.nonzero(as_tuple=True)[0]
+            rows = None
+        else:
+            return
+
+        if row_indices is None or row_indices.numel() == 0:
+            return
+        track_slots = forward_batch.mamba_track_indices
+        if track_slots is None:
+            raise RuntimeError(
+                "ShortConv checkpoint rows are tracked but mamba_track_indices "
+                "does not contain physical destination slots"
+            )
+        if track_slots.shape[0] != forward_batch.batch_size:
+            raise RuntimeError(
+                "ShortConv checkpoint destination count does not match forward "
+                f"batch: {track_slots.shape[0]} != {forward_batch.batch_size}"
+            )
+
+        destinations = track_slots.index_select(0, row_indices)
+        if destinations.ndim != 1 or destinations.shape[0] != row_indices.shape[0]:
+            raise RuntimeError(
+                "ShortConv checkpoint destinations must be one physical slot per "
+                f"tracked row; rows={tuple(row_indices.shape)}, "
+                f"destinations={tuple(destinations.shape)}"
+            )
+        self._track_cache_indices = destinations
+        # The base backend already resolves these exact tracked input positions
+        # alongside the SSM checkpoint metadata, including the device-mask
+        # fallback when CPU mirrors are absent. Reuse that plan verbatim.
+        self._track_conv_indices = self.forward_metadata.track_conv_indices
+        if self._track_conv_indices is None:
+            raise RuntimeError(
+                "ShortConv tracked rows have no prefill source positions in the "
+                "base backend metadata"
+            )
+        if self._track_conv_indices.shape[0] != row_indices.shape[0]:
+            raise RuntimeError(
+                "ShortConv tracked source/destination row count mismatch: "
+                f"sources={self._track_conv_indices.shape[0]}, "
+                f"destinations={row_indices.shape[0]}"
+            )
 
     def init_forward_metadata_out_graph(
         self, forward_batch: ForwardBatch, in_capture: bool = False
@@ -213,6 +284,9 @@ class ShortConvAttnBackend(MambaAttnBackendBase):
             has_initial_state=self._has_initial_state,
             slot_ids_cpu=self._slot_ids_cpu,
             has_prefix_cpu=self._has_prefix_cpu,
+            track_cache_indices=self._track_cache_indices,
+            mamba_track_indices=md.mamba_track_indices,
+            track_conv_indices=self._track_conv_indices,
         )
 
     # The short-conv layers are invoked via conv_state_metadata + the model's own

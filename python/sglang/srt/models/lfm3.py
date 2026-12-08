@@ -32,7 +32,6 @@ from sglang.kernels.ops.mamba.mamba_state_scatter_triton import (
 from sglang.srt.layers.attention.mamba.causal_conv1d import causal_conv1d_fn
 from sglang.srt.configs.lfm3 import Lfm3Config
 from sglang.srt.layers.activation import SiluAndMul
-from sglang.srt.layers.attention.mamba.mamba2_metadata import Mamba2Metadata
 from sglang.srt.models.lfm3_conv import lfm3_short_conv_decode
 from sglang.srt.models.lfm3_conv import lfm3_short_conv_decode
 from sglang.srt.layers.layer_boundary import append_stages, declare_attn, declare_ffn
@@ -63,7 +62,6 @@ from sglang.srt.model_executor.cuda_graph_config import (
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 from sglang.srt.model_executor.forward_context import (
     get_attn_backend,
-    get_req_to_token_pool,
 )
 from sglang.srt.model_executor.runner_utils.capture_mode import get_is_capture_mode
 from sglang.srt.model_loader.weight_utils import (
@@ -583,17 +581,40 @@ class Lfm3ShortConv(nn.Module):
         self,
         proj: torch.Tensor,
         conv_state: torch.Tensor,
-        metadata: Mamba2Metadata,
+        metadata,
     ) -> None:
-        """Snapshot B*x at the prefix-cache boundaries planned by the backend."""
+        """Snapshot B*x into the ShortConv backend's physical checkpoint slots."""
         if metadata.track_conv_indices is None:
             return
         D = self.hidden_size_per_partition
         sel = proj[metadata.track_conv_indices]  # [n_track, K-1, 3D]
         bx = sel[..., :D] * sel[..., 2 * D : 3 * D]
-        conv_state[metadata.conv_states_mask_indices] = bx.transpose(1, 2).to(
-            conv_state.dtype
-        )
+        destinations = metadata.track_cache_indices
+        expected_shape = (sel.shape[0], D, self.conv_kernel - 1)
+        if destinations is None:
+            raise RuntimeError(
+                "LFM3 ShortConv has tracked source rows but no checkpoint "
+                "destination slots"
+            )
+        if destinations.ndim != 1 or destinations.shape[0] != sel.shape[0]:
+            raise RuntimeError(
+                "LFM3 ShortConv checkpoint source/destination count mismatch: "
+                f"sources={sel.shape[0]}, destinations={tuple(destinations.shape)}"
+            )
+        checkpoint = conv_state[destinations]
+        if tuple(checkpoint.shape) != expected_shape:
+            raise RuntimeError(
+                "LFM3 ShortConv checkpoint state shape mismatch: "
+                f"actual={tuple(checkpoint.shape)}, expected={expected_shape}, "
+                f"slots={destinations.tolist()}"
+            )
+        source = bx.transpose(1, 2).to(conv_state.dtype)
+        if tuple(source.shape) != expected_shape:
+            raise RuntimeError(
+                "LFM3 ShortConv checkpoint source shape mismatch: "
+                f"actual={tuple(source.shape)}, expected={expected_shape}"
+            )
+        conv_state[destinations] = source
 
     def _conv_decode(
         self,
@@ -631,13 +652,11 @@ class Lfm3ShortConv(nn.Module):
         if forward_batch.forward_mode.is_idle():
             return hidden_states
 
-        req_to_token_pool = get_req_to_token_pool()
-        layer_cache = req_to_token_pool.mamba_pool.mamba2_layer_cache(
-            self.linear_layer_idx
+        metadata = get_attn_backend().conv_state_metadata(
+            self.layer_idx, forward_batch
         )
-        conv_state = layer_cache.conv[0]
-        metadata = get_attn_backend().linear_attn_backend.forward_metadata
-        mamba_indices = metadata.mamba_cache_indices
+        conv_state = metadata.layer_cache.conv[0]
+        mamba_indices = metadata.cache_indices
 
         proj, _ = self.in_proj(hidden_states)
         # proj cols are [0:D)=B_gate, [D:2D)=C_gate, [2D:3D)=x (native in_proj order). The
@@ -653,7 +672,7 @@ class Lfm3ShortConv(nn.Module):
                 # kernel copies 0 elements for it.
                 track_mamba_states_if_needed(
                     conv_state,
-                    layer_cache.temporal,
+                    metadata.layer_cache.temporal,
                     mamba_indices,
                     forward_batch.mamba_track_mask,
                     metadata.mamba_track_indices,
@@ -663,9 +682,14 @@ class Lfm3ShortConv(nn.Module):
             # MIXED forwards pack prefill tokens first, then one decode token per
             # running request. Keep each segment on its native kernel path: the
             # variable-length K=7 prefill kernel must not process decode tails.
-            num_prefills = metadata.num_prefills
-            num_prefill_tokens = metadata.num_prefill_tokens
-            num_decodes = metadata.num_decodes
+            extend_seq_lens_cpu = forward_batch.extend_seq_lens_cpu
+            if extend_seq_lens_cpu is None:
+                raise RuntimeError(
+                    "LFM3 mixed Conv dispatch requires extend_seq_lens_cpu"
+                )
+            num_prefills = len(extend_seq_lens_cpu)
+            num_prefill_tokens = sum(extend_seq_lens_cpu)
+            num_decodes = forward_batch.batch_size - num_prefills
             prefill_proj = proj[:num_prefill_tokens]
             prefill_indices = mamba_indices[:num_prefills]
             self._maybe_track_conv_prefill(prefill_proj, conv_state, metadata)
