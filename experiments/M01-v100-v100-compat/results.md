@@ -131,7 +131,16 @@ This later controlled run supersedes earlier statements that cache insertion/hit
 - Matched E064 Prefill, Decode, TTFT, TPOT and throughput comparison using the same batch, prompts, cache hit ratio, graph, and memory settings. Current measurements are cold b1 service probes only.
 - Unified FULL/SWA capacity impact: this LFM3 runtime has `hybrid_swa=False`; SWA pool restoration/capacity behavior was not exercised.
 
-## Migration implementation WIP: Hybrid SWA and ShortConv metadata reuse (2026-12-08)
+## WIP: ShortConv execution-path performance and Hybrid SWA (2026-12-08)
+
+### Confirmed kernel findings
+
+- V100 CUDA Event microbenchmark (`tools/bench_shortconv_stride.py`) isolates the Torch fallback's actual K=7 Triton input. For D=2048 and 16,384 prefill tokens: legacy non-contiguous transpose view (stride `(1,2048)`) measured 0.298 ms median kernel time; `.contiguous()` (stride `(16384,1)`) measured 2.106 ms and adds a 0.703 ms transpose/copy. For 8×2048 and 32×512 sequence distributions, view kernel was 0.296/0.332 ms vs packed 1.922/1.934 ms. Outputs and states matched exactly. Cold first invocation timings include Triton compilation: ~1,978 vs 526 ms in the first shape, ~606 vs 554 ms for 8×2048, ~603 vs 574 ms for 32×512; these are specialization/JIT costs, not steady kernel latency. Length-1 decode-like shape showed view 0.165 ms vs packed 0.152 ms, confirming the meaningful regression is prefill.
+- Removed `.contiguous()` in PoC commit `1cf12ecb46` (`Avoid contiguous copy in LFM3 short conv prefill`). Variable-length metadata oracle passed again with the non-contiguous view, both fresh zeroed and carried state, output/state max errors 0. This fix removes one full D×T copy and restores feature-lane stride for K=7.
+- Existing LFM3 PoC was already dispatching pure `ForwardMode.DECODE` to its fused decode kernel. Investigation found `ForwardMode.MIXED` instead entered `_conv_prefill` for every packed token. Added separate prefix-Prefill and 1-token decode-tail dispatch in commit `6797b045ab`; pure EXTEND uses the prior metadata object and was explicitly restored after a first V100 service launch exposed that attention metadata is generic ForwardMetadata outside MIXED. Corrected dispatch is `61e2c8edee`. V100 microbench on 8×512 Prefill + 24 Decode tails compares matched projections/weights/state. Prefill view 0.204 ms; all-token K=7 Prefill control 0.202 ms; fused decode 0.151 ms; mixed split kernels 0.328 ms. Prefill values match exactly; fused-vs-unfused decode has fp16 ordering differences (max 0.03125, within 0.04 absolute / 2e-3 relative). This is a dispatch correctness check, not yet full mixed-service evidence.
+- A matched **cold 16K prefill** service run is now supported by `run_e064b_v1.py --workloads prefill` (no context/history warmup, sends one uncached 16,384-token request and captures spans). The first post-fix service run accidentally benchmarked a 1-token extension after priming history (505 ms span GPU, so not cold prefill); its evidence is `m01-hybrid-swa-b1-16k-prefill-strided-r2.json`. Do not treat it as the requested cold 16K result. Cold request is running under `m01-hybrid-swa-b1-16k-cold-prefill-strided`.
+
+### Hybrid SWA and ShortConv service status
 
 ### Implemented and pushed in the isolated source tree
 

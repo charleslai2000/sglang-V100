@@ -120,19 +120,21 @@ def main():
         record["cases"] = {}
         for name in args.workloads.split(","):
             harness.flush(args.port); time.sleep(1.5)
-            bench.warm_shared(args.port,args,contexts)
-            # History warmup is setup, not the measured c32 workload. Populate
-            # distinct rows concurrently to avoid serializing a 32x16K prefill
-            # through the scheduler and GPU.
-            saved_warm_concurrency = args.warm_concurrency
-            args.warm_concurrency = args.history_concurrency
-            try:
-                bench.warm_history(args.port,args,contexts)
-            finally:
-                args.warm_concurrency = saved_warm_concurrency
+            if name != "prefill":
+                bench.warm_shared(args.port,args,contexts)
+                # History warmup is setup, not the measured c32 workload.
+                saved_warm_concurrency = args.warm_concurrency
+                args.warm_concurrency = args.history_concurrency
+                try:
+                    bench.warm_history(args.port,args,contexts)
+                finally:
+                    args.warm_concurrency = saved_warm_concurrency
             spans = SpanCollector(FPM).start()
             t0=time.monotonic()
-            if name=="decode":
+            if name=="prefill":
+                row=bench.generate(args.port,contexts["history"][0],args.decode_tokens)
+                res={"wall_s":row["wall_ms"]/1000,"rows":[row]}; rows=res["rows"]
+            elif name=="decode":
                 res=bench.workload_decode(args.port,args,contexts); rows=res["rows"]
             elif name=="warm":
                 res=bench.workload_stream(args.port,args,contexts,0); rows=res["rows"]
@@ -140,7 +142,12 @@ def main():
                 res=bench.workload_stream(args.port,args,contexts,1); rows=res["rows"]
             else: raise ValueError(name)
             t1=time.monotonic(); time.sleep(1.2); spans.stop()
-            ledger=bench.ledger(rows,expected_fresh=args.decode_fresh if name=="decode" else None)
+            ledger=bench.ledger(
+                rows,
+                expected_fresh=args.decode_fresh if name=="decode" else (
+                    len(contexts["history"][0]) if name=="prefill" else None
+                ),
+            )
             record["cases"][name]={"wall_s":res["wall_s"],"tokens_per_s":round(ledger["generated_tokens"]/max(res["wall_s"],1e-9),1),"ledger":ledger,"rows":rows if name!="decode" else [{k:v for k,v in row.items() if k!="output_ids"} for row in rows],"phase_spans":[s for s in spans.spans if t0<=s["t"]<=t1]}
             print(name,record["cases"][name]["tokens_per_s"],flush=True)
     except BaseException as exc:

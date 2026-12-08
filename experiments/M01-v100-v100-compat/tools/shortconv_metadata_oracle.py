@@ -20,7 +20,8 @@ def run_case(lengths, has_state):
     obj.conv_bias = torch.nn.Parameter(
         torch.randn(dim, device=device, dtype=torch.float16), requires_grad=False
     )
-    x = torch.randn(dim, total, device=device, dtype=torch.float16)
+    x_token_major = torch.randn(total, dim, device=device, dtype=torch.float16)
+    x = x_token_major.transpose(0, 1)  # legacy non-contiguous channel-major view
     state0 = torch.randn(batch + 1, dim, 6, device=device, dtype=torch.float16)
     if not has_state:
         state0[1:].zero_()  # MambaPool alloc zero-initializes fresh request slots.
