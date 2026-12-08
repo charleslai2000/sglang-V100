@@ -2870,13 +2870,37 @@ def mixed_sliding_layer_types(
     return layer_types
 
 
+def _lfm3_hybrid_swa_layer_types(
+    model_architectures: List[str], hf_text_config: Optional[PretrainedConfig]
+) -> Optional[List[str]]:
+    """Return LFM3 attention types while leaving its ShortConv layers outside KV pools."""
+    if (
+        "Lfm3ForCausalLM" not in model_architectures
+        or hf_text_config is None
+        or not getattr(hf_text_config, "sliding_window", None)
+    ):
+        return None
+    num_layers = getattr(hf_text_config, "num_hidden_layers", None)
+    layer_types = getattr(hf_text_config, "layer_types", None)
+    if num_layers is None or not layer_types or len(layer_types) < num_layers:
+        return None
+    layer_types = list(layer_types[:num_layers])
+    attention_types = {kind for kind in layer_types if kind != "conv"}
+    if (
+        any(kind not in {"conv", "sliding_attention", "full_attention"} for kind in layer_types)
+        or attention_types != {"sliding_attention", "full_attention"}
+    ):
+        return None
+    return layer_types
+
+
 def is_hybrid_swa_model(
     model_architectures: List[str],
     hf_text_config: Optional[PretrainedConfig] = None,
 ):
     return _is_listed_hybrid_swa_model(model_architectures, hf_text_config) or (
         mixed_sliding_layer_types(hf_text_config) is not None
-    )
+    ) or (_lfm3_hybrid_swa_layer_types(model_architectures, hf_text_config) is not None)
 
 
 def is_layer_types_hybrid_swa_model(
@@ -2890,6 +2914,7 @@ def is_layer_types_hybrid_swa_model(
     """
     return not _is_listed_hybrid_swa_model(model_architectures, hf_text_config) and (
         mixed_sliding_layer_types(hf_text_config) is not None
+        or _lfm3_hybrid_swa_layer_types(model_architectures, hf_text_config) is not None
     )
 
 
@@ -3064,6 +3089,17 @@ def get_hybrid_layer_ids(
         ]
         full_attention_layer_ids = [
             i for i in range(num_hidden_layers) if hybrid_layer_pattern[i] == 0
+        ]
+    elif (
+        layer_types := _lfm3_hybrid_swa_layer_types(
+            model_architectures, hf_text_config
+        )
+    ) is not None:
+        swa_attention_layer_ids = [
+            i for i, kind in enumerate(layer_types) if kind == "sliding_attention"
+        ]
+        full_attention_layer_ids = [
+            i for i, kind in enumerate(layer_types) if kind == "full_attention"
         ]
     elif (layer_types := mixed_sliding_layer_types(hf_text_config)) is not None:
         swa_attention_layer_ids = [

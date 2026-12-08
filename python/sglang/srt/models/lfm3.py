@@ -485,6 +485,7 @@ class Lfm3ShortConv(nn.Module):
         conv_state: torch.Tensor,
         mamba_indices: torch.Tensor,
         query_start_loc: torch.Tensor,
+        seq_lens_cpu: list[int] | None = None,
         max_seq_len: int | None = None,
     ) -> torch.Tensor:
         """Per-request causal depthwise conv1d with **fused B/C gating** via the CuTe
@@ -512,7 +513,11 @@ class Lfm3ShortConv(nn.Module):
             Bx, C_gate = _lfm3_conv_input_gate(proj)
             Bx_t = Bx.transpose(0, 1).contiguous()  # (D, T)
             y_t = self._conv_prefill_torch(
-                Bx_t, conv_state, mamba_indices, query_start_loc
+                Bx_t,
+                conv_state,
+                mamba_indices,
+                query_start_loc,
+                seq_lens_cpu=seq_lens_cpu,
             )  # (D, T)
             return C_gate * y_t.transpose(0, 1)  # (T, D)
         bias = self.conv_bias.to(proj.dtype) if self.conv_bias is not None else None
@@ -542,6 +547,7 @@ class Lfm3ShortConv(nn.Module):
         conv_state: torch.Tensor,
         mamba_indices: torch.Tensor,
         query_start_loc: torch.Tensor,
+        seq_lens_cpu: list[int] | None = None,
     ) -> torch.Tensor:
         """Per-request causal depthwise conv1d via `F.conv1d` (channel-major (D, T)).
 
@@ -554,7 +560,8 @@ class Lfm3ShortConv(nn.Module):
         # Reuse the E049-validated continuous-batching width-7 Triton kernel.
         # v1.0 Mamba2Metadata supplies the same physical slot indices and
         # cumulative query starts, while conv_state remains [slot, D, K-1].
-        seq_lens_cpu = (query_start_loc[1:] - query_start_loc[:-1]).cpu().tolist()
+        if seq_lens_cpu is None:
+            seq_lens_cpu = (query_start_loc[1:] - query_start_loc[:-1]).cpu().tolist()
         return causal_conv1d_fn(
             Bx_t,
             self.conv_weight.to(Bx_t.dtype),
@@ -654,6 +661,7 @@ class Lfm3ShortConv(nn.Module):
                 conv_state,
                 mamba_indices,
                 metadata.query_start_loc,
+                seq_lens_cpu=forward_batch.extend_seq_lens_cpu,
                 max_seq_len=(
                     max(forward_batch.extend_seq_lens_cpu)
                     if forward_batch.extend_seq_lens_cpu
