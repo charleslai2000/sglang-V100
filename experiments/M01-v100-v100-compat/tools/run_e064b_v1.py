@@ -8,6 +8,7 @@ SM70 environment. Usage matches tools/run.py, with server args supplied here.
 import os
 import sys
 import time
+import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 M01 = os.path.dirname(HERE)
@@ -111,6 +112,10 @@ def main():
             ledger=bench.ledger(rows,expected_fresh=args.decode_fresh if name=="decode" else None)
             record["cases"][name]={"wall_s":res["wall_s"],"tokens_per_s":round(ledger["generated_tokens"]/max(res["wall_s"],1e-9),1),"ledger":ledger,"rows":rows if name!="decode" else [{k:v for k,v in row.items() if k!="output_ids"} for row in rows],"phase_spans":[s for s in spans.spans if t0<=s["t"]<=t1]}
             print(name,record["cases"][name]["tokens_per_s"],flush=True)
+    except BaseException as exc:
+        record["failure"] = {"type": type(exc).__name__, "message": str(exc),
+                             "traceback": traceback.format_exc()}
+        raise
     finally:
         record["cleanup"]=harness.stop(args.port,root_pid=boot.get("pid"))
         os.makedirs(os.path.dirname(os.path.abspath(args.out)),exist_ok=True)
