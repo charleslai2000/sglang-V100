@@ -2,7 +2,7 @@
 
 ## Verdict
 
-**NOT ACCEPTED.** Output budgeting and append-batch cursor repair are verified on V100. Fresh same-RID three-way scoring is now close to the independent Oracle, but the original acceptance envelope and full strict-idle numeric report are still pending.
+**ACCEPTED** for the declared E066 scope and fixed conditions only (Tesla V100-SXM2-16GB, LFM3 FP16, c1, `page_size=1`, non-overlap, Radix Cache disabled). Final acceptance evidence and commit SHA are recorded in the 2026-12-06 targeted closeout below.
 
 ## 2026-12-06 targeted closeout
 
