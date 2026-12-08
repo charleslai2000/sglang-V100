@@ -159,7 +159,8 @@ def main():
                     len(contexts["history"][0]) if name=="prefill" else None
                 ),
             )
-            record["cases"][name]={"wall_s":res["wall_s"],"tokens_per_s":round(ledger["generated_tokens"]/max(res["wall_s"],1e-9),1),"ledger":ledger,"history_setup":history_setup,"rows":rows if name!="decode" else [{k:v for k,v in row.items() if k!="output_ids"} for row in rows],"phase_spans":[s for s in spans.spans if t0<=s["t"]<=t1]}
+            safe_rows = [row for row in rows if row is not None]
+            record["cases"][name]={"wall_s":res["wall_s"],"tokens_per_s":round(ledger["generated_tokens"]/max(res["wall_s"],1e-9),1),"ledger":ledger,"history_setup":history_setup,"rows":safe_rows if name!="decode" else [{k:v for k,v in row.items() if k!="output_ids"} for row in safe_rows],"phase_spans":[s for s in spans.spans if t0<=s["t"]<=t1]}
             print(name,record["cases"][name]["tokens_per_s"],flush=True)
     except BaseException as exc:
         record["failure"] = {"type": type(exc).__name__, "message": str(exc),
