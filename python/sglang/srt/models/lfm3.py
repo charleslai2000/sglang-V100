@@ -659,7 +659,7 @@ class Lfm3ShortConv(nn.Module):
                     metadata.mamba_track_indices,
                     forward_batch.batch_size,
                 )
-        else:
+        elif forward_batch.forward_mode.is_mixed():
             # MIXED forwards pack prefill tokens first, then one decode token per
             # running request. Keep each segment on its native kernel path: the
             # variable-length K=7 prefill kernel must not process decode tails.
@@ -701,6 +701,20 @@ class Lfm3ShortConv(nn.Module):
                 conv_out = torch.cat((prefill_out, decode_out), dim=0)
             else:
                 conv_out = prefill_out
+        else:
+            self._maybe_track_conv_prefill(proj, conv_state, metadata)
+            conv_out = self._conv_prefill(
+                proj,
+                conv_state,
+                mamba_indices,
+                metadata.query_start_loc,
+                seq_lens_cpu=forward_batch.extend_seq_lens_cpu,
+                max_seq_len=(
+                    max(forward_batch.extend_seq_lens_cpu)
+                    if forward_batch.extend_seq_lens_cpu
+                    else None
+                ),
+            )
 
         output, _ = self.out_proj(
             conv_out,  # already C_gate-multiplied inside the conv kernel / fallback
