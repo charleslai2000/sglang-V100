@@ -76,29 +76,51 @@ def run_case(name, lengths, prefixes, track_seqlens, mask, slots, cpu_mirrors=Tr
     backend.conv_states_shape = (13, 512, 2048, 6)
     backend._mamba_chunk_size = 256
     backend.state_layer_cache = lambda layer_id: type(
-        "LayerCache", (), {"conv": [layer_state_placeholder], "temporal": None}
+        "LayerCache", (), {"conv": [layer_state], "temporal": None}
     )()
-    layer_state_placeholder = torch.empty(1, device=device)
     backend.forward_metadata = type(
-        "Metadata", (), {"query_start_loc": torch.tensor(starts, dtype=torch.int32, device=device),
-                         "track_conv_indices": None,
-                         "mamba_cache_indices": torch.arange(bs, device=device),
-                         "mamba_track_indices": batch.mamba_track_indices}
+        "Metadata",
+        (),
+        {
+            "query_start_loc": torch.tensor(starts, dtype=torch.int32, device=device),
+            "track_conv_indices": None,
+            "mamba_cache_indices": torch.arange(bs, device=device),
+            "mamba_track_indices": batch.mamba_track_indices,
+        },
     )()
 
+    dim, window = 8, 6
+    layer_state = torch.full(
+        (512, dim, window), -9, dtype=torch.float16, device=device
+    )
     # Reproduce the base planner's prefill source positions exactly, without
     # reshaping or fabricating destination rows.
-    with patch(
-        "sglang.srt.model_executor.forward_batch_info.mamba_cache_chunk_size",
-        return_value=256,
-    ):
-        backend.forward_metadata.track_conv_indices = MambaAttnBackendBase._init_track_conv_indices(
-            backend,
-            backend.forward_metadata.query_start_loc,
-            batch,
-            torch.tensor([i for i, selected in enumerate(mask) if selected], device=device),
-        ) if any(mask) else None
-    backend.forward_metadata.mamba_track_indices = batch.mamba_track_indices
+    if cpu_mirrors:
+        tracked_rows = [i for i, selected in enumerate(mask) if selected]
+        row_indices = torch.tensor(tracked_rows, device=device)
+        with patch(
+            "sglang.srt.model_executor.forward_batch_info.mamba_cache_chunk_size",
+            return_value=256,
+        ):
+            backend.forward_metadata.track_conv_indices = MambaAttnBackendBase._init_track_conv_indices(
+                backend,
+                backend.forward_metadata.query_start_loc,
+                batch,
+                row_indices,
+            ) if tracked_rows else None
+    else:
+        row_indices = torch.tensor(
+            [i for i, selected in enumerate(mask) if selected], device=device
+        )
+        backend.forward_metadata.track_conv_indices = (
+            backend.forward_metadata.query_start_loc[:-1].index_select(0, row_indices)
+            + torch.tensor(track_seqlens, device=device).index_select(0, row_indices)
+            - torch.tensor(prefixes, device=device).index_select(0, row_indices)
+        ).unsqueeze(-1) - (window)
+        backend.forward_metadata.track_conv_indices = (
+            backend.forward_metadata.track_conv_indices.clamp(min=0)
+            + torch.arange(window, device=device)
+        ).minimum(backend.forward_metadata.query_start_loc[-1] - 1)
     ShortConvAttnBackend._resolve_prefill_track_metadata(backend, batch)
 
     dim, window = 8, 6
