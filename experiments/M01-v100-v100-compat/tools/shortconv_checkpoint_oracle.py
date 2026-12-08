@@ -14,7 +14,7 @@ from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 from sglang.srt.model_executor.forward_mode import ForwardMode
 
 
-def run_case(name, lengths, prefixes, track_seqlens, mask, slots):
+def run_case(name, lengths, prefixes, track_seqlens, mask, slots, cpu_mirrors=True):
     device = "cuda"
     bs = len(lengths)
     starts = [0]
@@ -34,12 +34,12 @@ def run_case(name, lengths, prefixes, track_seqlens, mask, slots):
         extend_start_loc=torch.tensor(starts[:-1], dtype=torch.int32, device=device),
         extend_seq_lens=torch.tensor(lengths, dtype=torch.int32, device=device),
         extend_prefix_lens=torch.tensor(prefixes, dtype=torch.int32, device=device),
-        extend_seq_lens_cpu=lengths,
-        extend_prefix_lens_cpu=prefixes,
+        extend_seq_lens_cpu=lengths if cpu_mirrors else None,
+        extend_prefix_lens_cpu=prefixes if cpu_mirrors else None,
         mamba_track_mask=torch.tensor(mask, dtype=torch.bool, device=device),
-        mamba_prefill_track_mask_cpu=mask,
+        mamba_prefill_track_mask_cpu=mask if cpu_mirrors else None,
         mamba_track_seqlens=torch.tensor(track_seqlens, device=device),
-        mamba_track_seqlens_cpu=track_seqlens,
+        mamba_track_seqlens_cpu=track_seqlens if cpu_mirrors else None,
         mamba_track_indices=torch.tensor(slots, dtype=torch.long, device=device),
     )
     backend = object.__new__(ShortConvAttnBackend)
@@ -129,4 +129,5 @@ if __name__ == "__main__":
     run_case("multi-row", [300, 320, 280], [0, 0, 0], [256, 256, 256], [True, True, True], [401, 402, 403])
     run_case("chunked-prefill", [128, 128, 200], [256, 384, 256], [384, 512, 384], [True, True, True], [411, 412, 413])
     run_case("cache-hit-then-extend", [300, 100], [256, 512], [512, 512], [True, False], [421, 422])
+    run_case("device-mask-fallback", [300, 320], [0, 0], [256, 256], [True, True], [431, 432], cpu_mirrors=False)
     print("ALL CHECKPOINT SOURCE/DESTINATION/CONTENTS ORACLES PASS")
