@@ -44,6 +44,16 @@ def main():
     p.add_argument("--seed", type=int, default=7)
     p.add_argument("--first-turn-tokens", type=int, default=8)
     p.add_argument("--max-mamba-cache-size", type=int)
+    p.add_argument(
+        "--disable-decode-optimizations",
+        action="store_true",
+        help="Ablate both E061/E062 TileLang decode paths.",
+    )
+    p.add_argument(
+        "--disable-cuda-graphs",
+        action="store_true",
+        help="Disable decode and prefill CUDA graphs for low-batch diagnostics.",
+    )
     p.add_argument("--out", required=True)
     args = p.parse_args()
     args.interleave = False
@@ -63,13 +73,24 @@ def main():
            "--enable-forward-pass-metrics", "--forward-pass-metrics-ipc-name", FPM]
     if args.max_mamba_cache_size is not None:
         srv += ["--max-mamba-cache-size", str(args.max_mamba_cache_size)]
+    if args.disable_cuda_graphs:
+        srv += ["--disable-decode-cuda-graph", "--disable-prefill-cuda-graph"]
     import subprocess
     import urllib.request
     env = dict(os.environ)
-    env.update({"SGLANG_TL_DECODE": "1", "SGLANG_TL_SHARED_DECODE": "1",
-                "SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK":"1",
-                "SGLANG_SKIP_FLASHINFER_VERSION_CHECK":"1",
-                "PYTHONPATH":os.path.join(M01,"source/python")+":"+os.environ.get("PYTHONPATH","")})
+    decode_enabled = "0" if args.disable_decode_optimizations else "1"
+    shared_enabled = "0" if args.disable_decode_optimizations else "1"
+    env.update(
+        {
+            "SGLANG_TL_DECODE": decode_enabled,
+            "SGLANG_TL_SHARED_DECODE": shared_enabled,
+            "SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK": "1",
+            "SGLANG_SKIP_FLASHINFER_VERSION_CHECK": "1",
+            "PYTHONPATH": os.path.join(M01, "source/python")
+            + ":"
+            + os.environ.get("PYTHONPATH", ""),
+        }
+    )
     for item in srv:
         pass
     command=[os.path.join(M01,"tools/run_isolated.sh"),"-m","sglang.launch_server",
