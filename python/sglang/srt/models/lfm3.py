@@ -660,19 +660,47 @@ class Lfm3ShortConv(nn.Module):
                     forward_batch.batch_size,
                 )
         else:
-            self._maybe_track_conv_prefill(proj, conv_state, metadata)
-            conv_out = self._conv_prefill(
-                proj,
+            # MIXED forwards pack prefill tokens first, then one decode token per
+            # running request. Keep each segment on its native kernel path: the
+            # variable-length K=7 prefill kernel must not process decode tails.
+            num_prefills = metadata.num_prefills
+            num_prefill_tokens = metadata.num_prefill_tokens
+            num_decodes = metadata.num_decodes
+            prefill_proj = proj[:num_prefill_tokens]
+            prefill_indices = mamba_indices[:num_prefills]
+            self._maybe_track_conv_prefill(prefill_proj, conv_state, metadata)
+            prefill_out = self._conv_prefill(
+                prefill_proj,
                 conv_state,
-                mamba_indices,
-                metadata.query_start_loc,
-                seq_lens_cpu=forward_batch.extend_seq_lens_cpu,
+                prefill_indices,
+                metadata.query_start_loc[: num_prefills + 1],
+                seq_lens_cpu=(
+                    forward_batch.extend_seq_lens_cpu[:num_prefills]
+                    if forward_batch.extend_seq_lens_cpu is not None
+                    else None
+                ),
                 max_seq_len=(
-                    max(forward_batch.extend_seq_lens_cpu)
-                    if forward_batch.extend_seq_lens_cpu
+                    max(forward_batch.extend_seq_lens_cpu[:num_prefills])
+                    if forward_batch.extend_seq_lens_cpu and num_prefills
                     else None
                 ),
             )
+            if num_decodes:
+                decode_proj = proj[num_prefill_tokens:]
+                decode_indices = mamba_indices[num_prefills:]
+                if decode_proj.shape[0] != num_decodes:
+                    raise RuntimeError(
+                        "LFM3 mixed Conv metadata/token mismatch: "
+                        f"prefill_tokens={num_prefill_tokens}, "
+                        f"num_prefills={num_prefills}, num_decodes={num_decodes}, "
+                        f"projected_tokens={proj.shape[0]}"
+                    )
+                decode_out = self._conv_decode(
+                    decode_proj, conv_state, decode_indices
+                )
+                conv_out = torch.cat((prefill_out, decode_out), dim=0)
+            else:
+                conv_out = prefill_out
 
         output, _ = self.out_proj(
             conv_out,  # already C_gate-multiplied inside the conv kernel / fallback
