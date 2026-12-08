@@ -131,7 +131,25 @@ This later controlled run supersedes earlier statements that cache insertion/hit
 - Matched E064 Prefill, Decode, TTFT, TPOT and throughput comparison using the same batch, prompts, cache hit ratio, graph, and memory settings. Current measurements are cold b1 service probes only.
 - Unified FULL/SWA capacity impact: this LFM3 runtime has `hybrid_swa=False`; SWA pool restoration/capacity behavior was not exercised.
 
-## Follow-up: native Hybrid SWA cost, decode ablation, and c32 stack (2026-12-08)
+## Migration implementation WIP: Hybrid SWA and ShortConv metadata reuse (2026-12-08)
+
+### Implemented and pushed in the isolated source tree
+
+- Source commit `269c15cb80` recognizes only `Lfm3ForCausalLM` configs whose per-layer types are valid `conv/full_attention/sliding_attention`, with both attention types and a positive `sliding_window`. It excludes the 13 conv layers from KV layer lists; FULL IDs resolve to `[2, 6, 10, 14, 18, 22]`, SWA IDs `[4, 8, 12, 16, 20]`, with model attention still applying HF window 256 as SGLang distance 255. This uses v1.0 Hybrid SWA, native pool builder, layer check and UnifiedRadixCache; no legacy cache architecture copied.
+- LFM3 Torch Conv-prefill now accepts `ForwardBatch.extend_seq_lens_cpu` and reuses it rather than performing `(query_start_loc[1:]-query_start_loc[:-1]).cpu().tolist()` independently in each of the 13 conv layers. The GPU-derived fallback remains for callers without CPU metadata. No pooling/state semantics changed.
+- A first genuine V100 server run (`m01-hybrid-swa-smoke`) confirms the v1.0 native split boots and serves with both FULL/SWA pools under the existing 0.82 budget. Startup allocated 634,880 FULL tokens and 126,976 SWA tokens; 2,048 Mamba slots. Decode CUDA Graph was captured. b8/16K50 pure Decode produced 50.8 tok/s for 128 output tokens, with 131,072/131,080 cached tokens and zero history recompute. This is a smoke result only: it is not matched to previous single-pool capacity or E064b b32 output length. Evidence: `evidence/m01-hybrid-swa-smoke.json`.
+- An E064b-style c32 four-turn Warm+Rotate run is in progress in the same worktree (`m01-hybrid-swa-c32-session`); do not infer result until its JSON and telemetry are complete.
+
+### Validation still required
+
+- Mixed FULL/SWA/Mamba cache restore, same-salt exact hit/miss, real eviction then replay, and strict resource accounting under the split.
+- Matched same-budget single-pool vs native split allocated FULL/SWA capacity and performance; confirm whether 634,880 FULL tokens materially exceeds prior 403,968 at explicit Mamba cap 2,048 without harming SWA admission.
+- Variable-length prefill / chunk continuation / conv-state parity after metadata reuse; profile and compare prefill against `fadd21af80` baseline.
+- E064b-matched b32 graph-on Decode and c32 four-turn Warm/Rotate, including TTFT/TPOT, token ledger, recomputation and resource invariants.
+- The first comparative smoke's active total-token budget includes the new 20% SWA ratio; the observed separate pool capacities are real startup results but not an E064b parity pass.
+
+### OBSERVED
+
 
 ### OBSERVED
 
@@ -177,7 +195,7 @@ This later controlled run supersedes earlier statements that cache insertion/hit
 
 ## Final recommendation
 
-**Maintain NO-GO for migration/production adoption; do not expand the port.** Native Hybrid SWA merits a separate, bounded LFM3 integration probe before assigning a pool-capacity payoff. The new b8 eager ablation did not demonstrate a decode optimization gain, and the c32 stack points to LFM3 width-7 ShortConv prefill rather than a scheduler idle-loop defect. The stack suggests a narrowly scoped follow-up, but no fix or matched c32 acceptance was completed. These findings do not change M01's rejected migration verdict.
+**Migration work is active; production replacement remains NO-GO pending acceptance.** The prior bounded decision did not terminate migration. This WIP implements the first isolated LFM3 native Hybrid SWA adapter and reuses ForwardBatch CPU lengths, with an initial real V100 split-pool smoke. It is not yet accepted: mixed-state cache lifecycle, performance comparisons, and matched c32 workload runs remain required.
 
 ## Bounded verdict
 
