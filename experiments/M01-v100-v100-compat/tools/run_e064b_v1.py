@@ -41,6 +41,8 @@ def main():
     p.add_argument("--warm-concurrency", type=int, default=8)
     p.add_argument("--history-concurrency", type=int, default=8,
                    help="Parallel warmup requests when populating per-row history KV.")
+    p.add_argument("--history-rows", type=int, default=0,
+                   help="Number of rows whose history is warmed; 0 means the full batch.")
     p.add_argument("--page", type=int, default=256)
     p.add_argument("--prefix-groups", type=int, default=1)
     p.add_argument("--seed", type=int, default=7)
@@ -124,11 +126,19 @@ def main():
                 bench.warm_shared(args.port,args,contexts)
                 # History warmup is setup, not the measured c32 workload.
                 saved_warm_concurrency = args.warm_concurrency
+                saved_batch = args.batch
+                saved_contexts = contexts
                 args.warm_concurrency = args.history_concurrency
+                if args.history_rows > 0:
+                    args.batch = min(args.history_rows, saved_batch)
+                    contexts = dict(contexts)
+                    contexts["history"] = contexts["history"][: args.batch]
                 try:
                     bench.warm_history(args.port,args,contexts)
                 finally:
                     args.warm_concurrency = saved_warm_concurrency
+                    args.batch = saved_batch
+                    contexts = saved_contexts
             spans = SpanCollector(FPM).start()
             t0=time.monotonic()
             if name=="prefill":
