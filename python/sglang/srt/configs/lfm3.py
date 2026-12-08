@@ -64,17 +64,13 @@ class Lfm3Config(Lfm3ServingConfig):
 
     @property
     def full_attention_layer_ids(self) -> list[int]:
-        """Indices of the attention layers (both full and sliding-window).
+        """Indices of global-attention layers in a hybrid FULL/SWA cache."""
+        return [i for i, lt in enumerate(self.layer_types) if lt == "full_attention"]
 
-        These are the only layers that hold KV-cache slots; conv layers use the
-        conv-state cache instead. Sliding-window behaviour is applied inside
-        RadixAttention via `sliding_window_size`, not by partitioning this list.
-        """
-        return [
-            i
-            for i, lt in enumerate(self.layer_types)
-            if lt in self._attention_layer_types
-        ]
+    @property
+    def swa_attention_layer_ids(self) -> list[int]:
+        """Indices of windowed-attention layers in the SWA cache."""
+        return [i for i, lt in enumerate(self.layer_types) if lt == "sliding_attention"]
 
     @property
     def linear_layer_ids(self) -> list[int]:
