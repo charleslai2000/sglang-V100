@@ -122,8 +122,9 @@ def main():
         record["cases"] = {}
         for name in args.workloads.split(","):
             harness.flush(args.port); time.sleep(1.5)
+            history_setup = {"shared": None, "history": None}
             if name != "prefill":
-                bench.warm_shared(args.port,args,contexts)
+                history_setup["shared"] = bench.warm_shared(args.port,args,contexts)
                 # History warmup is setup, not the measured c32 workload.
                 saved_warm_concurrency = args.warm_concurrency
                 saved_batch = args.batch
@@ -134,7 +135,7 @@ def main():
                     contexts = dict(contexts)
                     contexts["history"] = contexts["history"][: args.batch]
                 try:
-                    bench.warm_history(args.port,args,contexts)
+                    history_setup["history"] = bench.warm_history(args.port,args,contexts)
                 finally:
                     args.warm_concurrency = saved_warm_concurrency
                     args.batch = saved_batch
@@ -158,7 +159,7 @@ def main():
                     len(contexts["history"][0]) if name=="prefill" else None
                 ),
             )
-            record["cases"][name]={"wall_s":res["wall_s"],"tokens_per_s":round(ledger["generated_tokens"]/max(res["wall_s"],1e-9),1),"ledger":ledger,"rows":rows if name!="decode" else [{k:v for k,v in row.items() if k!="output_ids"} for row in rows],"phase_spans":[s for s in spans.spans if t0<=s["t"]<=t1]}
+            record["cases"][name]={"wall_s":res["wall_s"],"tokens_per_s":round(ledger["generated_tokens"]/max(res["wall_s"],1e-9),1),"ledger":ledger,"history_setup":history_setup,"rows":rows if name!="decode" else [{k:v for k,v in row.items() if k!="output_ids"} for row in rows],"phase_spans":[s for s in spans.spans if t0<=s["t"]<=t1]}
             print(name,record["cases"][name]["tokens_per_s"],flush=True)
     except BaseException as exc:
         record["failure"] = {"type": type(exc).__name__, "message": str(exc),
