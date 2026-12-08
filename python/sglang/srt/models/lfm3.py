@@ -511,7 +511,12 @@ class Lfm3ShortConv(nn.Module):
             # Torch fallback: form Bx, run the channel-major F.conv1d
             # path on the transpose, then apply the C gate and return token-major.
             Bx, C_gate = _lfm3_conv_input_gate(proj)
-            Bx_t = Bx.transpose(0, 1).contiguous()  # (D, T)
+            # The K=7 Triton kernel accepts arbitrary strides. Keep this as the
+            # legacy channel-major view (stride=(1, D)) instead of materializing
+            # a token-major-to-channel-major copy: on SM70 the contiguous layout
+            # both costs a full read/write pass and slows the K=7 kernel's
+            # feature-lane accesses for long prefill batches.
+            Bx_t = Bx.transpose(0, 1)  # (D, T), non-contiguous view
             y_t = self._conv_prefill_torch(
                 Bx_t,
                 conv_state,
