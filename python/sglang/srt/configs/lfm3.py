@@ -139,5 +139,8 @@ register_linear_attn_model(
             "sglang.srt.layers.attention.hybrid_linear_attn_backend.Mamba2AttnBackend"
         ),
         support_mamba_cache_extra_buffer=True,
+        hybrid_backend_class_name=(
+            "sglang.srt.layers.attention.hybrid_linear_attn_backend.ShortConvHybridAttnBackend"
+        ),
     )
 )

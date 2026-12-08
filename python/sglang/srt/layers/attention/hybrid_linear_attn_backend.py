@@ -1904,16 +1904,11 @@ def commit_ple_states_after_verify(
 
 
 class ShortConvHybridAttnBackend(HybridLinearAttnBackend):
-    """HybridLinearAttnBackend variant for short-conv hybrid models (ZAYA1 CCA,
-    LFM2 short conv).
+    """Hybrid attention backend with a per-layer ShortConv state sidecar.
 
-    The linear sidecar is a :class:`ShortConvAttnBackend
-    <sglang.srt.layers.attention.linear.short_conv_backend.ShortConvAttnBackend>`
-    that owns the per-request conv-state plumbing. The model's conv module
-    reaches it via :meth:`conv_state_metadata` (``get_attn_backend()`` returns
-    this wrapper) and runs its own conv kernel against the returned handle, so
-    the model definition holds no pool access. The sidecar is never reached
-    through the full-vs-linear ``forward_decode`` / ``forward_extend`` dispatch.
+    The linear sidecar owns per-request conv-state metadata. Its attention
+    dispatch remains unused for ShortConv layers; all attention layers go to the
+    full-attention backend, which may itself route between FULL and SWA pools.
     """
 
     def __init__(
@@ -1922,8 +1917,6 @@ class ShortConvHybridAttnBackend(HybridLinearAttnBackend):
         short_conv_backend: MambaAttnBackendBase,
         full_attn_layers: list,
     ):
-        # Register short_conv_backend as the linear sidecar so it rides in
-        # attn_backend_list and inherits the metadata / cuda-graph fan-out.
         super().__init__(full_attn_backend, short_conv_backend, full_attn_layers)
         self.short_conv_backend = short_conv_backend
 

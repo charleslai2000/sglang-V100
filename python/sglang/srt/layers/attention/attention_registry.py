@@ -563,6 +563,7 @@ def attn_backend_wrapper(runner: "ModelRunner", full_attn_backend: "AttentionBac
             from sglang.srt.configs.lfm2 import Lfm2Config
             from sglang.srt.configs.lfm2_moe import Lfm2MoeConfig
             from sglang.srt.configs.lfm2_vl import Lfm2VlConfig
+            from sglang.srt.configs.lfm3 import Lfm3Config
             from sglang.srt.configs.zaya import ZayaConfig
 
             # Short-conv hybrids (ZAYA1 CCA, LFM2 short conv) share a conv-state
@@ -574,6 +575,7 @@ def attn_backend_wrapper(runner: "ModelRunner", full_attn_backend: "AttentionBac
                 Lfm2Config,
                 Lfm2MoeConfig,
                 Lfm2VlConfig,
+                Lfm3Config,
             )
             if isinstance(mamba2_config(runner.model_config), short_conv_cfgs):
                 if is_npu():
@@ -583,7 +585,7 @@ def attn_backend_wrapper(runner: "ModelRunner", full_attn_backend: "AttentionBac
                     # Fail here (before model execution) with a clear message
                     # rather than an AttributeError deep in the first conv layer.
                     raise NotImplementedError(
-                        "Short-conv hybrid models (ZAYA1 CCA, LFM2 / LFM2-MoE) "
+                        "Short-conv hybrid models (ZAYA1 CCA, LFM2 / LFM2-MoE / LFM3) "
                         "are not yet supported on NPU: the conv-state sidecar "
                         "(ShortConvAttnBackend.conv_state_metadata) has no Ascend "
                         "implementation. Add an Ascend conv-state backend before "
@@ -655,6 +657,10 @@ def attn_backend_wrapper(runner: "ModelRunner", full_attn_backend: "AttentionBac
             full_attn_layers = [0]
         else:
             full_attn_layers = cfg.full_attention_layer_ids
+            if isinstance(cfg, Lfm3Config):
+                full_attn_layers = sorted(
+                    full_attn_layers + cfg.swa_attention_layer_ids
+                )
         return hybrid_backend_cls(
             full_attn_backend, linear_attn_backend, full_attn_layers
         )
