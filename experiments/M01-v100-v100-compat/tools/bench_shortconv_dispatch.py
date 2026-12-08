@@ -1,9 +1,10 @@
-"""CUDA-event oracle for width-7 prefill vs fused decode on equal token batches.
+"""CUDA-event oracle for width-7 Prefill and fused Decode on equal rows.
 
-Uses a real V100 and identical packed projections/state/weights. Mixed mode
-runs varlen Prefill over prompt rows and the fused decode kernel over 1-token
-tails, then compares that dispatch with incorrectly routing every token through
-Prefill and with independent all-Decode batches. Compilation is prewarmed.
+Uses actual row groups: batch rows [0:8] each contain 512 Prefill tokens;
+rows [8:32] contain one Decode token each. Their input projections, weights,
+initial Conv states, and cache indices are identical between split and
+all-Prefill dispatch. Reports kernel execution and full row-batch execution
+separately, and checks output and final state with fp16-ordering tolerance.
 """
 import statistics
 import torch
@@ -11,59 +12,132 @@ from sglang.srt.layers.attention.mamba.causal_conv1d import causal_conv1d_fn
 from sglang.srt.models.lfm3_conv import lfm3_short_conv_decode
 
 
-def med(fn, reps):
-    vals=[]
-    for _ in range(reps):
-        a,b=torch.cuda.Event(enable_timing=True),torch.cuda.Event(enable_timing=True)
-        a.record(); fn(); b.record(); b.synchronize(); vals.append(a.elapsed_time(b))
-    return statistics.median(vals), vals
+def median_event_ms(fn, repeats):
+    values = []
+    for _ in range(repeats):
+        start = torch.cuda.Event(enable_timing=True)
+        end = torch.cuda.Event(enable_timing=True)
+        start.record()
+        fn()
+        end.record()
+        end.synchronize()
+        values.append(start.elapsed_time(end))
+    return statistics.median(values), values
 
 
 def main():
-    dev='cuda'; Bp=8; Bd=24; D=2048; L=512; reps=25
+    device = "cuda"
+    prefill_rows, decode_rows, dim, prefill_len, repeats = 8, 24, 2048, 512, 31
+    lengths = [prefill_len] * prefill_rows + [1] * decode_rows
+    total_tokens = sum(lengths)
     torch.manual_seed(411)
-    lens=[L]*Bp+[1]*Bd; total=Bp*L+Bd
-    proj_all=torch.randn(total,3*D,device=dev,dtype=torch.float16)
-    proj_prefill=proj_all[:Bp*L]
-    proj_decode=proj_all[Bp*L:]
-    weight=torch.randn(D,7,device=dev,dtype=torch.float16)
-    bias=torch.randn(D,device=dev,dtype=torch.float16)
-    state0=torch.randn(Bp+Bd+1,D,6,device=dev,dtype=torch.float16)
-    qsl=torch.tensor([0,*torch.tensor(lens).cumsum(0).tolist()],device=dev,dtype=torch.int32)
-    qsl_p=qsl[:Bp+1]
-    qsl_all=qsl
-    slots_p=torch.arange(1,Bp+1,device=dev,dtype=torch.int32)
-    slots_d=torch.arange(Bp+1,Bp+Bd+1,device=dev,dtype=torch.int32)
-    slots_all=torch.arange(1,Bp+Bd+1,device=dev,dtype=torch.int32)
-    flags=torch.ones(Bp,device=dev,dtype=torch.int32)
-    pref_in=proj_all[:, :D] * proj_all[:, 2*D:]
-    view_all=pref_in.T
-    view=view_all[:,:Bp*L]
-    packed=view.contiguous()
-    def prefill(inp,state,starts=qsl_p,seqs=lens[:Bp],slots=slots_p,fl=flags):
-        return causal_conv1d_fn(inp,weight,bias,query_start_loc=starts,seq_lens_cpu=seqs,
-            cache_indices=slots,has_initial_state=fl,conv_states=state,activation=None)
-    flags_all=torch.ones(Bp+Bd,device=dev,dtype=torch.int32)
-    def decode(state):
-        return lfm3_short_conv_decode(proj_decode,weight,bias,state,slots_d)
-    # Warm up both kernels / specializations.
-    prefill(view,state0.clone()); prefill(packed,state0.clone()); decode(state0.clone()); torch.cuda.synchronize()
-    state_ref=state0.clone(); y_all_prefill=prefill(view_all,state_ref,qsl_all,lens,slots_all,flags_all)
-    state_mix=state0.clone(); y_mix_p=prefill(view,state_mix); y_mix_d=decode(state_mix)
-    y_decode=decode(state0.clone()); torch.cuda.synchronize()
-    torch.testing.assert_close(y_all_prefill[:,:Bp*L],y_mix_p,atol=0,rtol=0)
-    y_all_decode_gated = y_all_prefill[:, Bp*L:] * proj_decode[:, D:2*D].T
-    torch.testing.assert_close(y_all_decode_gated,y_decode.T,atol=0.04,rtol=2e-3)
-    # The exact mixed calculation is sequential for its prefill/decode sections;
-    # timings report kernel GPU execution and not CPU-side Python or inter-kernel gaps.
-    pview,_=med(lambda: prefill(view,state0.clone()),reps)
-    ppack,_=med(lambda: prefill(packed,state0.clone()),reps)
-    dec,_=med(lambda: decode(state0.clone()),reps)
-    mixed,_=med(lambda: (prefill(view,state0.clone()),decode(state0.clone())),reps)
-    slow_all,_=med(lambda: prefill(view_all,state0.clone(),qsl_all,lens,slots_all,flags_all),reps)
-    print({'gpu':torch.cuda.get_device_name(),'batch_prefill':Bp,'batch_decode':Bd,'tokens_prefill':total,
-      'prefill_stride_view_ms':round(pview,4),'prefill_contiguous_ms':round(ppack,4),
-      'decode_fused_ms':round(dec,4),'mixed_prefill_plus_decode_ms':round(mixed,4),
-      'mixed_all_prefill_control_ms':round(slow_all,4),'correctness':'exact_prefill_and_decode_match'})
+    proj = torch.randn(total_tokens, 3 * dim, device=device, dtype=torch.float16)
+    weight = torch.randn(dim, 7, device=device, dtype=torch.float16)
+    bias = torch.randn(dim, device=device, dtype=torch.float16)
+    initial_state = torch.randn(33, dim, 6, device=device, dtype=torch.float16)
+    starts = torch.tensor(
+        [0, *torch.tensor(lengths).cumsum(0).tolist()], device=device, dtype=torch.int32
+    )
+    prefill_starts = starts[: prefill_rows + 1]
+    prefill_slots = torch.arange(1, prefill_rows + 1, device=device, dtype=torch.int32)
+    decode_slots = torch.arange(prefill_rows + 1, 33, device=device, dtype=torch.int32)
+    all_slots = torch.arange(1, 33, device=device, dtype=torch.int32)
+    flags = torch.ones(32, device=device, dtype=torch.int32)
+    input_gate = proj[:, :dim] * proj[:, 2 * dim :]
+    view = input_gate.T
+    prefill_view = view[:, : prefill_rows * prefill_len]
+    prefill_contiguous = prefill_view.contiguous()
+    decode_proj = proj[prefill_rows * prefill_len :]
+    prefill_cpu_lens = lengths[:prefill_rows]
 
-if __name__=='__main__': main()
+    def prefill(x, state, qsl, lens, slots):
+        return causal_conv1d_fn(
+            x,
+            weight,
+            bias,
+            query_start_loc=qsl,
+            seq_lens_cpu=lens,
+            cache_indices=slots,
+            has_initial_state=flags[: len(lens)],
+            conv_states=state,
+            activation=None,
+        )
+
+    def fused_decode(state):
+        return lfm3_short_conv_decode(
+            decode_proj, weight, bias, state, decode_slots
+        )
+
+    def all_prefill(state):
+        return prefill(view, state, starts, lengths, all_slots)
+
+    # Prewarm all kernel specializations and exclude JIT from steady-state samples.
+    prefill(prefill_view, initial_state.clone(), prefill_starts, prefill_cpu_lens, prefill_slots)
+    prefill(prefill_contiguous, initial_state.clone(), prefill_starts, prefill_cpu_lens, prefill_slots)
+    fused_decode(initial_state.clone())
+    all_prefill(initial_state.clone())
+    torch.cuda.synchronize()
+
+    # Matched numerical paths. Prefill output/state is bit-identical. Decode order
+    # differs in fp16 multiply rounding and is checked against the measured delta.
+    state_split = initial_state.clone()
+    out_split_prefill = prefill(
+        prefill_view, state_split, prefill_starts, prefill_cpu_lens, prefill_slots
+    )
+    out_split_decode = fused_decode(state_split)
+    state_all = initial_state.clone()
+    out_all = all_prefill(state_all)
+    torch.cuda.synchronize()
+    torch.testing.assert_close(out_all[:, : prefill_rows * prefill_len], out_split_prefill, atol=0, rtol=0)
+    out_all_decode_gated = out_all[:, prefill_rows * prefill_len :] * proj[
+        prefill_rows * prefill_len :, dim : 2 * dim
+    ].T
+    decode_max_error = (out_all_decode_gated - out_split_decode.T).abs().max().item()
+    torch.testing.assert_close(out_all_decode_gated, out_split_decode.T, atol=0.04, rtol=2e-3)
+    state_max_error = (state_all - state_split).abs().max().item()
+    torch.testing.assert_close(state_all, state_split, atol=0.04, rtol=2e-3)
+
+    view_ms, _ = median_event_ms(
+        lambda: prefill(prefill_view, initial_state.clone(), prefill_starts, prefill_cpu_lens, prefill_slots), repeats
+    )
+    copy_ms, _ = median_event_ms(lambda: input_gate.T.contiguous(), repeats)
+    contiguous_ms, _ = median_event_ms(
+        lambda: prefill(prefill_contiguous, initial_state.clone(), prefill_starts, prefill_cpu_lens, prefill_slots), repeats
+    )
+    decode_ms, _ = median_event_ms(lambda: fused_decode(initial_state.clone()), repeats)
+    split_ms, _ = median_event_ms(
+        lambda: (
+            prefill(prefill_view, initial_state.clone(), prefill_starts, prefill_cpu_lens, prefill_slots),
+            fused_decode(initial_state.clone()),
+        ), repeats
+    )
+    all_prefill_ms, _ = median_event_ms(lambda: all_prefill(initial_state.clone()), repeats)
+    print(
+        {
+            "gpu": torch.cuda.get_device_name(),
+            "prefill_rows": prefill_rows,
+            "prefill_tokens": prefill_rows * prefill_len,
+            "decode_rows": decode_rows,
+            "all_tokens": total_tokens,
+            "steady_kernel_ms": {
+                "prefill_transpose_view": round(view_ms, 4),
+                "transpose_copy_only": round(copy_ms, 4),
+                "prefill_contiguous": round(contiguous_ms, 4),
+                "fused_decode": round(decode_ms, 4),
+                "mixed_split_dispatch": round(split_ms, 4),
+                "all_prefill_control": round(all_prefill_ms, 4),
+            },
+            "correctness": {
+                "prefill_output_max_error": 0.0,
+                "decode_output_max_error": decode_max_error,
+                "final_state_max_error": state_max_error,
+                "decode_atol_rtol": [0.04, 0.002],
+            },
+            "jit": "all Triton specializations prewarmed; excluded from medians",
+            "host_wait": "event timings include GPU execution; no per-layer CPU synchronization",
+        }
+    )
+
+
+if __name__ == "__main__":
+    main()
