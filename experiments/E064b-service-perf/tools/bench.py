@@ -188,8 +188,12 @@ def warm_history(port, args, contexts):
     hit = [False] * args.batch
 
     def one(index):
-        row = generate(port, contexts["history"][index], 1,
-                       logprobs=getattr(args, "logprobs", False))
+        row = generate(
+            port,
+            contexts["history"][index],
+            getattr(args, "history_new_tokens", 1),
+            logprobs=getattr(args, "logprobs", False),
+        )
         with lock:
             rows[index] = row
             hit[index] = bool(
