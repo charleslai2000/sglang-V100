@@ -43,14 +43,67 @@ def token_stream(count, seed):
     return [rng.randrange(100, 60000) for _ in range(count)]
 
 
+_session_trace_lock = threading.Lock()
+
+
+def _session_trace(event, **fields):
+    path = os.environ.get("SGLANG_SESSION_TRACE_FILE")
+    if not path:
+        return
+    record = {"time": time.time(), "event": event, **fields}
+    encoded = json.dumps(record, separators=(",", ":")) + "\n"
+    with _session_trace_lock, open(path, "a") as output:
+        output.write(encoded)
+        output.flush()
+
+
 def post(port, path, payload, timeout=3600):
     request = urllib.request.Request(
         f"http://127.0.0.1:{port}{path}",
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read())
+    session_id = (payload.get("session_params") or {}).get("id")
+    trace = path == "/generate" and session_id is not None
+    started = time.time()
+    if trace:
+        _session_trace("http_submit", session_id=session_id, endpoint=path,
+                       input_tokens=len(payload.get("input_ids") or []),
+                       started=started)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            status = response.status
+            headers_at = time.time()
+            if trace:
+                _session_trace("http_headers", session_id=session_id,
+                               status=status, elapsed_s=headers_at - started)
+            raw = response.read()
+            body_at = time.time()
+            if trace:
+                _session_trace("http_body", session_id=session_id,
+                               bytes=len(raw), elapsed_s=body_at - started)
+        if not raw:
+            if path == "/close_session":
+                return None
+            raise ValueError(f"empty HTTP response body for {path}")
+        try:
+            result = json.loads(raw)
+        except BaseException as exc:
+            if trace:
+                _session_trace("json_parse_error", session_id=session_id,
+                               error=repr(exc), elapsed_s=time.time() - started)
+            raise
+        if trace:
+            meta = result.get("meta_info", {}) if isinstance(result, dict) else {}
+            _session_trace("json_parsed", session_id=session_id,
+                           rid=meta.get("id", meta.get("rid")),
+                           elapsed_s=time.time() - started)
+        return result
+    except BaseException as exc:
+        if trace:
+            _session_trace("http_error", session_id=session_id,
+                           error=repr(exc), elapsed_s=time.time() - started)
+        raise
 
 
 def generate(port, ids, max_new, logprobs=False, session_id=None, timeout=3600):
@@ -96,10 +149,13 @@ def open_session(port, capacity, timeout=600):
 
 
 def close_session(port, session_id):
+    _session_trace("close_submit", session_id=session_id)
     try:
         post(port, "/close_session", {"session_id": session_id}, timeout=120)
-    except Exception:  # noqa: BLE001 - best effort
-        pass
+        _session_trace("close_complete", session_id=session_id)
+    except Exception as exc:  # noqa: BLE001 - best effort
+        _session_trace("close_error", session_id=session_id, error=repr(exc))
+        raise
 
 
 def summarize(values, digits=2):
@@ -267,7 +323,9 @@ def workload_stream(port, args, contexts, new_tokens_per_turn):
             with lock:
                 rows[index] = {"error": "open_session failed"}
             return
-        record = {"row": index, "turns": []}
+        _session_trace("session_opened", session_id=session_id, row=index,
+                       turns=turns_per_session, mode=("warm" if new_tokens_per_turn == 0 else "rotate"))
+        record = {"row": index, "session_id": session_id, "turns": []}
         rng = random.Random(args.seed + 9000 + index)
         try:
             # A turn that repeats the warmed length exactly makes the server
@@ -284,11 +342,21 @@ def workload_stream(port, args, contexts, new_tokens_per_turn):
                 else:
                     count = rng.randrange(args.new_min, args.new_max + 1)
                     ids = token_stream(count, seed=args.seed + index * 1000 + turn)
+                _session_trace("turn_submit", session_id=session_id, row=index,
+                               turn=turn, input_tokens=len(ids))
                 out = generate(port, ids, args.tokens_per_turn,
                                session_id=session_id,
                                logprobs=getattr(args, "logprobs", False))
                 out["turn"] = turn
                 record["turns"].append(out)
+                _session_trace("turn_complete", session_id=session_id, row=index,
+                               turn=turn, prompt_tokens=out.get("prompt_tokens"),
+                               cached_tokens=out.get("cached_tokens"),
+                               completion_tokens=out.get("completion_tokens"))
+        except BaseException as exc:
+            _session_trace("session_error", session_id=session_id, row=index,
+                           completed_turns=len(record["turns"]), error=repr(exc))
+            raise
         finally:
             close_session(port, session_id)
         with lock:

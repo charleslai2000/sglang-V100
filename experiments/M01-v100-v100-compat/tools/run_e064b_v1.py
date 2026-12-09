@@ -49,6 +49,10 @@ def main():
     p.add_argument("--prefix-groups", type=int, default=1)
     p.add_argument("--seed", type=int, default=7)
     p.add_argument("--first-turn-tokens", type=int, default=8)
+    p.add_argument("--history-setup", choices=("full", "none"), default="full",
+                   help="Skip shared/history setup for focused session lifecycle diagnostics.")
+    p.add_argument("--disable-native-swa", action="store_true",
+                   help="Disable Hybrid SWA pool routing for the session-state ablation.")
     p.add_argument("--max-mamba-cache-size", type=int)
     p.add_argument(
         "--disable-decode-optimizations",
@@ -103,6 +107,13 @@ def main():
         pass
     command=[os.path.join(M01,"tools/run_isolated.sh"),"-m","sglang.launch_server",
              "--port",str(args.port),*srv]
+    if args.history_setup == "none":
+        trace_path = f"/var/tmp/m01-session-trace-{args.label}.jsonl"
+        try:
+            os.unlink(trace_path)
+        except FileNotFoundError:
+            pass
+        env["SGLANG_SESSION_TRACE_FILE"] = trace_path
     log_path=f"/var/tmp/m01_e064b_v1_{args.label}.log"
     log=open(log_path,"w")
     proc=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT,env=env,cwd=REPO)
@@ -127,7 +138,7 @@ def main():
         for name in args.workloads.split(","):
             harness.flush(args.port); time.sleep(1.5)
             history_setup = {"shared": None, "history": None}
-            if name != "prefill":
+            if name != "prefill" and args.history_setup == "full":
                 history_setup["shared"] = bench.warm_shared(args.port,args,contexts)
                 # History warmup is setup, not the measured c32 workload.
                 saved_warm_concurrency = args.warm_concurrency
