@@ -49,8 +49,8 @@ def main():
     p.add_argument("--prefix-groups", type=int, default=1)
     p.add_argument("--seed", type=int, default=7)
     p.add_argument("--first-turn-tokens", type=int, default=8)
-    p.add_argument("--history-setup", choices=("full", "none"), default="full",
-                   help="Skip shared/history setup for focused session lifecycle diagnostics.")
+    p.add_argument("--history-setup", choices=("full", "shared", "none"), default="full",
+                   help="Use full per-row history, shared-prefix-only, or no setup.")
     p.add_argument("--disable-native-swa", action="store_true",
                    help="Disable Hybrid SWA pool routing for the session-state ablation.")
     p.add_argument("--max-mamba-cache-size", type=int)
@@ -144,7 +144,7 @@ def main():
         for name in args.workloads.split(","):
             harness.flush(args.port); time.sleep(1.5)
             history_setup = {"shared": None, "history": None}
-            if name != "prefill" and args.history_setup == "full":
+            if name != "prefill" and args.history_setup in ("full", "shared"):
                 history_setup["shared"] = bench.warm_shared(args.port,args,contexts)
                 # History warmup is setup, not the measured c32 workload.
                 saved_warm_concurrency = args.warm_concurrency
@@ -156,7 +156,8 @@ def main():
                     contexts = dict(contexts)
                     contexts["history"] = contexts["history"][: args.batch]
                 try:
-                    history_setup["history"] = bench.warm_history(args.port,args,contexts)
+                    if args.history_setup == "full":
+                        history_setup["history"] = bench.warm_history(args.port,args,contexts)
                     record.setdefault("setup", {})[name] = history_setup
                 finally:
                     args.warm_concurrency = saved_warm_concurrency
