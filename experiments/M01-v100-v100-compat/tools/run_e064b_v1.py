@@ -114,6 +114,12 @@ def main():
         except FileNotFoundError:
             pass
         env["SGLANG_SESSION_TRACE_FILE"] = trace_path
+        env["M01_SESSION_BOUNDARY_PROBE_DIR"] = os.path.join(
+            M01, "tools/session_boundary_probe"
+        )
+        env["M01_SESSION_BOUNDARY_TRACE"] = (
+            f"/var/tmp/m01-session-boundary-{args.label}.jsonl"
+        )
     log_path=f"/var/tmp/m01_e064b_v1_{args.label}.log"
     log=open(log_path,"w")
     proc=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT,env=env,cwd=REPO)

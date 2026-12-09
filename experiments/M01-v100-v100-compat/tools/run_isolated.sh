@@ -15,4 +15,7 @@ export LD_LIBRARY_PATH="$CUDA/cuda_runtime/lib:$CUDA/cublas/lib:$CUDA/cuda_nvrtc
 # fall back to the installed SGLang package; use the isolated site-packages only
 # for dependencies absent from the established runtime.
 export PYTHONPATH="$ROOT/source/python:$OVERLAY:$BASE:$POC_ENV"
+if [[ -n "${M01_SESSION_BOUNDARY_PROBE_DIR:-}" ]]; then
+  export PYTHONPATH="$M01_SESSION_BOUNDARY_PROBE_DIR:$PYTHONPATH"
+fi
 exec "$ENV/bin/python" "$@"
