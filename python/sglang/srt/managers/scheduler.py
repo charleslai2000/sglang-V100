@@ -1486,6 +1486,15 @@ class Scheduler(
         if sizer.profile_and_fit():
             self.dynamic_chunk_sizer = sizer
 
+    def _waiting_held_rows(self) -> int:
+        """Count waiting Streaming Session turns borrowing their held row."""
+        session_cache = getattr(self.tree_cache, "session", None)
+        if session_cache is None or not self.waiting_queue:
+            return 0
+        return sum(
+            1 for req in self.waiting_queue if session_cache.will_lend_record(req)
+        )
+
     def _should_defer_prefill(self, running_batch: ScheduleBatch) -> bool:
         if self._prefill_decode_interval_remaining == 0:
             return False
@@ -4585,6 +4594,10 @@ class Scheduler(
             return None, running_batch
 
         running_bs = len(running_batch.reqs)
+        # A Streaming Session turn reuses the row it already owns. Include
+        # waiting borrowers in the row budget or N sessions at max-running=N
+        # can consume every row and permanently starve their next turns.
+        waiting_held_rows = self._waiting_held_rows()
         # Skipped during a chunked prefill: that pass must proceed regardless.
         if (
             self.min_free_slots_delayer is not None
@@ -4592,21 +4605,27 @@ class Scheduler(
             and self.min_free_slots_delayer.should_delay(
                 running_bs=running_bs,
                 num_allocatable_reqs=self.get_num_allocatable_reqs(
-                    running_bs, running_batch=running_batch
+                    running_bs,
+                    running_batch=running_batch,
+                    num_held_rows=waiting_held_rows,
                 ),
             )
         ):
             return None, running_batch
 
         num_allocatable_reqs = self.get_num_allocatable_reqs(
-            running_bs, running_batch=running_batch
+            running_bs,
+            running_batch=running_batch,
+            num_held_rows=waiting_held_rows,
         )
         if running_bs == 0 and self.chunked_req is None and num_allocatable_reqs <= 0:
             if self.get_prefill_adder_class().release_request_slot(
                 self.tree_cache, self.waiting_queue
             ):
                 num_allocatable_reqs = self.get_num_allocatable_reqs(
-                    running_bs, running_batch=running_batch
+                    running_bs,
+                    running_batch=running_batch,
+                    num_held_rows=waiting_held_rows,
                 )
 
         # A chunked request skips this check: it keeps its req_to_token row across
@@ -4765,7 +4784,13 @@ class Scheduler(
             candidate_beam_width = (
                 req.beam_group.beam_width if req.beam_group is not None else None
             )
-            num_held_rows = sum(r.kv.holds_kv for r in adder.can_run_list)
+            session_cache = getattr(self.tree_cache, "session", None)
+            candidate_holds_row = (
+                session_cache is not None and session_cache.will_lend_record(req)
+            )
+            num_held_rows = sum(r.kv.holds_kv for r in adder.can_run_list) + int(
+                candidate_holds_row
+            )
             if len(adder.can_run_list) >= self.get_num_allocatable_reqs(
                 running_bs,
                 candidate_beam_width,
