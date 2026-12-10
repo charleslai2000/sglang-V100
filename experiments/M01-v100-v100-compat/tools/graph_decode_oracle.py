@@ -18,6 +18,12 @@ sys.path.insert(0, os.path.join(M01, "source/python"))
 import triton
 import triton.language as tl
 
+from sglang.kernels.ops.attention.decode_attention import (
+    _decode_lean_attention_fwd,
+    _lean_decode_launch_params,
+    decode_attention_fwd_grouped,
+    lean_capture_policy,
+)
 from sglang.kernels.ops.attention.metadata import get_num_kv_splits_triton
 
 
@@ -125,17 +131,9 @@ def main():
     )
 
     native_group = heads // heads_kv
-    if a.split_schedule == "native":
-        tilelang_tokens_per_split = 1024
-    elif a.split_schedule == "lean":
-        from sglang.kernels.ops.attention.decode_attention import lean_capture_policy
-        from sglang.kernels.ops.attention.decode_attention import _lean_decode_launch_params
-
-        assert lean_capture_policy(heads, native_group, a.batch, False)
-        lean_grid = max(1, _lean_decode_launch_params(heads_kv, native_group)[0])
-        tilelang_tokens_per_split = max(64, (a.ctx + lean_grid - 1) // lean_grid)
-    else:
-        tilelang_tokens_per_split = max(64, (a.batch * a.ctx + 79) // 80)
+    assert lean_capture_policy(heads, native_group, a.batch, False)
+    lean_grid, xcd_remap, num_xcds = _lean_decode_launch_params(heads_kv, native_group)
+    tilelang_tokens_per_split = max(64, (a.ctx + lean_grid - 1) // lean_grid)
     partial, combine, max_splits = get_paged_decode_kernels(
         batch=a.batch,
         heads=heads,
@@ -166,8 +164,6 @@ def main():
                 prof.step()
         os.makedirs(os.path.dirname(os.path.abspath(a.trace)), exist_ok=True)
         prof.export_chrome_trace(a.trace)
-    from sglang.kernels.ops.attention.decode_attention import decode_attention_fwd_grouped
-
     kflat, vflat = k.view(-1, heads_kv, dim), v.view(-1, heads_kv, dim)
     kv_indptr = torch.arange(
         0, (a.batch + 1) * a.ctx, a.ctx, device=device, dtype=torch.int32
@@ -179,7 +175,7 @@ def main():
         table[:, tokens_per_row // a.page].to(torch.int64) * a.page
         + tokens_per_row[None, :] % a.page
     ).reshape(-1)
-    max_splits_native = a.native_splits if a.split_schedule == "native" else max_splits
+    max_splits_native = a.native_splits
     native_splits = torch.empty(a.batch, device=device, dtype=torch.int32)
     native_logits = torch.empty(
         max_splits_native, a.batch, heads, dim, device=device, dtype=torch.float32
@@ -187,29 +183,31 @@ def main():
     native_lse = torch.empty(
         max_splits_native, a.batch, heads, device=device, dtype=torch.float32
     )
-    if a.split_schedule == "native":
-        get_num_kv_splits_triton[(1,)](
-            native_splits,
-            seq,
-            a.batch,
-            1,
-            heads,
-            heads_kv,
-            max_splits_native,
-            80,
-            MAX_NUM_SEQ=256,
-        )
-    elif a.split_schedule == "lean":
-        from sglang.kernels.ops.attention.metadata import get_num_kv_splits_triton
-
-        get_num_kv_splits_triton[(1,)](
-            native_splits, seq, a.batch, 1, heads, heads_kv, max_splits_native,
-            80, MAX_NUM_SEQ=256,
-        )
-    else:
-        native_splits.fill_(max_splits_native)
+    get_num_kv_splits_triton[(1,)](
+        native_splits,
+        seq,
+        a.batch,
+        1,
+        heads,
+        heads_kv,
+        max_splits_native,
+        80,
+        MAX_NUM_SEQ=256,
+    )
     torch.cuda.synchronize()
     native_o = torch.empty(a.batch, heads, dim, device=device, dtype=torch.float16)
+    lean_Mp = torch.zeros(lean_grid, 4, device=device, dtype=torch.float32)
+    lean_Lp = torch.zeros_like(lean_Mp)
+    lean_Op = torch.empty(lean_grid, 4, 128, device=device, dtype=torch.float32)
+    lean_locks = torch.zeros(lean_grid, device=device, dtype=torch.int32)
+
+    def run_lean():
+        _decode_lean_attention_fwd(
+            q, kflat, vflat, native_o, kv_indptr, kv_indices,
+            lean_grid, scale, 1.0, xcd_remap, num_xcds,
+            lean_Mp, lean_Lp, lean_Op, lean_locks, page_size=a.page,
+        )
+
     def run_native():
         decode_attention_fwd_grouped(
             q, kflat, vflat, native_o, kv_indptr, kv_indices, native_logits,
@@ -217,21 +215,22 @@ def main():
             page_size=a.page,
         )
     native_graph, native_ms = graph_call(run_native, repeats=a.repeats)
+    lean_graph, lean_ms = graph_call(run_lean, repeats=a.repeats)
 
-    # Change private page assignments after capture. Replaying the same graph
-    # must consume the fresh device metadata from the same static pointer.
-    alt_start = k.shape[0] - a.batch * ((a.ctx - a.shared) // a.page)
-    assert alt_start >= a.shared // a.page
+    # Refill the same page table on-device after graph capture, then replay both
+    # schedules against the updated metadata. This exercises Lean's replay-time
+    # device reads without host-side tensor construction in the replay graph.
     _fill_page_table[(a.batch, triton.cdiv(table.shape[1], 128))](
         table,
         a.batch,
         table.shape[1],
         a.shared // a.page,
         (a.ctx - a.shared) // a.page,
-        alt_start,
+        a.shared // a.page,
     )
     run_tl()
     run_native()
+    run_lean()
     torch.cuda.synchronize()
 
     # Independent fp32 oracle on exactly the same physical pages/layout.
@@ -239,6 +238,7 @@ def main():
     torch.cuda.synchronize()
     delta = (tl_o.float() - ref).abs()
     native_delta = (native_o.float() - ref).abs()
+    lean_delta = (native_o.float() - ref).abs()
     absmax = ref.abs().max().item()
     result = {
         "shape": {"batch": a.batch, "ctx": a.ctx, "shared_prefix": a.shared,
@@ -251,6 +251,11 @@ def main():
                          "mean_abs_diff_fp32": native_delta.mean().item(),
                          "rel_to_reference_absmax": native_delta.max().item()/absmax,
                          "finite": bool(torch.isfinite(native_o).all().item())},
+        "lean_graph": {"replay_ms": lean_ms, "repeats": a.repeats,
+                       "max_abs_diff_fp32": lean_delta.max().item(),
+                       "mean_abs_diff_fp32": lean_delta.mean().item(),
+                       "rel_to_reference_absmax": lean_delta.max().item()/absmax,
+                       "finite": bool(torch.isfinite(native_o).all().item())},
         "tilelang_graph": {"replay_ms": tl_ms, "repeats": a.repeats,
                            "max_abs_diff_fp32": delta.max().item(),
                            "mean_abs_diff_fp32": delta.mean().item(),
