@@ -86,14 +86,27 @@ def start_profile(args, port, name, state):
 
     def request_profile():
         try:
-            response = harness.req(port, "/start_profile", {
+            payload = json.dumps({
                 "output_dir": os.path.abspath(args.profile_dir),
                 "num_steps": args.profile_steps,
                 "activities": ["CPU", "GPU"],
                 "with_stack": False,
                 "record_shapes": bool(args.profile_shapes),
                 "profile_id": f"e064b-{args.label}-{name}",
-            })
+            }).encode()
+            request = __import__("urllib.request", fromlist=["Request"]).Request(
+                f"http://127.0.0.1:{port}/start_profile",
+                data=payload,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {args.profile_admin_key}",
+                },
+            )
+            with __import__("urllib.request", fromlist=["urlopen"]).urlopen(
+                request, timeout=30
+            ) as response:
+                response_body = response.read().decode()[:500]
+            response = {"status": response.status, "body": response_body}
             state["started"] = f"e064b-{args.label}-{name}"
             state["response"] = response
         except Exception as exc:  # noqa: BLE001
@@ -193,9 +206,11 @@ def main():
                         help="capture a Kineto window during this workload")
     parser.add_argument("--profile-workload", default="decode")
     parser.add_argument("--profile-steps", type=int, default=12)
-    parser.add_argument("--profile-after-s", type=float, default=1.0)
+    parser.add_argument("--profile-after-s", type=float, default=32.0,
+                        help="Delay capture after workload submission to avoid setup forwards.")
     parser.add_argument("--profile-shapes", action="store_true",
                         help="record tensor shapes (identifies lm_head)")
+    parser.add_argument("--profile-admin-key", default="e064b-local-profiler")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
@@ -208,6 +223,8 @@ def main():
              "--forward-pass-metrics-ipc-name", FPM_ENDPOINT]
     if "warm" in args.workloads or "rotate" in args.workloads:
         extra.append("--enable-streaming-session")
+    if args.profile_dir:
+        extra.extend(["--admin-api-key", args.profile_admin_key])
     if args.server_args:
         extra.extend(args.server_args.split())
 

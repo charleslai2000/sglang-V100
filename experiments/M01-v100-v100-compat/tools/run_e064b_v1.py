@@ -54,6 +54,18 @@ def main():
     p.add_argument("--disable-native-swa", action="store_true",
                    help="Disable Hybrid SWA pool routing for the session-state ablation.")
     p.add_argument("--max-mamba-cache-size", type=int)
+    p.add_argument("--enable-lean-attention", choices=("auto", "on", "off"), default="auto",
+                   help="Select the native Triton Lean Attention decode policy.")
+    p.add_argument("--profile-dir", default="",
+                   help="Capture a Kineto trace during the measured workload.")
+    p.add_argument("--enable-forward-pass-metrics", action="store_true",
+                   help="Enable per-forward telemetry collector for profiler gating.")
+    p.add_argument("--profile-workload", default="decode")
+    p.add_argument("--profile-steps", type=int, default=8)
+    p.add_argument("--profile-admin-key", default="m01-local-profiler")
+    p.add_argument("--profile-after-s", type=float, default=2.0)
+    p.add_argument("--profile-delay-s", type=float, default=30.0,
+                   help="Delay capture after measured request submission to avoid setup/warmup forwards.")
     p.add_argument(
         "--disable-decode-optimizations",
         action="store_true",
@@ -82,9 +94,17 @@ def main():
            "--mamba-radix-cache-strategy", "extra_buffer",
            "--hybrid-cache-checkpoints-level", "2",
            "--mamba-track-interval", "256", "--enable-streaming-session",
-           "--enable-forward-pass-metrics", "--forward-pass-metrics-ipc-name", FPM]
+           "--forward-pass-metrics-ipc-name", FPM]
+    if args.enable_forward_pass_metrics or args.profile_dir:
+        srv += ["--enable-forward-pass-metrics"]
     if args.max_mamba_cache_size is not None:
         srv += ["--max-mamba-cache-size", str(args.max_mamba_cache_size)]
+    if args.profile_dir:
+        srv += ["--admin-api-key", args.profile_admin_key]
+    if args.enable_lean_attention == "on":
+        srv += ["--enable-lean-attention", "True"]
+    elif args.enable_lean_attention == "off":
+        srv += ["--enable-lean-attention", "False"]
     if args.disable_cuda_graphs:
         srv += ["--disable-decode-cuda-graph", "--disable-prefill-cuda-graph"]
     import subprocess
@@ -92,6 +112,8 @@ def main():
     env = dict(os.environ)
     decode_enabled = "0" if args.disable_decode_optimizations else "1"
     shared_enabled = "0" if args.disable_decode_optimizations else "1"
+    if args.enable_lean_attention == "off":
+        env["SGLANG_DISABLE_LEAN_ATTENTION"] = "1"
     env.update(
         {
             "SGLANG_TL_DECODE": decode_enabled,
@@ -164,6 +186,50 @@ def main():
                     args.batch = saved_batch
                     contexts = saved_contexts
             spans = SpanCollector(FPM).start()
+            profile_thread = None
+            if args.profile_dir and args.profile_workload == name:
+                os.makedirs(args.profile_dir, exist_ok=True)
+                def start_profile_after_decode_begins():
+                    import urllib.request
+                    try:
+                        deadline = time.monotonic() + 1800
+                        while time.monotonic() < deadline:
+                            if any(
+                                s["decode_reqs"] == args.batch and s["prefill_reqs"] == 0
+                                for s in spans.spans
+                            ):
+                                break
+                            time.sleep(0.05)
+                        else:
+                            raise TimeoutError("No full-batch decode forward observed before profiler deadline")
+                        time.sleep(args.profile_after_s)
+                        profile_request = urllib.request.Request(
+                            f"http://127.0.0.1:{args.port}/start_profile",
+                            data=json.dumps({
+                                "output_dir": os.path.abspath(args.profile_dir),
+                                "num_steps": args.profile_steps,
+                                "activities": ["CPU", "GPU"],
+                                "with_stack": False,
+                                "record_shapes": False,
+                                "profile_id": f"m01-{args.label}-{name}",
+                            }).encode(),
+                            headers={
+                                "Content-Type": "application/json",
+                                "Authorization": f"Bearer {args.profile_admin_key}",
+                            },
+                        )
+                        with urllib.request.urlopen(profile_request, timeout=30) as response:
+                            record.setdefault("profiles", {})[name] = {
+                                "status": response.status,
+                                "body": response.read().decode()[:500],
+                            }
+                    except BaseException as exc:
+                        record.setdefault("profile_errors", {})[name] = repr(exc)
+                import threading
+                profile_thread = threading.Thread(
+                    target=start_profile_after_decode_begins, daemon=True
+                )
+                profile_thread.start()
             t0=time.monotonic()
             if name=="prefill":
                 row=bench.generate(args.port,contexts["history"][0],args.decode_tokens)
@@ -184,6 +250,10 @@ def main():
             )
             safe_rows = [row for row in rows if row is not None]
             record["cases"][name]={"wall_s":res["wall_s"],"tokens_per_s":round(ledger["generated_tokens"]/max(res["wall_s"],1e-9),1),"ledger":ledger,"history_setup":history_setup,"rows":safe_rows if name!="decode" else [{k:v for k,v in row.items() if k!="output_ids"} for row in safe_rows],"phase_spans":[s for s in spans.spans if t0<=s["t"]<=t1]}
+            if profile_thread is not None:
+                profile_thread.join(timeout=60)
+                if profile_thread.is_alive():
+                    record.setdefault("profile_errors", {})[name] = "profile request thread did not finish"
             print(name,record["cases"][name]["tokens_per_s"],flush=True)
     except BaseException as exc:
         record["failure"] = {"type": type(exc).__name__, "message": str(exc),
