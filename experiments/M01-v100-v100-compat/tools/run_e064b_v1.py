@@ -99,8 +99,9 @@ def main():
         srv += ["--enable-forward-pass-metrics"]
     if args.max_mamba_cache_size is not None:
         srv += ["--max-mamba-cache-size", str(args.max_mamba_cache_size)]
-    if args.profile_dir:
-        srv += ["--admin-api-key", args.profile_admin_key]
+    # /flush_cache is an administrative control. Supplying its configured key
+    # avoids silently carrying radix entries between warmup passes/workloads.
+    srv += ["--admin-api-key", args.profile_admin_key]
     if args.enable_lean_attention == "on":
         srv += ["--enable-lean-attention", "True"]
     elif args.enable_lean_attention == "off":
