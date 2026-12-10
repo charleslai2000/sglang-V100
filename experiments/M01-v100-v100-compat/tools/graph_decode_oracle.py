@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.join(M01, "source/python"))
 
 import triton
 
+from sglang.kernels.ops.attention.metadata import get_num_kv_splits_triton
 
 
 def make_layout(batch, ctx, shared, page, pool_tokens, heads_kv, dim, device):
@@ -88,6 +89,8 @@ def main():
     p.add_argument("--pool-tokens", type=int, default=403968)
     p.add_argument("--repeats", type=int, default=20)
     p.add_argument("--native-splits", type=int, default=16)
+    p.add_argument("--split-schedule", choices=("native", "lean", "e061-opt"), default="native")
+    p.add_argument("--lean-capture", action="store_true")
     p.add_argument("--out", required=True)
     a = p.parse_args()
     torch.manual_seed(71)
@@ -103,6 +106,18 @@ def main():
         get_paged_decode_kernels,
     )
 
+    native_group = heads // heads_kv
+    if a.split_schedule == "native":
+        tilelang_tokens_per_split = 1024
+    elif a.split_schedule == "lean":
+        from sglang.kernels.ops.attention.decode_attention import lean_capture_policy
+        from sglang.kernels.ops.attention.decode_attention import _lean_decode_launch_params
+
+        assert lean_capture_policy(heads, native_group, a.batch, False)
+        lean_grid = max(1, _lean_decode_launch_params(heads_kv, native_group)[0])
+        tilelang_tokens_per_split = max(64, (a.ctx + lean_grid - 1) // lean_grid)
+    else:
+        tilelang_tokens_per_split = max(64, (a.batch * a.ctx + 79) // 80)
     partial, combine, max_splits = get_paged_decode_kernels(
         batch=a.batch,
         heads=heads,
@@ -111,6 +126,7 @@ def main():
         page_size=a.page,
         num_pages=k.shape[0],
         max_blocks=table.shape[1],
+        min_tokens_per_split=tilelang_tokens_per_split,
         block_m=32,
         threads=256,
     )
@@ -136,7 +152,7 @@ def main():
         table[:, tokens_per_row // a.page].to(torch.int64) * a.page
         + tokens_per_row[None, :] % a.page
     ).reshape(-1)
-    max_splits_native = a.native_splits
+    max_splits_native = a.native_splits if a.split_schedule == "native" else max_splits
     native_splits = torch.empty(a.batch, device=device, dtype=torch.int32)
     native_logits = torch.empty(
         max_splits_native, a.batch, heads, dim, device=device, dtype=torch.float32
@@ -144,17 +160,27 @@ def main():
     native_lse = torch.empty(
         max_splits_native, a.batch, heads, device=device, dtype=torch.float32
     )
-    get_num_kv_splits_triton[(1,)](
-        native_splits,
-        seq,
-        a.batch,
-        1,
-        heads,
-        heads_kv,
-        max_splits_native,
-        80,
-        MAX_NUM_SEQ=256,
-    )
+    if a.split_schedule == "native":
+        get_num_kv_splits_triton[(1,)](
+            native_splits,
+            seq,
+            a.batch,
+            1,
+            heads,
+            heads_kv,
+            max_splits_native,
+            80,
+            MAX_NUM_SEQ=256,
+        )
+    elif a.split_schedule == "lean":
+        from sglang.kernels.ops.attention.metadata import get_num_kv_splits_triton
+
+        get_num_kv_splits_triton[(1,)](
+            native_splits, seq, a.batch, 1, heads, heads_kv, max_splits_native,
+            80, MAX_NUM_SEQ=256,
+        )
+    else:
+        native_splits.fill_(max_splits_native)
     torch.cuda.synchronize()
     native_o = torch.empty(a.batch, heads, dim, device=device, dtype=torch.float16)
     def run_native():
