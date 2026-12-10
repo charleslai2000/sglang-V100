@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Graph-replay oracle for native and SM70 TileLang paged decode.
+
+Builds a 16K, b32 page table with the actual E064b sharing geometry: 8K common
+prefix pages are shared, then each row has 8K private suffix pages. Both kernels
+replay against the same static FP16 KV pool, Q, page table, and sequence lengths.
+"""
+import argparse
+import json
+import os
+import sys
+
+import torch
+
+M01 = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(M01, "source/python"))
+
+import triton
+
+
+
+def make_layout(batch, ctx, shared, page, pool_tokens, heads_kv, dim, device):
+    assert ctx % page == shared % page == 0
+    num_pages = pool_tokens // page
+    prefix_pages = shared // page
+    row_pages = ctx // page
+    total_pages = prefix_pages + batch * (row_pages - prefix_pages)
+    assert total_pages <= num_pages
+
+    # Reserve exactly the server's FULL-pool geometry, then use distinct pages
+    # for shared prefix and each private suffix, as the benchmark generator does.
+    k = torch.randn(num_pages, page, heads_kv, dim, device=device, dtype=torch.float16) * 0.04
+    v = torch.randn_like(k) * 0.04
+    table = torch.empty(batch, row_pages, device=device, dtype=torch.int32)
+    prefix = torch.arange(prefix_pages, device=device, dtype=torch.int32)
+    for row in range(batch):
+        start = prefix_pages + row * (row_pages - prefix_pages)
+        table[row, :prefix_pages] = prefix
+        table[row, prefix_pages:] = torch.arange(
+            start, start + row_pages - prefix_pages, device=device, dtype=torch.int32
+        )
+    seq = torch.full((batch,), ctx, device=device, dtype=torch.int32)
+    q = (torch.randn(batch, 16, dim, device=device, dtype=torch.float16) * 0.2).contiguous()
+    return k, v, table, seq, q, total_pages
+
+
+def graph_call(call, warmup=2, repeats=20):
+    for _ in range(warmup):
+        call()
+    torch.cuda.synchronize()
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        call()
+    graph.replay()
+    torch.cuda.synchronize()
+    start = torch.cuda.Event(enable_timing=True)
+    end = torch.cuda.Event(enable_timing=True)
+    start.record()
+    for _ in range(repeats):
+        graph.replay()
+    end.record()
+    torch.cuda.synchronize()
+    return graph, start.elapsed_time(end) / repeats
+
+
+def reference(q, k, v, table, seq, page, scale):
+    batch, heads, dim = q.shape
+    group = heads // k.shape[2]
+    out = torch.empty(batch, heads, dim, device=q.device, dtype=torch.float32)
+    for row in range(batch):
+        length = int(seq[row].item())
+        page_ids = table[row, : (length + page - 1) // page].long()
+        keys = k[page_ids].reshape(-1, k.shape[2], dim)[:length].float()
+        values = v[page_ids].reshape(-1, v.shape[2], dim)[:length].float()
+        for head in range(heads):
+            kvh = head // group
+            scores = (keys[:, kvh] @ q[row, head].float()) * scale
+            out[row, head] = torch.softmax(scores, dim=0) @ values[:, kvh]
+    return out
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--batch", type=int, default=32)
+    p.add_argument("--ctx", type=int, default=16384)
+    p.add_argument("--shared", type=int, default=8192)
+    p.add_argument("--page", type=int, default=256)
+    p.add_argument("--pool-tokens", type=int, default=403968)
+    p.add_argument("--repeats", type=int, default=20)
+    p.add_argument("--native-splits", type=int, default=16)
+    p.add_argument("--out", required=True)
+    a = p.parse_args()
+    torch.manual_seed(71)
+    assert torch.cuda.get_device_capability()[0] == 7
+    device = "cuda"
+    heads, heads_kv, dim = 16, 4, 128
+    k, v, table, seq, q, used_pages = make_layout(
+        a.batch, a.ctx, a.shared, a.page, a.pool_tokens, heads_kv, dim, device
+    )
+    scale = dim**-0.5
+    from sglang.kernels.ops.attention.metadata import get_num_kv_splits_triton
+    from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged_decode import (
+        get_paged_decode_kernels,
+    )
+
+    partial, combine, max_splits = get_paged_decode_kernels(
+        batch=a.batch,
+        heads=heads,
+        heads_kv=heads_kv,
+        dim=dim,
+        page_size=a.page,
+        num_pages=k.shape[0],
+        max_blocks=table.shape[1],
+        block_m=32,
+        threads=256,
+    )
+    lut = torch.zeros(256, device=device, dtype=torch.float16)
+    kv_start = torch.zeros_like(seq)
+    tl_o = torch.empty(a.batch, heads, dim, device=device, dtype=torch.float16)
+    def run_tl():
+        partial_o, partial_lse = partial(
+            q, k, v, lut, table, seq, kv_start, scale, 1.0, 1.0
+        )
+        tl_o.copy_(combine(partial_o, partial_lse, seq))
+    tl_graph, tl_ms = graph_call(run_tl, repeats=a.repeats)
+    from sglang.kernels.ops.attention.decode_attention import decode_attention_fwd_grouped
+
+    kflat, vflat = k.view(-1, heads_kv, dim), v.view(-1, heads_kv, dim)
+    kv_indptr = torch.arange(
+        0, (a.batch + 1) * a.ctx, a.ctx, device=device, dtype=torch.int32
+    )
+    # The baseline kernel expects token indices; expand page IDs to physical
+    # token slots once, outside capture, so replay only sees fixed metadata.
+    tokens_per_row = torch.arange(a.ctx, device=device, dtype=torch.int32)
+    kv_indices = (
+        table[:, tokens_per_row // a.page].to(torch.int64) * a.page
+        + tokens_per_row[None, :] % a.page
+    ).reshape(-1)
+    max_splits_native = a.native_splits
+    native_splits = torch.empty(a.batch, device=device, dtype=torch.int32)
+    native_logits = torch.empty(
+        max_splits_native, a.batch, heads, dim, device=device, dtype=torch.float32
+    )
+    native_lse = torch.empty(
+        max_splits_native, a.batch, heads, device=device, dtype=torch.float32
+    )
+    get_num_kv_splits_triton[(1,)](
+        native_splits,
+        seq,
+        a.batch,
+        1,
+        heads,
+        heads_kv,
+        max_splits_native,
+        80,
+        MAX_NUM_SEQ=256,
+    )
+    torch.cuda.synchronize()
+    native_o = torch.empty(a.batch, heads, dim, device=device, dtype=torch.float16)
+    def run_native():
+        decode_attention_fwd_grouped(
+            q, kflat, vflat, native_o, kv_indptr, kv_indices, native_logits,
+            native_lse, native_splits, max_splits_native, scale, 1.0,
+            page_size=a.page,
+        )
+    native_graph, native_ms = graph_call(run_native, repeats=a.repeats)
+
+    # Independent fp32 oracle on exactly the same physical pages/layout.
+    ref = reference(q, k, v, table, seq, a.page, scale)
+    torch.cuda.synchronize()
+    delta = (tl_o.float() - ref).abs()
+    native_delta = (native_o.float() - ref).abs()
+    absmax = ref.abs().max().item()
+    result = {
+        "shape": {"batch": a.batch, "ctx": a.ctx, "shared_prefix": a.shared,
+                  "page_size": a.page, "pool_tokens": a.pool_tokens,
+                  "pool_pages": k.shape[0], "used_pages": used_pages,
+                  "shared_prefix_pages": a.shared // a.page,
+                  "private_pages_per_row": (a.ctx-a.shared)//a.page},
+        "native_graph": {"replay_ms": native_ms, "repeats": a.repeats,
+                         "max_abs_diff_fp32": native_delta.max().item(),
+                         "mean_abs_diff_fp32": native_delta.mean().item(),
+                         "rel_to_reference_absmax": native_delta.max().item()/absmax,
+                         "finite": bool(torch.isfinite(native_o).all().item())},
+        "tilelang_graph": {"replay_ms": tl_ms, "repeats": a.repeats,
+                           "max_abs_diff_fp32": delta.max().item(),
+                           "mean_abs_diff_fp32": delta.mean().item(),
+                           "rel_to_reference_absmax": delta.max().item()/absmax,
+                           "finite": bool(torch.isfinite(tl_o).all().item())},
+    }
+    del tl_graph, native_graph
+    torch.cuda.synchronize()
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    with open(a.out, "w") as f:
+        json.dump(result, f, indent=2)
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()
