@@ -60,6 +60,8 @@ def main():
     p.add_argument("--max-mamba-cache-size", type=int)
     p.add_argument("--enable-lean-attention", choices=("auto", "on", "off"), default="auto",
                    help="Select the native Triton Lean Attention decode policy.")
+    p.add_argument("--tl-disable-lean-attention", action="store_true",
+                   help="Set the native Lean kill switch while keeping the TileLang adapter enabled.")
     p.add_argument("--profile-dir", default="",
                    help="Capture a Kineto trace during the measured workload.")
     p.add_argument("--enable-forward-pass-metrics", action="store_true",
@@ -119,12 +121,13 @@ def main():
     env = dict(os.environ)
     decode_enabled = "0" if args.disable_decode_optimizations else "1"
     shared_enabled = "0" if args.disable_decode_optimizations else "1"
-    if args.enable_lean_attention == "off":
+    if args.enable_lean_attention == "off" or args.tl_disable_lean_attention:
         env["SGLANG_DISABLE_LEAN_ATTENTION"] = "1"
     env.update(
         {
             "SGLANG_TL_DECODE": decode_enabled,
             "SGLANG_TL_SHARED_DECODE": shared_enabled,
+            "M01_TL_DISABLE_LEAN": "1" if args.tl_disable_lean_attention else "0",
             "SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK": "1",
             "SGLANG_SKIP_FLASHINFER_VERSION_CHECK": "1",
             "PYTHONPATH": os.path.join(M01, "source/python")
