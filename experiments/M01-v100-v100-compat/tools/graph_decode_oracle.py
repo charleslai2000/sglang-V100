@@ -42,6 +42,16 @@ def _fill_page_table(table, batch: tl.constexpr, row_pages: tl.constexpr,
     tl.store(table + row * row_pages + col, page, mask=mask)
 
 
+@triton.jit
+def _fill_token_indices(indices, table, batch: tl.constexpr, ctx: tl.constexpr,
+                        page: tl.constexpr, row_pages: tl.constexpr):
+    row = tl.program_id(0)
+    col = tl.program_id(1) * 256 + tl.arange(0, 256)
+    mask = col < ctx
+    page_ids = tl.load(table + row * row_pages + col // page, mask=mask, other=0)
+    tl.store(indices + row * ctx + col, page_ids * page + col % page, mask=mask)
+
+
 def make_layout(batch, ctx, shared, page, pool_tokens, heads_kv, dim, device):
     assert ctx % page == shared % page == 0
     num_pages = pool_tokens // page
@@ -89,18 +99,16 @@ def graph_call(call, warmup=2, repeats=20):
 
 def reference(q, k, v, table, seq, page, scale):
     batch, heads, dim = q.shape
+    tokens = torch.arange(int(seq.max()), device=q.device)
+    physical = table[:, tokens // page].long() * page + tokens[None, :] % page
+    keys = k.view(-1, k.shape[2], dim)[physical].float()
+    values = v.view(-1, v.shape[2], dim)[physical].float()
     group = heads // k.shape[2]
-    out = torch.empty(batch, heads, dim, device=q.device, dtype=torch.float32)
-    for row in range(batch):
-        length = int(seq[row].item())
-        page_ids = table[row, : (length + page - 1) // page].long()
-        keys = k[page_ids].reshape(-1, k.shape[2], dim)[:length].float()
-        values = v[page_ids].reshape(-1, v.shape[2], dim)[:length].float()
-        for head in range(heads):
-            kvh = head // group
-            scores = (keys[:, kvh] @ q[row, head].float()) * scale
-            out[row, head] = torch.softmax(scores, dim=0) @ values[:, kvh]
-    return out
+    keys = keys[:, :, torch.arange(heads, device=q.device) // group]
+    values = values[:, :, torch.arange(heads, device=q.device) // group]
+    scores = torch.einsum("bthd,bhd->bht", keys, q.float()) * scale
+    scores = scores.masked_fill(tokens[None, None, :] >= seq[:, None, None], -float("inf"))
+    return torch.einsum("bht,bthd->bhd", torch.softmax(scores, dim=-1), values)
 
 
 def main():
@@ -200,15 +208,19 @@ def main():
     lean_Lp = torch.zeros_like(lean_Mp)
     lean_Op = torch.empty(lean_grid, 4, 128, device=device, dtype=torch.float32)
     lean_locks = torch.zeros(lean_grid, device=device, dtype=torch.int32)
+    lean_o = torch.empty_like(native_o)
 
     def run_lean():
         _decode_lean_attention_fwd(
-            q, kflat, vflat, native_o, kv_indptr, kv_indices,
+            q, kflat, vflat, lean_o, kv_indptr, kv_indices,
             lean_grid, scale, 1.0, xcd_remap, num_xcds,
             lean_Mp, lean_Lp, lean_Op, lean_locks, page_size=a.page,
         )
 
     def run_native():
+        _fill_token_indices[(a.batch, triton.cdiv(a.ctx, 256))](
+            kv_indices, table, a.batch, a.ctx, a.page, table.shape[1]
+        )
         decode_attention_fwd_grouped(
             q, kflat, vflat, native_o, kv_indptr, kv_indices, native_logits,
             native_lse, native_splits, max_splits_native, scale, 1.0,
@@ -238,7 +250,7 @@ def main():
     torch.cuda.synchronize()
     delta = (tl_o.float() - ref).abs()
     native_delta = (native_o.float() - ref).abs()
-    lean_delta = (native_o.float() - ref).abs()
+    lean_delta = (lean_o.float() - ref).abs()
     absmax = ref.abs().max().item()
     result = {
         "shape": {"batch": a.batch, "ctx": a.ctx, "shared_prefix": a.shared,
@@ -255,14 +267,14 @@ def main():
                        "max_abs_diff_fp32": lean_delta.max().item(),
                        "mean_abs_diff_fp32": lean_delta.mean().item(),
                        "rel_to_reference_absmax": lean_delta.max().item()/absmax,
-                       "finite": bool(torch.isfinite(native_o).all().item())},
+                       "finite": bool(torch.isfinite(lean_o).all().item())},
         "tilelang_graph": {"replay_ms": tl_ms, "repeats": a.repeats,
                            "max_abs_diff_fp32": delta.max().item(),
                            "mean_abs_diff_fp32": delta.mean().item(),
                            "rel_to_reference_absmax": delta.max().item()/absmax,
                            "finite": bool(torch.isfinite(tl_o).all().item())},
     }
-    del tl_graph, native_graph
+    del tl_graph, native_graph, lean_graph
     torch.cuda.synchronize()
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w") as f:
