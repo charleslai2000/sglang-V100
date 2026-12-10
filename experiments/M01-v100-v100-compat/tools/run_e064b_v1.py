@@ -159,13 +159,13 @@ def main():
     try:
         if not boot["ok"]:
             raise SystemExit(f"boot failed: {boot}")
-        harness.flush(args.port)
+        harness.flush(args.port, args.profile_admin_key)
         contexts = bench.build_contexts(args)
         record["context"] = {"shared_tokens":contexts["shared_len"],
                              "unique_tokens":contexts["unique_len"],"batch":args.batch}
         record["cases"] = {}
         for name in args.workloads.split(","):
-            harness.flush(args.port); time.sleep(1.5)
+            harness.flush(args.port, args.profile_admin_key); time.sleep(1.5)
             history_setup = {"shared": None, "history": None}
             if name != "prefill" and args.history_setup in ("full", "shared"):
                 history_setup["shared"] = bench.warm_shared(args.port,args,contexts)

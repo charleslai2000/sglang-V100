@@ -323,12 +323,13 @@ def boot(label, port, tier, extra_args=(), log_dir="/var/tmp", entry=None,
             "gpu_baseline_mib": gpu_baseline_mib}
 
 
-def req(port, path, payload=None, timeout=1800):
+def req(port, path, payload=None, timeout=1800, headers=None):
     url = f"http://127.0.0.1:{port}{path}"
     data = None if payload is None else json.dumps(payload).encode()
-    request = urllib.request.Request(
-        url, data=data, headers={"Content-Type": "application/json"}
-    )
+    request_headers = {"Content-Type": "application/json"}
+    if headers:
+        request_headers.update(headers)
+    request = urllib.request.Request(url, data=data, headers=request_headers)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as resp:
             body = resp.read().decode()
@@ -342,8 +343,18 @@ def req(port, path, payload=None, timeout=1800):
         return {"http_error": repr(exc)[:400]}
 
 
-def flush(port):
-    return req(port, "/flush_cache", {})
+def flush(port, admin_api_key=None):
+    headers = (
+        {"Authorization": f"Bearer {admin_api_key}"}
+        if admin_api_key
+        else {}
+    )
+    result = req(port, "/flush_cache", {}, headers=headers)
+    if "http_error" in result:
+        raise RuntimeError(f"/flush_cache failed: {result['http_error']}")
+    if "Cache flushed." not in result.get("raw", ""):
+        raise RuntimeError(f"/flush_cache did not confirm success: {result}")
+    return result
 
 
 def metrics(port):
