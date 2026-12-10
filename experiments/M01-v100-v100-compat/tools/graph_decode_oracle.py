@@ -16,8 +16,24 @@ M01 = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(M01, "source/python"))
 
 import triton
+import triton.language as tl
 
 from sglang.kernels.ops.attention.metadata import get_num_kv_splits_triton
+
+
+@triton.jit
+def _fill_page_table(table, batch: tl.constexpr, row_pages: tl.constexpr,
+                     prefix_pages: tl.constexpr, private_pages: tl.constexpr,
+                     private_page_base):
+    row = tl.program_id(0)
+    col = tl.program_id(1) * 128 + tl.arange(0, 128)
+    mask = col < row_pages
+    page = tl.where(
+        col < prefix_pages,
+        col,
+        private_page_base + row * private_pages + col - prefix_pages,
+    )
+    tl.store(table + row * row_pages + col, page, mask=mask)
 
 
 def make_layout(batch, ctx, shared, page, pool_tokens, heads_kv, dim, device):
@@ -25,22 +41,23 @@ def make_layout(batch, ctx, shared, page, pool_tokens, heads_kv, dim, device):
     num_pages = pool_tokens // page
     prefix_pages = shared // page
     row_pages = ctx // page
-    total_pages = prefix_pages + batch * (row_pages - prefix_pages)
+    private_pages = row_pages - prefix_pages
+    total_pages = prefix_pages + batch * private_pages
     assert total_pages <= num_pages
 
-    # Reserve exactly the server's FULL-pool geometry, then use distinct pages
-    # for shared prefix and each private suffix, as the benchmark generator does.
+    # Reserve the FULL-pool geometry. Page assignment is filled at runtime by a
+    # GPU kernel, so graph replay can read dynamic page metadata without host sync.
     k = torch.randn(num_pages, page, heads_kv, dim, device=device, dtype=torch.float16) * 0.04
     v = torch.randn_like(k) * 0.04
     table = torch.empty(batch, row_pages, device=device, dtype=torch.int32)
     prefix = torch.arange(prefix_pages, device=device, dtype=torch.int32)
     for row in range(batch):
-        start = prefix_pages + row * (row_pages - prefix_pages)
         table[row, :prefix_pages] = prefix
-        table[row, prefix_pages:] = torch.arange(
-            start, start + row_pages - prefix_pages, device=device, dtype=torch.int32
-        )
     seq = torch.full((batch,), ctx, device=device, dtype=torch.int32)
+    _fill_page_table[(batch, triton.cdiv(row_pages, 128))](
+        table, batch, row_pages, prefix_pages, private_pages,
+        prefix_pages,
+    )
     q = (torch.randn(batch, 16, dim, device=device, dtype=torch.float16) * 0.2).contiguous()
     return k, v, table, seq, q, total_pages
 
@@ -91,6 +108,7 @@ def main():
     p.add_argument("--native-splits", type=int, default=16)
     p.add_argument("--split-schedule", choices=("native", "lean", "e061-opt"), default="native")
     p.add_argument("--lean-capture", action="store_true")
+    p.add_argument("--trace", default="")
     p.add_argument("--out", required=True)
     a = p.parse_args()
     torch.manual_seed(71)
@@ -139,6 +157,15 @@ def main():
         )
         tl_o.copy_(combine(partial_o, partial_lse, seq))
     tl_graph, tl_ms = graph_call(run_tl, repeats=a.repeats)
+    if a.trace:
+        from torch.profiler import ProfilerActivity, profile
+
+        with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as prof:
+            for _ in range(8):
+                tl_graph.replay()
+                prof.step()
+        os.makedirs(os.path.dirname(os.path.abspath(a.trace)), exist_ok=True)
+        prof.export_chrome_trace(a.trace)
     from sglang.kernels.ops.attention.decode_attention import decode_attention_fwd_grouped
 
     kflat, vflat = k.view(-1, heads_kv, dim), v.view(-1, heads_kv, dim)
@@ -190,6 +217,22 @@ def main():
             page_size=a.page,
         )
     native_graph, native_ms = graph_call(run_native, repeats=a.repeats)
+
+    # Change private page assignments after capture. Replaying the same graph
+    # must consume the fresh device metadata from the same static pointer.
+    alt_start = k.shape[0] - a.batch * ((a.ctx - a.shared) // a.page)
+    assert alt_start >= a.shared // a.page
+    _fill_page_table[(a.batch, triton.cdiv(table.shape[1], 128))](
+        table,
+        a.batch,
+        table.shape[1],
+        a.shared // a.page,
+        (a.ctx - a.shared) // a.page,
+        alt_start,
+    )
+    run_tl()
+    run_native()
+    torch.cuda.synchronize()
 
     # Independent fp32 oracle on exactly the same physical pages/layout.
     ref = reference(q, k, v, table, seq, a.page, scale)
