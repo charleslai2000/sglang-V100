@@ -34,6 +34,10 @@ def main():
     p.add_argument("--workloads", default="decode,warm,rotate")
     p.add_argument("--decode-tokens", type=int, default=256)
     p.add_argument("--decode-fresh", type=int, default=1)
+    p.add_argument("--decode-logprobs", action="store_true",
+                   help="Collect selected-token Logprobs only for measured Decode requests.")
+    p.add_argument("--retain-output-ids", action="store_true",
+                   help="Include generated token IDs in Decode evidence for parity checks.")
     p.add_argument("--new-min", type=int, default=256)
     p.add_argument("--new-max", type=int, default=1024)
     p.add_argument("--tokens-per-turn", type=int, default=64)
@@ -61,6 +65,8 @@ def main():
     p.add_argument("--enable-forward-pass-metrics", action="store_true",
                    help="Enable per-forward telemetry collector for profiler gating.")
     p.add_argument("--profile-workload", default="decode")
+    p.add_argument("--profile-gate", choices=("decode", "prefill"), default="decode",
+                   help="Arm profiling on the first matching measured forward.")
     p.add_argument("--profile-steps", type=int, default=8)
     p.add_argument("--profile-admin-key", default="m01-local-profiler")
     p.add_argument("--profile-after-s", type=float, default=2.0)
@@ -196,7 +202,11 @@ def main():
                         deadline = time.monotonic() + 1800
                         while time.monotonic() < deadline:
                             if any(
-                                s["decode_reqs"] == args.batch and s["prefill_reqs"] == 0
+                                (
+                                    s["decode_reqs"] == args.batch and s["prefill_reqs"] == 0
+                                    if args.profile_gate == "decode"
+                                    else s["prefill_reqs"] > 0
+                                )
                                 for s in spans.spans
                             ):
                                 break
@@ -236,7 +246,9 @@ def main():
                 row=bench.generate(args.port,contexts["history"][0],args.decode_tokens)
                 res={"wall_s":row["wall_ms"]/1000,"rows":[row]}; rows=res["rows"]
             elif name=="decode":
+                args.logprobs = args.decode_logprobs
                 res=bench.workload_decode(args.port,args,contexts); rows=res["rows"]
+                args.logprobs = False
             elif name=="warm":
                 res=bench.workload_stream(args.port,args,contexts,0); rows=res["rows"]
             elif name=="rotate":
@@ -250,7 +262,7 @@ def main():
                 ),
             )
             safe_rows = [row for row in rows if row is not None]
-            record["cases"][name]={"wall_s":res["wall_s"],"tokens_per_s":round(ledger["generated_tokens"]/max(res["wall_s"],1e-9),1),"ledger":ledger,"history_setup":history_setup,"rows":safe_rows if name!="decode" else [{k:v for k,v in row.items() if k!="output_ids"} for row in safe_rows],"phase_spans":[s for s in spans.spans if t0<=s["t"]<=t1]}
+            record["cases"][name]={"wall_s":res["wall_s"],"tokens_per_s":round(ledger["generated_tokens"]/max(res["wall_s"],1e-9),1),"ledger":ledger,"history_setup":history_setup,"rows":safe_rows if name!="decode" or args.retain_output_ids else [{k:v for k,v in row.items() if k!="output_ids"} for row in safe_rows],"phase_spans":[s for s in spans.spans if t0<=s["t"]<=t1]}
             if profile_thread is not None:
                 profile_thread.join(timeout=60)
                 if profile_thread.is_alive():
