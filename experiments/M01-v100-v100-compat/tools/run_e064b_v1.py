@@ -64,6 +64,8 @@ def main():
     p.add_argument("--disable-native-swa", action="store_true",
                    help="Disable Hybrid SWA pool routing for the session-state ablation.")
     p.add_argument("--max-mamba-cache-size", type=int)
+    p.add_argument("--max-total-tokens", type=int,
+                   help="Override the FULL pool size for occupancy-controlled experiments.")
     p.add_argument("--enable-lean-attention", choices=("auto", "on", "off"), default="auto",
                    help="Select the native Triton Lean Attention decode policy.")
     p.add_argument("--tl-disable-lean-attention", action="store_true",
@@ -113,6 +115,8 @@ def main():
         srv += ["--enable-forward-pass-metrics"]
     if args.max_mamba_cache_size is not None:
         srv += ["--max-mamba-cache-size", str(args.max_mamba_cache_size)]
+    if args.max_total_tokens is not None:
+        srv += ["--max-total-tokens", str(args.max_total_tokens)]
     # /flush_cache is an administrative control. Supplying its configured key
     # avoids silently carrying radix entries between warmup passes/workloads.
     srv += ["--admin-api-key", args.profile_admin_key]

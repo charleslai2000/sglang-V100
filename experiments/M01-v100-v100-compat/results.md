@@ -391,6 +391,13 @@ This later controlled run supersedes earlier statements that cache insertion/hit
 - The 16K gain is 1.769x and the 32K gain 1.516x, i.e. the benefit shrinks with context length as the kernel becomes bandwidth-bound, but remains large.
 - Evidence: `evidence/m01-e061-tl-b24-32k-r68.json`, `evidence/m01-e061-native-b24-32k-r69.json`, `evidence/m01-e061-tl-b8-32k-trace-r70.json`; tool `tools/compare_e061_pairs.py --batch 24`.
 
+#### The residency cliff is occupancy-driven, not context-length-driven
+
+- Controlled experiment: the 16K/b32/50% workload, which retains 524,288/524,320 tokens in the 634,880 pool, was rerun with `--max-total-tokens 340000` and no other change. Physical need is ~270,400 tokens, i.e. 79% of this pool.
+- Result: measured cache fell to 404,992/524,320 (77.2%) with 119,296 history tokens recomputed; 18 rows retained 16,128 tokens and 14 rows only the 8,192-token shared prefix. Same workload, same source, only the pool shrank.
+- Setup pass 2 also stopped at `cached-token: 8192` instead of the full 16,384. This reproduces the b32/32K signature (suffix loss at high occupancy) at 16K, so the 32K b32 dropout is an allocator/eviction-headroom behaviour, not a 32K sizing or Mamba-cap limitation.
+- Evidence: `evidence/m01-16k-b32-occ82-r71.json`; the harness now accepts `--max-total-tokens` for such occupancy-controlled experiments (no production default changed).
+
 #### b32/32K matched run: NOT_RUN (cache residency)
 
 - A b32/32K/50% TileLang run completed both warm passes but the measured requests then reported `#cached-token: 0` and ~989k pending prompt tokens, i.e. the 32K histories were not resident despite setup reporting shared-prefix hits. Prefilling 32 requests from scratch would take well over an hour and is not a matched E061 workload, so the run was stopped before producing a JSON result (no performance or parity claim).
