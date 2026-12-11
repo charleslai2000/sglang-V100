@@ -327,6 +327,17 @@ This later controlled run supersedes earlier statements that cache insertion/hit
 - Profiler lifecycle: setting `--profile-steps 300` (above the 255 measured decode steps) avoids auto-stop; both r60 and r61 explicitly stopped profiling with HTTP 200. This resolves the earlier auto-stop/HTTP 500 caveat for these runs.
 - The two pairs differ by ~9% in absolute service rate, so the throughput number is not quoted as a fixed expectation; the repeated per-step ratio and the direction/size of the completion gain are the repeatable results. This does not cover 32K, c32 Warm/Rotate, or E062 physical-sharing kernels.
 
+#### Incremental-Prefill (micro-Extend) attribution
+
+- Reproduced the b32/16K/50% decode workload twice (r64 without profiler, r65 with an immediate profiler gate covering the Prefill phase). Both runs report the same five Extend forwards and the same GPU cost: 1/7/8/8/8 tokens cost 506.6/1,635.9/1,706.7/1,710.6/1,708.8 ms (r64 total **7.269 s**) and 2/8/8/8/6 tokens cost 629.2/1,709.5/1,708.8/1,708.4/1,484.7 ms (r65 total **7.240 s**). The profiled and unprofiled per-forward numbers agree within 0.2%, so CUPTI did not distort these durations.
+- Trace attribution (`tools/extend_attribution.py`, trace under `evidence/profiles/m01-extend-attrib-b32-16k-r65/`): **>99% of every Extend forward is six Triton `_fwd_kernel` launches, one per FULL-attention layer.**
+  - 2-sequence batch: 6 x 96.8 ms = 0.58 s.
+  - 6-sequence batch: 6 x 236.6-248.4 ms = 1.45-1.49 s.
+  - 8-sequence batch: 6 x 273.3-285.6 ms = 1.64-1.71 s.
+  - All other kernels in the whole Prefill phase (conv/short-conv, norms, RoPE, store-KV, cutlass GEMMs, metadata) total ~1 ms per attention segment; the 32-token Extend is not GEMM- or host-bound.
+- Per-layer cost scales with the number of active rows (97 -> 285 ms from 2 to 8 rows) at a fixed 16K context and grid `(rows, 16, 1)`, i.e. the kernel is not amortising the 16K KV over more queries. This is the same Triton prefill path E064c cut from 932.8 ms to 3.1 ms with the TileLang paged prefill on the root harness; the v1.0 PoC does not contain that path, so its short incremental Prefill remains at this cost.
+- Evidence: `evidence/m01-extend-attrib-b32-16k-r64.json`, `evidence/m01-extend-attrib-b32-16k-r65.json`.
+
 #### Cache eviction and exact-key replay (native decode, official cache policy)
 
 - Deliberately small FULL pool (`--max-total-tokens 24576`, Mamba cap 128, page 256). Four distinct 8,193-token prompts each inserted a cached node, so the pool was under real pressure; no cache policy was changed.

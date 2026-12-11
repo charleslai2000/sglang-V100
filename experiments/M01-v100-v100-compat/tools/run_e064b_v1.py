@@ -73,7 +73,7 @@ def main():
     p.add_argument("--enable-forward-pass-metrics", action="store_true",
                    help="Enable per-forward telemetry collector for profiler gating.")
     p.add_argument("--profile-workload", default="decode")
-    p.add_argument("--profile-gate", choices=("decode", "prefill"), default="decode",
+    p.add_argument("--profile-gate", choices=("decode", "prefill", "immediate"), default="decode",
                    help="Arm profiling on the first matching measured forward.")
     p.add_argument("--profile-steps", type=int, default=8)
     p.add_argument("--profile-admin-key", default="m01-local-profiler")
@@ -234,7 +234,7 @@ def main():
                     import urllib.request
                     try:
                         deadline = time.monotonic() + 1800
-                        while time.monotonic() < deadline:
+                        while args.profile_gate != "immediate" and time.monotonic() < deadline:
                             if any(
                                 (
                                     s["decode_reqs"] == args.batch and s["prefill_reqs"] == 0
@@ -246,7 +246,10 @@ def main():
                                 break
                             time.sleep(0.05)
                         else:
-                            raise TimeoutError("No full-batch decode forward observed before profiler deadline")
+                            if args.profile_gate != "immediate":
+                                raise TimeoutError(
+                                    "No full-batch decode forward observed before profiler deadline"
+                                )
                         time.sleep(args.profile_after_s)
                         profile_request = urllib.request.Request(
                             f"http://127.0.0.1:{args.port}/start_profile",
