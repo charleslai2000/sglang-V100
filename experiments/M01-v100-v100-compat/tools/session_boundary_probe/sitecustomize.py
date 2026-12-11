@@ -278,6 +278,11 @@ if _path:
                 _emit("checkpoint_snapshot_error", rid=req.rid, error=traceback.format_exc())
             return result
 
+        _physical_map_out = os.environ.get("M01_PHYSICAL_MAP_OUT")
+        _physical_shared_tokens = int(
+            os.environ.get("M01_PHYSICAL_SHARED_TOKENS", "8192")
+        )
+        _physical_map_written = False
         _diag_capture_dir = os.environ.get("M01_DIVERGENCE_CAPTURE_DIR")
         _diag_target_layer = int(os.environ.get("M01_DIVERGENCE_LAYER", "22"))
         _diag_context = int(os.environ.get("M01_DIVERGENCE_CONTEXT", "16384"))
@@ -310,6 +315,78 @@ if _path:
         _diag_heads = 16
         _diag_kv_heads = 4
         _diag_dim = 128
+
+        if _physical_map_out:
+            _physical_decode_execute = DecodeCudaGraphRunner.execute
+
+            def physical_map_execute(self, forward_batch, *args, **kwargs):
+                global _physical_map_written
+                backend = self.attn_backend
+                if hasattr(backend, "full_attn_backend"):
+                    backend = backend.full_attn_backend
+                if (
+                    not _physical_map_written
+                    and forward_batch.forward_mode.is_decode()
+                    and int(forward_batch.batch_size) == 32
+                ):
+                    _physical_map_written = True
+                    batch_size = int(forward_batch.batch_size)
+                    seq_lens = (
+                        forward_batch.seq_lens[:batch_size].detach().cpu().tolist()
+                    )
+                    rows = (
+                        forward_batch.req_pool_indices[:batch_size]
+                        .detach()
+                        .cpu()
+                        .tolist()
+                    )
+                    table = backend.req_to_token_pool.req_to_token
+                    width = int(min(seq_lens))
+                    slots = table[
+                        torch.tensor(rows, device=table.device), :width
+                    ].to(torch.int64)
+                    shared = min(_physical_shared_tokens, width)
+                    prefix = slots[:, :shared]
+                    suffix = slots[:, shared:]
+                    prefix_equal = bool(
+                        (prefix == prefix[0:1]).all().item()
+                    )
+                    suffix_flat = suffix.reshape(-1)
+                    suffix_disjoint = (
+                        int(torch.unique(suffix_flat).numel())
+                        == int(suffix_flat.numel())
+                    )
+                    record = {
+                        "batch_size": batch_size,
+                        "seq_lens": seq_lens,
+                        "req_pool_rows": rows,
+                        "shared_tokens": shared,
+                        "distinct_slots_all_rows": int(
+                            torch.unique(slots).numel()
+                        ),
+                        "logical_tokens_all_rows": int(slots.numel()),
+                        "shared_prefix_physically_equal": prefix_equal,
+                        "shared_prefix_first_slots": prefix[0, :8].tolist(),
+                        "private_suffix_pairwise_disjoint": bool(
+                            suffix_disjoint
+                        ),
+                        "row_distinct_private_slots": [
+                            int(torch.unique(suffix[i]).numel())
+                            for i in range(batch_size)
+                        ],
+                    }
+                    os.makedirs(
+                        os.path.dirname(os.path.abspath(_physical_map_out))
+                        or ".",
+                        exist_ok=True,
+                    )
+                    with open(_physical_map_out, "w") as stream:
+                        json.dump(record, stream, indent=2)
+                return _physical_decode_execute(
+                    self, forward_batch, *args, **kwargs
+                )
+
+            DecodeCudaGraphRunner.execute = physical_map_execute
 
         if _diag_capture_dir:
             import triton

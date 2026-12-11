@@ -306,6 +306,27 @@ This later controlled run supersedes earlier statements that cache insertion/hit
 - Paired service outputs reproduce exactly the original divergence set: only rows 23 (first diff at generated offset 6: `1034` vs `5449`) and 27 (offset 127: `44018` vs `42811`) differ. Both offsets have native top-1/top-2 margins `0.0078` and `0`, i.e. at or below half the fp16 logprob quantum `0.015625`.
 - Matched-position selected-token `|Δlogprob|` before divergence across all rows: mean `2.83e-4`, max `2.30e-2` over `7,813` positions. This is below the original E061 reference mean `2.4e-3–3.0e-3`. The flip rate here is `2/8,192 = 2.4e-4` per token versus E061's `1 flip / 576 tokens = 1.7e-3` at 16K/b8.
 
+#### Physical FULL-pool sharing observed in the same paired runs
+
+- The r5/r6 scheduler `Decode batch` lines report `#full token: 278,528` while 32 requests each hold 16,385 prompt tokens (`524,320` logical). `278,528 = 8,192 shared prefix + 32 x 8,192 private suffix + 32 x 256-token fresh pages`, so the 8,192-token shared prefix is allocated once, not once per request. This is pool occupancy accounting, not a page-content check.
+- A one-shot observer (`M01_PHYSICAL_MAP_OUT`) recorded the live `req_to_token` slots at the first full-batch decode of an identically configured run (`evidence/m01-e061-physical-map-r62.json`: 32 rows, `seq_len` 16,386 each, 8,192 shared tokens):
+  - `distinct_slots_all_rows = 270,400` against `524,352` logical slots, exactly `8,192 + 32 x 8,194`.
+  - `shared_prefix_physically_equal = true`: every row's first 8,192 token slots are the same physical slots (first values `256..263`).
+  - `private_suffix_pairwise_disjoint = true`; each row has 8,194 distinct private slots.
+  This is a direct page-identity check, not just occupancy: the shared prefix is physically one copy, and each request's suffix is its own pages. It establishes cache/radix physical prefix sharing for this b32/16K/50% case. It is not the E062 Hydragen shared-decode kernel (not present in the v1.0 PoC) and does not by itself prove eviction/reuse after release.
+
+#### Matched performance repeatability (b32/16K/50%, 256 output tokens)
+
+| pair | TileLang tok/s | native tok/s | service speedup | TileLang ms/step | native ms/step | per-step speedup |
+|---|---|---|---|---|---|---|
+| r5 / r6 | 570.9 | 428.2 | 1.333x | 25.006 | 44.228 | 1.769x |
+| r60 / r61 | 518.8 | 403.5 | 1.286x | 25.153 | 44.368 | 1.764x |
+
+- Two independent paired runs now agree on the GPU-side signal to 0.3% (1.769x vs 1.764x) and on a service completion gain of 1.29-1.33x. Both request ledgers are identical (`524,288/524,320` cached, `32` new Prefill, `0` history recompute).
+- Dispatch is confirmed in both traces: r60 has 2,520 `attn.tl_kernel` events (12 per step over 210 full-batch steps); r61 has zero TileLang events and 2,519 native `attn.decode_kernel` events over 229 steps.
+- Profiler lifecycle: setting `--profile-steps 300` (above the 255 measured decode steps) avoids auto-stop; both r60 and r61 explicitly stopped profiling with HTTP 200. This resolves the earlier auto-stop/HTTP 500 caveat for these runs.
+- The two pairs differ by ~9% in absolute service rate, so the throughput number is not quoted as a fixed expectation; the repeated per-step ratio and the direction/size of the completion gain are the repeatable results. This does not cover 32K, c32 Warm/Rotate, or E062 physical-sharing kernels.
+
 #### RULING
 
 - The two b32/16K greedy flips are fp16/softmax-ordering noise at near ties, consistent with the original E061 contract. They are not caused by a page-table, cache, slot-mapping, or dispatch defect at the captured positions: the inputs are identical (layer 2) or a few ulps apart (layer 22), and the kernel output is within one fp16 ulp of the native kernel and within the documented oracle error band of FP32.
