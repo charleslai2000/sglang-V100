@@ -368,6 +368,18 @@ This later controlled run supersedes earlier statements that cache insertion/hit
 - 32K Extend cost at b8 mirrors the 16K attribution: 1-token Extend 976 ms, 4-token 1,619 ms, 3-token 1,421 ms, again dominated by the six FULL-layer attention launches.
 - Evidence: `evidence/m01-32k-b8-residency-r66.json`.
 
+#### 32K residency threshold (b8 / b24 / b32)
+
+| batch | physical need vs 634,880 pool | measured cache | recompute |
+|---|---|---|---|
+| b8 | ~147k (23%) | **100%** (262,144/262,144) | 0 |
+| b24 | ~410k (65%) | 99.8% (784,896/786,456) | 1,536 tokens |
+| b32 | ~541k (85%) | **0%** (0/524,352) | 32 x 16,384 |
+
+- b24 used the same 2-pass warm and reached full `cached-token: 32768` hits in pass 2; only 1,536 tokens (one suffix's tail) were recomputed at measurement.
+- The dropout is therefore an eviction-policy cliff near 85% occupancy, not a 32K-shape or Mamba-checkpoint-cap limit: b8 and b24 retain suffixes with caps 512 and 2,048, and b32 fails with cap 2,048 while the same b32/16K case (53% occupancy) retains 99.99%.
+- Evidence: `evidence/m01-32k-b8-residency-r66.json`, `evidence/m01-32k-b24-residency-r67.json`. Raising `--mem-fraction-static` to force b32 residency is not authorised and was not attempted.
+
 #### b32/32K matched run: NOT_RUN (cache residency)
 
 - A b32/32K/50% TileLang run completed both warm passes but the measured requests then reported `#cached-token: 0` and ~989k pending prompt tokens, i.e. the 32K histories were not resident despite setup reporting shared-prefix hits. Prefilling 32 requests from scratch would take well over an hour and is not a matched E061 workload, so the run was stopped before producing a JSON result (no performance or parity claim).
