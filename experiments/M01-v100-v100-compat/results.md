@@ -336,6 +336,14 @@ This later controlled run supersedes earlier statements that cache insertion/hit
   - immediate replay of P1: `cached_tokens=8192` (re-inserted and hit) with the same continuation.
 - This is direct evidence for eviction, absence of stale/aliased KV values on recompute, and exact-key re-caching. It does not measure request-row reclamation after Abort/finish.
 
+#### Request-resource reclamation (radix cache disabled)
+
+- Booted with `--disable-radix-cache`, FULL pool 16,384 tokens, Mamba 64, page 256, `--max-running-requests 2`. Seven distinct 8,193-token prompts ran sequentially, so each request had to reuse the previous request's memory; one request already occupies 8,448 tokens of the 16,384 pool.
+- All seven requests completed (`cached_tokens=0`, 8 generated tokens each, ~7.8 s wall).
+- After every finished request the idle snapshot was identical: `kv_used_tokens=8,448`, `kv_available_tokens=7,936`, `token_usage=0.515625` — one request's worth, never growing across seven requests. The retained tokens are therefore the allocator's evictable pool, not an accumulating leak; the next request reuses them.
+- Abort path: a streaming 8K request was aborted after its first chunk (`/abort_request` returned 200 and the stream ended). Idle then showed `kv_used_tokens=0`, and three further 8K requests completed.
+- Evidence: `evidence/m01-reclamation-r1..r4.json` (r4 is the clean run with full gauges); tool `tools/reclamation_check.py`.
+
 #### b32/32K matched run: NOT_RUN (cache residency)
 
 - A b32/32K/50% TileLang run completed both warm passes but the measured requests then reported `#cached-token: 0` and ~989k pending prompt tokens, i.e. the 32K histories were not resident despite setup reporting shared-prefix hits. Prefilling 32 requests from scratch would take well over an hour and is not a matched E061 workload, so the run was stopped before producing a JSON result (no performance or parity claim).

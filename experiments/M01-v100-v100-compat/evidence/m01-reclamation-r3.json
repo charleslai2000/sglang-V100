@@ -1,0 +1,271 @@
+{
+  "label": "m01-reclamation-r3",
+  "command": [
+    "/data/workspace/3rdparty/sglang-V100/experiments/M01-v100-v100-compat/tools/run_isolated.sh",
+    "-m",
+    "sglang.launch_server",
+    "--model-path",
+    "/var/tmp/lfm3",
+    "--trust-remote-code",
+    "--dtype",
+    "float16",
+    "--attention-backend",
+    "triton",
+    "--sampling-backend",
+    "pytorch",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "31643",
+    "--mem-fraction-static",
+    "0.82",
+    "--max-running-requests",
+    "2",
+    "--max-total-tokens",
+    "16384",
+    "--page-size",
+    "256",
+    "--context-length",
+    "16384",
+    "--max-mamba-cache-size",
+    "64",
+    "--mamba-radix-cache-strategy",
+    "extra_buffer",
+    "--hybrid-cache-checkpoints-level",
+    "2",
+    "--mamba-track-interval",
+    "256",
+    "--disable-radix-cache",
+    "--enable-metrics",
+    "--admin-api-key",
+    "m01-local-profiler"
+  ],
+  "radix_cache": "disabled",
+  "max_total_tokens": 16384,
+  "log": "/var/tmp/m01_reclamation_m01-reclamation-r3.log",
+  "requests": [
+    {
+      "name": "seq-0",
+      "cached_tokens": 0,
+      "completion_tokens": 8,
+      "wall_ms": 7828.34
+    },
+    {
+      "name": "seq-1",
+      "cached_tokens": 0,
+      "completion_tokens": 8,
+      "wall_ms": 7797.16
+    },
+    {
+      "name": "seq-2",
+      "cached_tokens": 0,
+      "completion_tokens": 8,
+      "wall_ms": 7797.87
+    },
+    {
+      "name": "seq-3",
+      "cached_tokens": 0,
+      "completion_tokens": 8,
+      "wall_ms": 7795.18
+    },
+    {
+      "name": "post-abort-4",
+      "cached_tokens": 0,
+      "completion_tokens": 8,
+      "wall_ms": 7798.33
+    },
+    {
+      "name": "post-abort-5",
+      "cached_tokens": 0,
+      "completion_tokens": 8,
+      "wall_ms": 7797.66
+    },
+    {
+      "name": "post-abort-6",
+      "cached_tokens": 0,
+      "completion_tokens": 8,
+      "wall_ms": 7847.42
+    }
+  ],
+  "idle_after": [
+    {
+      "name": "idle-start",
+      "sglang:num_running_reqs": 0.0,
+      "sglang:num_queue_reqs": 0.0,
+      "sglang:token_usage": 0.0,
+      "sglang:full_token_usage": 0.0,
+      "sglang:num_used_tokens": 0.0,
+      "sglang:mamba_usage": 0.0
+    },
+    {
+      "name": "seq-0",
+      "sglang:num_running_reqs": 0.0,
+      "sglang:num_queue_reqs": 0.0,
+      "sglang:token_usage": 0.52,
+      "sglang:full_token_usage": 0.515625,
+      "sglang:num_used_tokens": 8448.0,
+      "sglang:mamba_usage": 0.015625
+    },
+    {
+      "name": "seq-1",
+      "sglang:num_running_reqs": 0.0,
+      "sglang:num_queue_reqs": 0.0,
+      "sglang:token_usage": 0.52,
+      "sglang:full_token_usage": 0.515625,
+      "sglang:num_used_tokens": 8448.0,
+      "sglang:mamba_usage": 0.015625
+    },
+    {
+      "name": "seq-2",
+      "sglang:num_running_reqs": 0.0,
+      "sglang:num_queue_reqs": 0.0,
+      "sglang:token_usage": 0.52,
+      "sglang:full_token_usage": 0.515625,
+      "sglang:num_used_tokens": 8448.0,
+      "sglang:mamba_usage": 0.015625
+    },
+    {
+      "name": "seq-3",
+      "sglang:num_running_reqs": 0.0,
+      "sglang:num_queue_reqs": 0.0,
+      "sglang:token_usage": 0.52,
+      "sglang:full_token_usage": 0.515625,
+      "sglang:num_used_tokens": 8448.0,
+      "sglang:mamba_usage": 0.015625
+    },
+    {
+      "name": "after-abort",
+      "sglang:num_running_reqs": 0.0,
+      "sglang:num_queue_reqs": 0.0,
+      "sglang:token_usage": 0.0,
+      "sglang:full_token_usage": 0.0,
+      "sglang:num_used_tokens": 0.0,
+      "sglang:mamba_usage": 0.0
+    },
+    {
+      "name": "post-abort-4",
+      "sglang:num_running_reqs": 0.0,
+      "sglang:num_queue_reqs": 0.0,
+      "sglang:token_usage": 0.52,
+      "sglang:full_token_usage": 0.515625,
+      "sglang:num_used_tokens": 8448.0,
+      "sglang:mamba_usage": 0.015625
+    },
+    {
+      "name": "post-abort-5",
+      "sglang:num_running_reqs": 0.0,
+      "sglang:num_queue_reqs": 0.0,
+      "sglang:token_usage": 0.52,
+      "sglang:full_token_usage": 0.515625,
+      "sglang:num_used_tokens": 8448.0,
+      "sglang:mamba_usage": 0.015625
+    },
+    {
+      "name": "post-abort-6",
+      "sglang:num_running_reqs": 0.0,
+      "sglang:num_queue_reqs": 0.0,
+      "sglang:token_usage": 0.52,
+      "sglang:full_token_usage": 0.515625,
+      "sglang:num_used_tokens": 8448.0,
+      "sglang:mamba_usage": 0.015625
+    }
+  ],
+  "metric_keys_sample": [
+    "sglang:dp_attention_token_imbalance_ratio_bucket",
+    "sglang:dp_attention_token_imbalance_ratio_count",
+    "sglang:dp_attention_token_imbalance_ratio_sum",
+    "sglang:dp_attention_tokens_total",
+    "sglang:full_token_usage",
+    "sglang:generation_tokens_histogram_bucket",
+    "sglang:generation_tokens_histogram_count",
+    "sglang:generation_tokens_histogram_sum",
+    "sglang:generation_tokens_total",
+    "sglang:kv_available_tokens",
+    "sglang:kv_evictable_tokens",
+    "sglang:kv_used_tokens",
+    "sglang:mamba_available_tokens",
+    "sglang:mamba_evictable_tokens",
+    "sglang:mamba_usage",
+    "sglang:mamba_used_tokens",
+    "sglang:max_total_num_tokens",
+    "sglang:max_total_num_tokens_swa",
+    "sglang:max_total_num_tokens_window",
+    "sglang:new_token_ratio",
+    "sglang:num_decode_host_receive_queue_reqs",
+    "sglang:num_decode_prealloc_queue_reqs",
+    "sglang:num_decode_transfer_queue_reqs",
+    "sglang:num_grammar_queue_reqs",
+    "sglang:num_prefill_bootstrap_queue_reqs",
+    "sglang:num_prefill_inflight_queue_reqs",
+    "sglang:num_queue_reqs",
+    "sglang:num_running_reqs",
+    "sglang:num_unique_running_routing_keys",
+    "sglang:num_used_tokens",
+    "sglang:pending_prealloc_token_usage",
+    "sglang:prealloc_full_token_usage",
+    "sglang:prealloc_swa_token_usage",
+    "sglang:prefill_effective_tokens_total",
+    "sglang:prompt_tokens_histogram_bucket",
+    "sglang:prompt_tokens_histogram_count",
+    "sglang:prompt_tokens_histogram_sum",
+    "sglang:prompt_tokens_total",
+    "sglang:queue_time_seconds_bucket",
+    "sglang:queue_time_seconds_count",
+    "sglang:queue_time_seconds_sum",
+    "sglang:realtime_tokens_total",
+    "sglang:request_time_per_output_token_seconds_bucket",
+    "sglang:request_time_per_output_token_seconds_count",
+    "sglang:request_time_per_output_token_seconds_sum",
+    "sglang:routing_key_running_req_count",
+    "sglang:spec_num_draft_tokens",
+    "sglang:swa_available_tokens",
+    "sglang:swa_evictable_tokens",
+    "sglang:swa_token_usage",
+    "sglang:swa_used_tokens",
+    "sglang:time_to_first_token_seconds_bucket",
+    "sglang:time_to_first_token_seconds_count",
+    "sglang:time_to_first_token_seconds_sum",
+    "sglang:token_usage",
+    "sglang:uncached_prompt_tokens_histogram_bucket",
+    "sglang:uncached_prompt_tokens_histogram_count",
+    "sglang:uncached_prompt_tokens_histogram_sum",
+    "sglang:window_available_tokens",
+    "sglang:window_evictable_tokens",
+    "sglang:window_token_usage",
+    "sglang:window_used_tokens"
+  ],
+  "prompt_tokens": [
+    8193,
+    8193,
+    8193,
+    8193,
+    8193,
+    8193,
+    8193
+  ],
+  "abort": {
+    "rid": "m01-reclaim-1796998766211324454",
+    "first_chunk_received": true,
+    "thread_alive_after_120s": false,
+    "error": null,
+    "abort_response": {
+      "status": 200,
+      "body": ""
+    }
+  },
+  "verdict": {
+    "all_requests_completed": true,
+    "idle_full_usage_nonzero": [
+      "seq-0",
+      "seq-1",
+      "seq-2",
+      "seq-3",
+      "post-abort-4",
+      "post-abort-5",
+      "post-abort-6"
+    ],
+    "abort_stream_ended": true,
+    "passed": false
+  },
+  "gpu_after": "0 MiB"
+}
