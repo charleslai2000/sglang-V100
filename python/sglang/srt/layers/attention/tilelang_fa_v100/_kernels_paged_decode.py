@@ -11,12 +11,80 @@ import os
 
 import tilelang
 import tilelang.language as T
+import triton
+import triton.language as tl
 
 from ._kernels_paged import pass_configs
 
 DECODE_SM_TARGET = 80
 DECODE_MIN_TOKENS_PER_SPLIT = 64
 _LOG2_E = 1.4426950408889634
+
+
+@triton.jit
+# Captured in the decode graph: req_to_token, lengths, and v2p remain live
+# device inputs, while the output page table has a stable graph-owned address.
+def _build_decode_page_table(
+    ReqToToken,
+    ReqIndices,
+    SeqLens,
+    SeqLensOut,
+    V2P,
+    PageTable,
+    req_stride,
+    PAGE_SIZE: tl.constexpr,
+    MAX_BLOCKS: tl.constexpr,
+    TRANSLATE: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0)
+    block = tl.program_id(1)
+    cols = block * BLOCK + tl.arange(0, BLOCK)
+    req = tl.load(ReqIndices + row).to(tl.int64)
+    seq_len = tl.load(SeqLens + row)
+    if block == 0:
+        tl.store(SeqLensOut + row, seq_len.to(tl.int32))
+    live_pages = tl.cdiv(seq_len, PAGE_SIZE)
+    token = tl.load(
+        ReqToToken + req * req_stride + cols * PAGE_SIZE,
+        mask=(cols < live_pages) & (cols < MAX_BLOCKS),
+        other=0,
+    ).to(tl.int64)
+    page = tl.where(token >= 0, token // PAGE_SIZE, 0)
+    if TRANSLATE:
+        page = tl.maximum(tl.load(V2P + page, mask=cols < MAX_BLOCKS, other=0), 0)
+    value = tl.where(cols < live_pages, page, 0)
+    tl.store(PageTable + row * MAX_BLOCKS + cols, value, mask=cols < MAX_BLOCKS)
+
+
+def build_decode_page_table(
+    req_to_token,
+    req_indices,
+    seq_lens,
+    v2p,
+    out,
+    seq_lens_out,
+    page_size: int,
+    translated: bool,
+):
+    rows, max_blocks = out.shape
+    if rows == 0 or max_blocks == 0:
+        return
+    block = 128
+    _build_decode_page_table[(rows, triton.cdiv(max_blocks, block))](
+        req_to_token,
+        req_indices,
+        seq_lens,
+        seq_lens_out,
+        v2p if v2p is not None else req_to_token,
+        out,
+        req_to_token.stride(0),
+        PAGE_SIZE=page_size,
+        MAX_BLOCKS=max_blocks,
+        TRANSLATE=translated,
+        BLOCK=block,
+        num_warps=4,
+    )
 
 
 def _min_tokens_per_split() -> int:

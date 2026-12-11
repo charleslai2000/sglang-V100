@@ -263,9 +263,21 @@ class TritonAttnBackend(AttentionBackend):
         # Lets the Triton wrappers specialize on PAGE_SIZE; page_size=1 is
         # byte-identical to the slot-based envelope.
         self.page_size = getattr(model_runner, "page_size", 1) or 1
-        # The opt-in SM70 prototype is exercised by the standalone graph oracle;
-        # service dispatch remains on the upstream attention path until the
-        # graph-replay metadata lifecycle is integrated at capture boundaries.
+        self._m01_tl_decode_enabled = (
+            os.environ.get("SGLANG_TL_DECODE", "0") == "1"
+            and _is_cuda
+            and torch.cuda.get_device_capability()[0] == 7
+            and getattr(model_runner.model_config.hf_config, "model_type", None)
+            == "lfm3"
+        )
+        self._m01_tl_decode_kernels = {}
+        self._m01_tl_decode_page_tables = {}
+        self._m01_tl_decode_req_indices = {}
+        self._m01_tl_decode_kv_starts = {}
+        self._m01_tl_decode_seq_lens = {}
+        self._m01_tl_decode_lut = None
+        self._m01_tl_decode_calls = 0
+        self._m01_tl_decode_skips = {}
         self.runner_ids = model_runner.runner_ids
         self.num_draft_tokens = get_spec().speculative_num_draft_tokens
         self.dllm_block_size = (
@@ -922,6 +934,13 @@ class TritonAttnBackend(AttentionBackend):
             return self.dllm_attention.init_forward_metadata_out_graph(
                 forward_batch, in_capture
             )
+        if (
+            self._m01_tl_decode_enabled
+            and forward_batch.forward_mode.is_decode_or_idle()
+        ):
+            self._prepare_m01_tl_decode_metadata_out_graph(
+                forward_batch, compile_kernels=in_capture
+            )
         self._init_forward_metadata_out_graph(forward_batch, in_capture)
 
     def _init_forward_metadata_out_graph(self, forward_batch, in_capture):
@@ -933,6 +952,8 @@ class TritonAttnBackend(AttentionBackend):
 
         if in_capture:
             assert forward_batch.encoder_lens is None, "Not supported"
+            if forward_mode.is_decode_or_idle() and self._m01_tl_decode_enabled:
+                self._ensure_m01_tl_decode_buffers(bs)
             # Multi-step spec decode: kv buffers come from spec_info, not the
             # cuda-graph pool, so replay is not involved.
             if forward_mode.is_decode_or_idle() and spec_info is not None:
@@ -996,6 +1017,96 @@ class TritonAttnBackend(AttentionBackend):
             # Metadata view is reused from capture; the write loc is the
             # runner's slot, so only the window write ids need refilling.
             self._fill_cuda_graph_window_out_cache_locs(forward_batch)
+
+    def _ensure_m01_tl_decode_buffers(self, rows: int) -> None:
+        if rows not in self._m01_tl_decode_page_tables:
+            width = triton.cdiv(self.req_to_token.shape[1], self.page_size)
+            self._m01_tl_decode_page_tables[rows] = torch.zeros(
+                (rows, width), dtype=torch.int32, device=self.device
+            )
+            self._m01_tl_decode_req_indices[rows] = torch.zeros(
+                (rows,), dtype=torch.int64, device=self.device
+            )
+            self._m01_tl_decode_kv_starts[rows] = torch.zeros(
+                (rows,), dtype=torch.int32, device=self.device
+            )
+            self._m01_tl_decode_seq_lens[rows] = torch.zeros(
+                (rows,), dtype=torch.int32, device=self.device
+            )
+        if self._m01_tl_decode_lut is None:
+            self._m01_tl_decode_lut = torch.zeros(
+                (256,), dtype=torch.float16, device=self.device
+            )
+
+    def _prepare_m01_tl_decode_metadata_out_graph(
+        self, forward_batch: ForwardBatch, *, compile_kernels: bool
+    ) -> None:
+        if self.page_size <= 1:
+            return
+        rows = forward_batch.batch_size
+        self._ensure_m01_tl_decode_buffers(rows)
+        space = self.runner_ids.space(IdSpaceKind.FULL)
+        if space is not None:
+            space.read_mapping()
+        if not compile_kernels:
+            return
+        from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged_decode import (
+            get_paged_decode_kernels,
+        )
+
+        # JIT and TileLang compilation must complete before graph capture.
+        layer_ids = self.kv_layers.layer_ids()
+        if not layer_ids:
+            return
+        pool = self.kv_layers.read(layer_ids[0])
+        key = pool.key()
+        heads_kv, dim = key.shape[-2:]
+        num_pages = key.numel() // (self.page_size * heads_kv * dim)
+        width = self._m01_tl_decode_page_tables[rows].shape[1]
+        cache_key = (rows, 16, heads_kv, dim, self.page_size, num_pages, width)
+        if cache_key not in self._m01_tl_decode_kernels:
+            self._m01_tl_decode_kernels[cache_key] = get_paged_decode_kernels(
+                batch=rows,
+                heads=16,
+                heads_kv=heads_kv,
+                dim=dim,
+                page_size=self.page_size,
+                num_pages=num_pages,
+                max_blocks=width,
+                block_m=32,
+                threads=256,
+            )[:2]
+
+    def init_forward_metadata_in_graph(self, forward_batch: ForwardBatch) -> None:
+        # Rebuild the dynamic table from live device metadata inside the graph.
+        if (
+            self._m01_tl_decode_enabled
+            and forward_batch.forward_mode.is_decode_or_idle()
+            and self.page_size > 1
+        ):
+            from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged_decode import (
+                build_decode_page_table,
+            )
+
+            rows = forward_batch.batch_size
+            self._m01_tl_decode_req_indices[rows].copy_(
+                forward_batch.req_pool_indices[:rows]
+            )
+            self._m01_tl_decode_seq_lens[rows].copy_(
+                forward_batch.seq_lens[:rows].to(torch.int32)
+            )
+            space = self.runner_ids.space(IdSpaceKind.FULL)
+            translated = space is not None and space.read_v2p is not None
+            build_decode_page_table(
+                self.runner_ids.req_to_token,
+                self._m01_tl_decode_req_indices[rows],
+                self._m01_tl_decode_seq_lens[rows],
+                space.read_v2p if translated else None,
+                self._m01_tl_decode_page_tables[rows],
+                self._m01_tl_decode_seq_lens[rows],
+                self.page_size,
+                translated,
+            )
 
     def _fill_cuda_graph_window_out_cache_locs(
         self, forward_batch: ForwardBatch, in_capture: bool = False
@@ -2468,6 +2579,136 @@ class TritonAttnBackend(AttentionBackend):
 
         return o
 
+    def _m01_tl_decode_forward(
+        self,
+        q: torch.Tensor,
+        o: torch.Tensor,
+        layer: RadixAttention,
+        forward_batch: ForwardBatch,
+        *,
+        enable_lean: bool,
+        sinks,
+        score_mod,
+        aux_tensors,
+        k_descale: float,
+        v_descale: float,
+    ) -> bool:
+        """Opt-in LFM3/SM70 FULL decode over a capture-stable dynamic page table."""
+        if not self._m01_tl_decode_enabled:
+            return False
+        rows = int(q.shape[0])
+        blockers = (
+            (not forward_batch.logical_forward_mode.is_decode(), "mode"),
+            (self.dcp_size != 1, "dcp"),
+            (self.use_mla, "mla"),
+            (self.enable_deterministic, "deterministic"),
+            (enable_lean, "lean"),
+            (sinks is not None, "sinks"),
+            (score_mod is not None, "score-mod"),
+            (aux_tensors is not None, "aux-tensors"),
+            (layer.qk_head_dim != 128 or layer.v_head_dim != 128, "head-dim"),
+            (layer.tp_q_head_num != 16 or layer.tp_k_head_num != 4, "heads"),
+            (
+                layer.sliding_window_size is not None
+                and layer.sliding_window_size > -1,
+                "window",
+            ),
+            (layer.logit_cap is not None and layer.logit_cap > 0, "logit-cap"),
+            (rows not in self._m01_tl_decode_page_tables, "rows"),
+            (self.page_size <= 1, "page-size"),
+            (
+                getattr(self.token_to_kv_pool, "page_size", self.page_size)
+                != self.page_size,
+                "pool-page",
+            ),
+            (
+                self.kv_layers.route(layer.layer_id).sub_pool != IdSpaceKind.FULL,
+                "not-full",
+            ),
+            (k_descale != 1.0 or v_descale != 1.0, "kv-scale"),
+        )
+        blocker = next((name for blocked, name in blockers if blocked), None)
+        if blocker is not None:
+            if blocker not in self._m01_tl_decode_skips:
+                self._m01_tl_decode_skips[blocker] = 0
+                print(f"M01_TL_DECODE_SKIP {blocker} layer={layer.layer_id}", flush=True)
+            self._m01_tl_decode_skips[blocker] += 1
+            return False
+
+        from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged_decode import (
+            get_paged_decode_kernels,
+        )
+
+        if self.page_size <= 1 or rows not in self._m01_tl_decode_page_tables:
+            return False
+
+        pool_view = self.kv_layers.read(layer.layer_id)
+        k_buf, v_buf = pool_view.key(), pool_view.value()
+        if k_buf.dtype != torch.float16 or k_buf.element_size() != 2:
+            return False
+        heads, heads_kv, dim = (
+            layer.tp_q_head_num,
+            layer.tp_k_head_num,
+            layer.qk_head_dim,
+        )
+        num_pages = k_buf.numel() // (self.page_size * heads_kv * dim)
+        if k_buf.numel() % (self.page_size * heads_kv * dim) != 0:
+            return False
+        if tuple(k_buf.shape) != (num_pages * self.page_size, heads_kv, dim):
+            return False
+        if tuple(v_buf.shape) != (num_pages * self.page_size, heads_kv, dim):
+            return False
+        if v_buf.dtype != torch.float16 or v_buf.numel() != k_buf.numel():
+            return False
+        if k_buf.stride(-1) != 1 or v_buf.stride(-1) != 1:
+            return False
+        width = self._m01_tl_decode_page_tables[rows].shape[1]
+        key = (rows, heads, heads_kv, dim, self.page_size, num_pages, width)
+        kernels = self._m01_tl_decode_kernels.get(key)
+        if kernels is None:
+            kernels = get_paged_decode_kernels(
+                batch=rows,
+                heads=heads,
+                heads_kv=heads_kv,
+                dim=dim,
+                page_size=self.page_size,
+                num_pages=num_pages,
+                max_blocks=width,
+                block_m=32,
+                threads=256,
+            )[:2]
+            self._m01_tl_decode_kernels[key] = kernels
+        partial, combine = kernels
+        k4 = k_buf.view(num_pages, self.page_size, heads_kv, dim)
+        v4 = v_buf.view(num_pages, self.page_size, heads_kv, dim)
+        partial_o, partial_lse = partial(
+            q.view(rows, heads, dim).contiguous(),
+            k4,
+            v4,
+            self._m01_tl_decode_lut,
+            self._m01_tl_decode_page_tables[rows],
+            self._m01_tl_decode_seq_lens[rows],
+            self._m01_tl_decode_kv_starts[rows],
+            float(layer.scaling),
+            1.0,
+            1.0,
+        )
+        o.view(rows, heads, dim).copy_(
+            combine(
+                partial_o,
+                partial_lse,
+                self._m01_tl_decode_seq_lens[rows],
+            )[:rows]
+        )
+        self._m01_tl_decode_calls += 1
+        if self._m01_tl_decode_calls == 1:
+            print(
+                f"M01_TL_DECODE_ACTIVE rows={rows} heads={heads} "
+                f"kv_heads={heads_kv} dim={dim} page={self.page_size}",
+                flush=True,
+            )
+        return True
+
     def forward_decode(
         self,
         q: torch.Tensor,
@@ -2645,11 +2886,27 @@ class TritonAttnBackend(AttentionBackend):
             o = cp_lse_ag_out_rs_mha(o_for_decode, local_lse, group)
             return o.reshape(-1, layer.tp_q_head_num * layer.v_head_dim).to(q.dtype)
 
+        q_for_decode = q.view(-1, layer.tp_q_head_num, layer.qk_head_dim)
+        o_for_decode = o.view(-1, layer.tp_q_head_num, layer.v_head_dim)
+        if self._m01_tl_decode_forward(
+            q_for_decode,
+            o_for_decode,
+            layer,
+            forward_batch,
+            enable_lean=enable_lean,
+            sinks=sinks,
+            score_mod=score_mod,
+            aux_tensors=aux_tensors,
+            k_descale=k_descale,
+            v_descale=v_descale,
+        ):
+            return o
+
         self.decode_attention_fwd(
-            q.view(-1, layer.tp_q_head_num, layer.qk_head_dim),
+            q_for_decode,
             self.kv_layers.read(layer.layer_id).key(),
             self.kv_layers.read(layer.layer_id).value(),
-            o.view(-1, layer.tp_q_head_num, layer.v_head_dim),
+            o_for_decode,
             kv_indptr,
             kv_indices,
             attn_logits,
