@@ -380,6 +380,17 @@ This later controlled run supersedes earlier statements that cache insertion/hit
 - The dropout is therefore an eviction-policy cliff near 85% occupancy, not a 32K-shape or Mamba-checkpoint-cap limit: b8 and b24 retain suffixes with caps 512 and 2,048, and b32 fails with cap 2,048 while the same b32/16K case (53% occupancy) retains 99.99%.
 - Evidence: `evidence/m01-32k-b8-residency-r66.json`, `evidence/m01-32k-b24-residency-r67.json`. Raising `--mem-fraction-static` to force b32 residency is not authorised and was not attempted.
 
+#### Matched b24/32K decode pair (32K performance signal)
+
+- b32/32K cannot be matched because of the residency cliff above, so the 32K pair was run at b24, which retains 99.7-99.8% of the prompt cache with 1,792-2,304 tokens of history recompute in each arm (0.06% asymmetry; the measured Extend phases are therefore excluded from the comparison).
+- Pure full-batch decode steps from FPM (`decode_reqs=24`, `prefill_reqs=0`, 15 steps each):
+  - TileLang r68: **41.46 ms/step** (r67, an independent TileLang repeat, gave 41.449 ms/step).
+  - Native r69 (`--disable-decode-optimizations`): **62.85 ms/step**.
+  - Per-step speedup **1.516x** at 32K. Aggregate service rate (TL 17.5 vs native 14.5 tok/s) is not the acceptance metric here because both runs are dominated by their 3.3-7.8 s Extend phases, whose recompute differs slightly.
+- 32K dispatch is traced, not inferred: the b8/32K TileLang run r70 (100% cache, 262,144/262,144) captured 24 `main_kernel` events over 4 replayed steps with an explicit profiler stop 200 (`evidence/profiles/m01-e061-tl-b8-32k-trace-r70/`).
+- The 16K gain is 1.769x and the 32K gain 1.516x, i.e. the benefit shrinks with context length as the kernel becomes bandwidth-bound, but remains large.
+- Evidence: `evidence/m01-e061-tl-b24-32k-r68.json`, `evidence/m01-e061-native-b24-32k-r69.json`, `evidence/m01-e061-tl-b8-32k-trace-r70.json`; tool `tools/compare_e061_pairs.py --batch 24`.
+
 #### b32/32K matched run: NOT_RUN (cache residency)
 
 - A b32/32K/50% TileLang run completed both warm passes but the measured requests then reported `#cached-token: 0` and ~989k pending prompt tokens, i.e. the 32K histories were not resident despite setup reporting shared-prefix hits. Prefilling 32 requests from scratch would take well over an hour and is not a matched E061 workload, so the run was stopped before producing a JSON result (no performance or parity claim).

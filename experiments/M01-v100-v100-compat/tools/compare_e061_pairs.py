@@ -9,12 +9,14 @@ import json
 import statistics
 
 
-def load(path):
+def load(path, batch=32):
     record = json.load(open(path))
     case = record["cases"]["decode"]
     spans = [
         span for span in case["phase_spans"]
-        if span.get("decode_reqs") == 32 and span.get("gpu_ms") is not None
+        if span.get("decode_reqs") == batch
+        and span.get("prefill_reqs") == 0
+        and span.get("gpu_ms") is not None
     ]
     return record, case, spans
 
@@ -24,10 +26,11 @@ def main():
     parser.add_argument("--tilelang", required=True)
     parser.add_argument("--native", required=True)
     parser.add_argument("--out", default="")
+    parser.add_argument("--batch", type=int, default=32)
     args = parser.parse_args()
 
-    tl_record, tl_case, tl_spans = load(args.tilelang)
-    nt_record, nt_case, nt_spans = load(args.native)
+    tl_record, tl_case, tl_spans = load(args.tilelang, args.batch)
+    nt_record, nt_case, nt_spans = load(args.native, args.batch)
     result = {
         "tilelang": {
             "label": tl_record["label"],
