@@ -327,6 +327,20 @@ This later controlled run supersedes earlier statements that cache insertion/hit
 - Profiler lifecycle: setting `--profile-steps 300` (above the 255 measured decode steps) avoids auto-stop; both r60 and r61 explicitly stopped profiling with HTTP 200. This resolves the earlier auto-stop/HTTP 500 caveat for these runs.
 - The two pairs differ by ~9% in absolute service rate, so the throughput number is not quoted as a fixed expectation; the repeated per-step ratio and the direction/size of the completion gain are the repeatable results. This does not cover 32K, c32 Warm/Rotate, or E062 physical-sharing kernels.
 
+#### Cache eviction and exact-key replay (native decode, official cache policy)
+
+- Deliberately small FULL pool (`--max-total-tokens 24576`, Mamba cap 128, page 256). Four distinct 8,193-token prompts each inserted a cached node, so the pool was under real pressure; no cache policy was changed.
+- Round results (`evidence/m01-eviction-replay-r1.json`):
+  - cold P1 `cached_tokens=0`; P2/P3/P4 all `cached_tokens=0` (unique prefixes).
+  - replay of P1 after pressure: `cached_tokens=0` (evicted) and the first four greedy continuation tokens matched the cold P1 continuation exactly (`3050, 261, 3050, 261`).
+  - immediate replay of P1: `cached_tokens=8192` (re-inserted and hit) with the same continuation.
+- This is direct evidence for eviction, absence of stale/aliased KV values on recompute, and exact-key re-caching. It does not measure request-row reclamation after Abort/finish.
+
+#### b32/32K matched run: NOT_RUN (cache residency)
+
+- A b32/32K/50% TileLang run completed both warm passes but the measured requests then reported `#cached-token: 0` and ~989k pending prompt tokens, i.e. the 32K histories were not resident despite setup reporting shared-prefix hits. Prefilling 32 requests from scratch would take well over an hour and is not a matched E061 workload, so the run was stopped before producing a JSON result (no performance or parity claim).
+- This is consistent with the earlier E064c finding that private 32K suffixes (SWA/cache component ownership) are not retained across passes. A 32K matched acceptance run is blocked on that cache-ownership decision, not on the decode kernel.
+
 #### RULING
 
 - The two b32/16K greedy flips are fp16/softmax-ordering noise at near ties, consistent with the original E061 contract. They are not caused by a page-table, cache, slot-mapping, or dispatch defect at the captured positions: the inputs are identical (layer 2) or a few ulps apart (layer 22), and the kernel output is within one fp16 ulp of the native kernel and within the documented oracle error band of FP32.

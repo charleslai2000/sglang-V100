@@ -1,0 +1,149 @@
+{
+  "label": "m01-eviction-r1",
+  "port": 31640,
+  "ctx": 8192,
+  "rows": 4,
+  "max_total_tokens": 24576,
+  "max_mamba_cache_size": 128,
+  "new_tokens": 16,
+  "log": "/var/tmp/m01_eviction_replay_m01-eviction-r1.log",
+  "command": [
+    "/data/workspace/3rdparty/sglang-V100/experiments/M01-v100-v100-compat/tools/run_isolated.sh",
+    "-m",
+    "sglang.launch_server",
+    "--model-path",
+    "/var/tmp/lfm3",
+    "--trust-remote-code",
+    "--dtype",
+    "float16",
+    "--attention-backend",
+    "triton",
+    "--sampling-backend",
+    "pytorch",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "31640",
+    "--mem-fraction-static",
+    "0.82",
+    "--max-running-requests",
+    "4",
+    "--max-total-tokens",
+    "24576",
+    "--page-size",
+    "256",
+    "--context-length",
+    "36864",
+    "--max-mamba-cache-size",
+    "128",
+    "--mamba-radix-cache-strategy",
+    "extra_buffer",
+    "--hybrid-cache-checkpoints-level",
+    "2",
+    "--mamba-track-interval",
+    "256",
+    "--enable-metrics",
+    "--enable-streaming-session",
+    "--admin-api-key",
+    "m01-local-profiler"
+  ],
+  "prompt_tokens": [
+    8193,
+    8193,
+    8193,
+    8193
+  ],
+  "rounds": [
+    {
+      "name": "cold-first",
+      "cached_tokens": 0,
+      "output_ids": [
+        3050,
+        261,
+        3050,
+        261,
+        2541,
+        2646,
+        3050,
+        261,
+        2541,
+        2646,
+        3050,
+        261,
+        2541,
+        2646,
+        3050,
+        261
+      ]
+    },
+    {
+      "name": "insert-1",
+      "cached_tokens": 0,
+      "output_ids": [
+        4054,
+        2027,
+        20,
+        229
+      ]
+    },
+    {
+      "name": "insert-2",
+      "cached_tokens": 0,
+      "output_ids": [
+        20,
+        229,
+        16541,
+        3535
+      ]
+    },
+    {
+      "name": "insert-3",
+      "cached_tokens": 0,
+      "output_ids": [
+        69171,
+        57341,
+        18694,
+        60443
+      ]
+    },
+    {
+      "name": "replay-after-pressure",
+      "cached_tokens": 0,
+      "output_ids": [
+        3050,
+        261,
+        3050,
+        261,
+        2541,
+        2646,
+        3050,
+        261,
+        2541,
+        2646,
+        3050,
+        261,
+        2541,
+        2646,
+        3050,
+        261
+      ]
+    },
+    {
+      "name": "replay-immediate",
+      "cached_tokens": 8192,
+      "output_ids": [
+        3050,
+        261,
+        3050,
+        261
+      ]
+    }
+  ],
+  "verdict": {
+    "first_prefix_evicted": true,
+    "replayed_continuation_matches_cold": true,
+    "immediate_replay_fully_cached": true,
+    "passed": true
+  },
+  "gpu_after": "0 MiB"
+}
