@@ -1,0 +1,280 @@
+{
+  "captures": {
+    "layer22_native_row23": {
+      "arm": "native",
+      "file": "evidence/attention-captures/m01-e061-targeted-native-r59-layer22-native-row23-offset6.pt",
+      "fp32_max_abs_error": 5.8203935623168945e-05,
+      "fp32_mean_abs_error": 2.141626055163215e-06,
+      "fp32_rel_absmax_error": 0.0003464197798166424,
+      "kv_shape": [
+        16391,
+        4,
+        128
+      ],
+      "layer": 22,
+      "logical_row": 23,
+      "mapping_kind": "req_to_token_pool",
+      "output_absmax": 0.16796875,
+      "q_shape": [
+        16,
+        128
+      ],
+      "reference_absmax": 0.16801562905311584,
+      "replay_offset": 6,
+      "seq_len": 16391,
+      "sha256": "3c5bb4211c8967fadbb87dff4c685b95314ccf4b202ed280a2ce089c04bbd946",
+      "unique_physical_slots": 16391
+    },
+    "layer22_native_row27": {
+      "arm": "native",
+      "file": "evidence/attention-captures/m01-e061-targeted-native-r59-layer22-native-row27-offset127.pt",
+      "fp32_max_abs_error": 3.7223100662231445e-05,
+      "fp32_mean_abs_error": 2.287477400386706e-06,
+      "fp32_rel_absmax_error": 0.00021388278400991112,
+      "kv_shape": [
+        16512,
+        4,
+        128
+      ],
+      "layer": 22,
+      "logical_row": 27,
+      "mapping_kind": "req_to_token_pool",
+      "output_absmax": 0.174072265625,
+      "q_shape": [
+        16,
+        128
+      ],
+      "reference_absmax": 0.17403504252433777,
+      "replay_offset": 127,
+      "seq_len": 16512,
+      "sha256": "456447a61dff2797df5cd89241293f13317ea73199dfe56e86f7a130d8319cf8",
+      "unique_physical_slots": 16512
+    },
+    "layer22_tl_row23": {
+      "arm": "tl",
+      "file": "evidence/attention-captures/m01-e061-targeted-tl-r58-layer22-tl-row23-offset6.pt",
+      "fp32_max_abs_error": 7.170438766479492e-05,
+      "fp32_mean_abs_error": 2.176462203351548e-06,
+      "fp32_rel_absmax_error": 0.0004268053744453937,
+      "kv_shape": [
+        16391,
+        4,
+        128
+      ],
+      "layer": 22,
+      "logical_row": 23,
+      "mapping_kind": "page_table",
+      "output_absmax": 0.16796875,
+      "q_shape": [
+        16,
+        128
+      ],
+      "reference_absmax": 0.16800254583358765,
+      "replay_offset": 6,
+      "seq_len": 16391,
+      "sha256": "30ef2bfc208403b933adf910614777be9c7122fd9ba9bc76735177ab26bba894",
+      "unique_physical_slots": 16391
+    },
+    "layer22_tl_row27": {
+      "arm": "tl",
+      "file": "evidence/attention-captures/m01-e061-targeted-tl-r58-layer22-tl-row27-offset127.pt",
+      "fp32_max_abs_error": 8.051097393035889e-05,
+      "fp32_mean_abs_error": 2.311244315933436e-06,
+      "fp32_rel_absmax_error": 0.0004626251175068319,
+      "kv_shape": [
+        16512,
+        4,
+        128
+      ],
+      "layer": 22,
+      "logical_row": 27,
+      "mapping_kind": "page_table",
+      "output_absmax": 0.1739501953125,
+      "q_shape": [
+        16,
+        128
+      ],
+      "reference_absmax": 0.17403070628643036,
+      "replay_offset": 127,
+      "seq_len": 16512,
+      "sha256": "c55eeda41cbd04d134887031d862c3b724466f91e06df8a3aa63f7c7465379f2",
+      "unique_physical_slots": 16512
+    },
+    "layer2_native_row23": {
+      "arm": "native",
+      "file": "evidence/attention-captures/m01-e061-targeted-native-r57-native-row23-offset6.pt",
+      "fp32_max_abs_error": 7.942318916320801e-05,
+      "fp32_mean_abs_error": 3.006316092069028e-06,
+      "fp32_rel_absmax_error": 0.0003127073578070849,
+      "kv_shape": [
+        16391,
+        4,
+        128
+      ],
+      "layer": 2,
+      "logical_row": 23,
+      "mapping_kind": "req_to_token_pool",
+      "output_absmax": 0.25390625,
+      "q_shape": [
+        16,
+        128
+      ],
+      "reference_absmax": 0.2539856731891632,
+      "replay_offset": 6,
+      "seq_len": 16391,
+      "sha256": "1e5536ca594cdfcafb9b34e821ef8f6c04e0b2ae76216a17a7a41fe5c44222b9",
+      "unique_physical_slots": 16391
+    },
+    "layer2_native_row27": {
+      "arm": "native",
+      "file": "evidence/attention-captures/m01-e061-targeted-native-r57-native-row27-offset127.pt",
+      "fp32_max_abs_error": 5.608797073364258e-05,
+      "fp32_mean_abs_error": 3.9305568861891516e-06,
+      "fp32_rel_absmax_error": 0.00024834187934175134,
+      "kv_shape": [
+        16512,
+        4,
+        128
+      ],
+      "layer": 2,
+      "logical_row": 27,
+      "mapping_kind": "req_to_token_pool",
+      "output_absmax": 0.225830078125,
+      "q_shape": [
+        16,
+        128
+      ],
+      "reference_absmax": 0.22584983706474304,
+      "replay_offset": 127,
+      "seq_len": 16512,
+      "sha256": "13ece4ef4aa5e81bbcc829e60d6946d8d16bd3908e5384abfb8d006046f113e5",
+      "unique_physical_slots": 16512
+    },
+    "layer2_tl_row23": {
+      "arm": "tl",
+      "file": "evidence/attention-captures/m01-e061-targeted-tl-r56-tl-row23-offset6.pt",
+      "fp32_max_abs_error": 0.00013302266597747803,
+      "fp32_mean_abs_error": 3.319435563753359e-06,
+      "fp32_rel_absmax_error": 0.0005237408331595361,
+      "kv_shape": [
+        16391,
+        4,
+        128
+      ],
+      "layer": 2,
+      "logical_row": 23,
+      "mapping_kind": "page_table",
+      "output_absmax": 0.25390625,
+      "q_shape": [
+        16,
+        128
+      ],
+      "reference_absmax": 0.2539856731891632,
+      "replay_offset": 6,
+      "seq_len": 16391,
+      "sha256": "a0b8ed6b8e39a9fc555baa47768d79f1a68892cc528ad1261b11d5611b938bf2",
+      "unique_physical_slots": 16391
+    },
+    "layer2_tl_row27": {
+      "arm": "tl",
+      "file": "evidence/attention-captures/m01-e061-targeted-tl-r56-tl-row27-offset127.pt",
+      "fp32_max_abs_error": 0.000141829252243042,
+      "fp32_mean_abs_error": 4.160496246186085e-06,
+      "fp32_rel_absmax_error": 0.0006279803346842527,
+      "kv_shape": [
+        16512,
+        4,
+        128
+      ],
+      "layer": 2,
+      "logical_row": 27,
+      "mapping_kind": "page_table",
+      "output_absmax": 0.2257080078125,
+      "q_shape": [
+        16,
+        128
+      ],
+      "reference_absmax": 0.22584983706474304,
+      "replay_offset": 127,
+      "seq_len": 16512,
+      "sha256": "88b2b2529bd591d68d2704f0d4710b90161e80f550787fc4200e5901ca7438b2",
+      "unique_physical_slots": 16512
+    }
+  },
+  "pairs": {
+    "layer22_row23": {
+      "k_max_abs_delta": 0.01318359375,
+      "native_slots_unique": true,
+      "o_max_abs_delta": 0.0001220703125,
+      "o_max_delta_in_ulps_at_output_absmax": 1.0,
+      "q_max_abs_delta": 0.01171875,
+      "same_seq_len": true,
+      "tl_slots_unique": true,
+      "v_max_abs_delta": 0.0006103515625
+    },
+    "layer22_row27": {
+      "k_max_abs_delta": 0.044921875,
+      "native_slots_unique": true,
+      "o_max_abs_delta": 0.000156402587890625,
+      "o_max_delta_in_ulps_at_output_absmax": 1.28125,
+      "q_max_abs_delta": 0.015625,
+      "same_seq_len": true,
+      "tl_slots_unique": true,
+      "v_max_abs_delta": 0.0008544921875
+    },
+    "layer2_row23": {
+      "k_max_abs_delta": 0.0,
+      "native_slots_unique": true,
+      "o_max_abs_delta": 0.0001220703125,
+      "o_max_delta_in_ulps_at_output_absmax": 0.5,
+      "q_max_abs_delta": 0.0,
+      "same_seq_len": true,
+      "tl_slots_unique": true,
+      "v_max_abs_delta": 0.0
+    },
+    "layer2_row27": {
+      "k_max_abs_delta": 0.0,
+      "native_slots_unique": true,
+      "o_max_abs_delta": 0.0001220703125,
+      "o_max_delta_in_ulps_at_output_absmax": 1.0,
+      "q_max_abs_delta": 0.0,
+      "same_seq_len": true,
+      "tl_slots_unique": true,
+      "v_max_abs_delta": 0.0
+    }
+  },
+  "runs": {
+    "layer22_native": {
+      "cached_tokens": 524288,
+      "file": "m01-e061-targeted-native-r59.json",
+      "history_recompute_tokens": 0,
+      "new_prefill_tokens": 32,
+      "prompt_tokens": 524320,
+      "tokens_per_s": 286.0
+    },
+    "layer22_tl": {
+      "cached_tokens": 524288,
+      "file": "m01-e061-targeted-tl-r58.json",
+      "history_recompute_tokens": 0,
+      "new_prefill_tokens": 32,
+      "prompt_tokens": 524320,
+      "tokens_per_s": 343.1
+    },
+    "layer2_native": {
+      "cached_tokens": 524288,
+      "file": "m01-e061-targeted-native-r57.json",
+      "history_recompute_tokens": 0,
+      "new_prefill_tokens": 32,
+      "prompt_tokens": 524320,
+      "tokens_per_s": 292.9
+    },
+    "layer2_tl": {
+      "cached_tokens": 524288,
+      "file": "m01-e061-targeted-tl-r56.json",
+      "history_recompute_tokens": 0,
+      "new_prefill_tokens": 32,
+      "prompt_tokens": 524320,
+      "tokens_per_s": 353.8
+    }
+  }
+}

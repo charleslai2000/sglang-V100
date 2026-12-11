@@ -1,0 +1,82 @@
+{
+  "runs": {
+    "tilelang_r5": "m01-e061-tl-final-b32-16k-r5.json",
+    "native_r6": "m01-e061-native-final-b32-16k-r6.json",
+    "tilelang_topk_r7": "m01-e061-tl-b32-topk-r7.json",
+    "native_topk_r8": "m01-e061-native-b32-topk-r8.json",
+    "tilelang_repeat_profile_r9": "m01-e061-tl-b32-topk-profile-r9.json"
+  },
+  "matched_conditions": {
+    "batch": 32,
+    "context_tokens": 16384,
+    "shared_fraction": 0.5,
+    "decode_tokens_per_row": 256,
+    "history_concurrency": 4,
+    "max_mamba_cache_size": 2048,
+    "greedy": true,
+    "decode_fresh_tokens": 1
+  },
+  "cache_ledgers": {
+    "r7_tilelang": {
+      "cached_tokens": 524288,
+      "prompt_tokens": 524320,
+      "history_recompute_tokens": 0
+    },
+    "r8_native": {
+      "cached_tokens": 524288,
+      "prompt_tokens": 524320,
+      "history_recompute_tokens": 0
+    },
+    "r9_tilelang": {
+      "cached_tokens": 524288,
+      "prompt_tokens": 524320,
+      "history_recompute_tokens": 0
+    }
+  },
+  "repeatability": {
+    "r5_vs_r7_per_row": {
+      "matching_rows": 32,
+      "rows": 32,
+      "matching_generated_ids": 8192,
+      "generated_ids": 8192
+    },
+    "r6_vs_r8_per_row": {
+      "matching_rows": 32,
+      "rows": 32,
+      "matching_generated_ids": 8192,
+      "generated_ids": 8192
+    },
+    "r7_vs_r9_per_row": {
+      "matching_rows": 32,
+      "rows": 32,
+      "matching_generated_ids": 8192,
+      "generated_ids": 8192
+    }
+  },
+  "row_23_divergence": {
+    "first_different_generated_offset": 6,
+    "tilelang_choice": 1034,
+    "tilelang_top_logprob": -5.622170925140381,
+    "native_choice": 5449,
+    "native_top_logprob": -5.620840549468994,
+    "candidates_ranked_top2_on_both_paths": true
+  },
+  "row_27_divergence": {
+    "first_different_generated_offset": 127,
+    "tilelang_choice": 44018,
+    "tilelang_logprob": -2.6290390491485596,
+    "native_choice": 42811,
+    "native_logprob": -2.639225482940674,
+    "native_second_candidate_logprob": -2.639225482940674,
+    "both_candidates_in_tilelang_top5": true
+  },
+  "r9_trace_dispatch": {
+    "trace": "profiles/m01-e061-tl-b32-topk-profile-r9/m01-m01-e061-tl-b32-topk-profile-r9-decode-TP-0.trace.json.gz",
+    "tilelang_main_kernel_events": 1536,
+    "native_grouped_stage1_events": 640,
+    "native_grouped_stage2_events": 640,
+    "explicit_profiler_stop": "failed HTTP 500 because Kineto had already auto-stopped"
+  },
+  "interpretation": "The two previously observed per-row divergences reproduce identically in the top-k diagnostic rerun, with matched cache ledgers, and in the TileLang repeat r9 against r5/r7. At each divergence both candidate IDs are among the top two; the selected-score differences are small enough to indicate near-tie sensitivity. This points toward small numerical ordering differences around greedy ties rather than an established cache/input mismatch. It does not prove exact logits equivalence, identify a specific attention kernel root cause, or pass an agreed numerical tolerance.",
+  "status": "diagnosed as repeatable near-tie output sensitivity; source of numerical delta and acceptance remain unresolved"
+}

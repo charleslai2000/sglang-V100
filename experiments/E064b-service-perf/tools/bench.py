@@ -106,13 +106,14 @@ def post(port, path, payload, timeout=3600):
         raise
 
 
-def generate(port, ids, max_new, logprobs=False, session_id=None, timeout=3600):
+def generate(port, ids, max_new, logprobs=False, input_logprobs=False, top_logprobs_num=0, session_id=None, timeout=3600):
     payload = {
         "input_ids": ids,
         "sampling_params": {"max_new_tokens": max_new, "temperature": 0.0,
                             "ignore_eos": True},
-        "return_logprob": bool(logprobs),
-        "top_logprobs_num": 0,
+        "return_logprob": bool(logprobs or input_logprobs),
+        "logprob_start_len": 0 if input_logprobs else -1,
+        "top_logprobs_num": top_logprobs_num,
         "stream": False,
     }
     if session_id is not None:
@@ -123,14 +124,28 @@ def generate(port, ids, max_new, logprobs=False, session_id=None, timeout=3600):
     meta = body.get("meta_info", {})
     ids_out = meta.get("output_ids") or body.get("output_ids") or []
     out_logprobs = None
+    input_logprob_values = None
+    input_top_logprobs = None
+    output_top_logprobs = None
     if payload["return_logprob"]:
         out_logprobs = [
             round(float(item[0]), 6)
             for item in (meta.get("output_token_logprobs") or [])
         ]
+        if input_logprobs:
+            input_logprob_values = [
+                None if item is None else round(float(item[0]), 6)
+                for item in (meta.get("input_token_logprobs") or [])
+            ]
+        if payload["top_logprobs_num"]:
+            input_top_logprobs = meta.get("input_top_logprobs")
+            output_top_logprobs = meta.get("output_top_logprobs")
     return {
         "wall_ms": round(wall_ms, 2),
         "token_logprobs": out_logprobs,
+        "input_token_logprobs": input_logprob_values,
+        "input_top_logprobs": input_top_logprobs,
+        "output_top_logprobs": output_top_logprobs,
         "prompt_tokens": meta.get("prompt_tokens"),
         "completion_tokens": meta.get("completion_tokens") or len(ids_out),
         "cached_tokens": (meta.get("cached_tokens_details") or {}).get(
@@ -249,6 +264,7 @@ def warm_history(port, args, contexts):
             contexts["history"][index],
             getattr(args, "history_new_tokens", 1),
             logprobs=getattr(args, "logprobs", False),
+            input_logprobs=getattr(args, "input_logprobs", False),
         )
         with lock:
             rows[index] = row
@@ -294,7 +310,9 @@ def workload_decode(port, args, contexts):
     def one(index):
         prompt = contexts["history"][index] + fresh[index]
         row = generate(port, prompt, args.decode_tokens,
-                                  logprobs=getattr(args, "logprobs", False))
+                       logprobs=getattr(args, "logprobs", False),
+                       input_logprobs=getattr(args, "input_logprobs", False),
+                       top_logprobs_num=getattr(args, "top_logprobs_num", 0))
         row["row"] = index
         with lock:
             rows[index] = row

@@ -36,6 +36,10 @@ def main():
     p.add_argument("--decode-fresh", type=int, default=1)
     p.add_argument("--decode-logprobs", action="store_true",
                    help="Collect selected-token Logprobs only for measured Decode requests.")
+    p.add_argument("--decode-input-logprobs", action="store_true",
+                   help="Collect input-token Logprobs for prompt/logits parity diagnostics.")
+    p.add_argument("--decode-top-logprobs", type=int, default=0,
+                   help="Collect top-k logits for measured Decode parity diagnostics.")
     p.add_argument("--retain-output-ids", action="store_true",
                    help="Include generated token IDs in Decode evidence for parity checks.")
     p.add_argument("--new-min", type=int, default=256)
@@ -55,6 +59,8 @@ def main():
     p.add_argument("--first-turn-tokens", type=int, default=8)
     p.add_argument("--history-setup", choices=("full", "shared", "none"), default="full",
                    help="Use full per-row history, shared-prefix-only, or no setup.")
+    p.add_argument("--session-boundary-probe", action="store_true",
+                   help="Enable opt-in physical state/page observation even with history setup.")
     p.add_argument("--disable-native-swa", action="store_true",
                    help="Disable Hybrid SWA pool routing for the session-state ablation.")
     p.add_argument("--max-mamba-cache-size", type=int)
@@ -139,19 +145,44 @@ def main():
         pass
     command=[os.path.join(M01,"tools/run_isolated.sh"),"-m","sglang.launch_server",
              "--port",str(args.port),*srv]
-    if args.history_setup == "none":
+    server_hook = os.environ.get("M01_SESSION_BOUNDARY_PROBE_DIR")
+    if args.history_setup == "none" or args.session_boundary_probe:
         trace_path = f"/var/tmp/m01-session-trace-{args.label}.jsonl"
         try:
             os.unlink(trace_path)
         except FileNotFoundError:
             pass
         env["SGLANG_SESSION_TRACE_FILE"] = trace_path
-        env["M01_SESSION_BOUNDARY_PROBE_DIR"] = os.path.join(
-            M01, "tools/session_boundary_probe"
+        env["M01_SESSION_BOUNDARY_PROBE_DIR"] = os.environ.get(
+            "M01_SESSION_BOUNDARY_PROBE_DIR",
+            os.path.join(M01, "tools/session_boundary_probe"),
         )
+        targeted_probe_dir = os.environ.get("M01_TARGETED_CAPTURE_PROBE_DIR")
+        if targeted_probe_dir:
+            env["PYTHONPATH"] = (
+                targeted_probe_dir + os.pathsep + env.get("PYTHONPATH", "")
+            )
         env["M01_SESSION_BOUNDARY_TRACE"] = (
             f"/var/tmp/m01-session-boundary-{args.label}.jsonl"
         )
+        try:
+            os.unlink(env["M01_SESSION_BOUNDARY_TRACE"])
+        except FileNotFoundError:
+            pass
+        if os.environ.get("M01_DIVERGENCE_CAPTURE_DIR"):
+            env["M01_DIVERGENCE_CAPTURE_DIR"] = os.environ[
+                "M01_DIVERGENCE_CAPTURE_DIR"
+            ]
+            env["M01_DIVERGENCE_SPEC"] = os.environ["M01_DIVERGENCE_SPEC"]
+            env["M01_DIVERGENCE_LAYER"] = os.environ.get(
+                "M01_DIVERGENCE_LAYER", "2"
+            )
+            env["M01_DIVERGENCE_CONTEXT"] = os.environ.get(
+                "M01_DIVERGENCE_CONTEXT", "16384"
+            )
+            env["M01_DIVERGENCE_FRESH"] = os.environ.get(
+                "M01_DIVERGENCE_FRESH", "1"
+            )
     log_path=f"/var/tmp/m01_e064b_v1_{args.label}.log"
     log=open(log_path,"w")
     proc=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT,env=env,cwd=REPO)
@@ -249,9 +280,17 @@ def main():
                 row=bench.generate(args.port,contexts["history"][0],args.decode_tokens)
                 res={"wall_s":row["wall_ms"]/1000,"rows":[row]}; rows=res["rows"]
             elif name=="decode":
-                args.logprobs = args.decode_logprobs
+                args.logprobs = (
+                    args.decode_logprobs
+                    or args.decode_input_logprobs
+                    or bool(args.decode_top_logprobs)
+                )
+                args.input_logprobs = args.decode_input_logprobs
+                args.top_logprobs_num = args.decode_top_logprobs
                 res=bench.workload_decode(args.port,args,contexts); rows=res["rows"]
+                args.input_logprobs = False
                 args.logprobs = False
+                args.top_logprobs_num = 0
             elif name=="warm":
                 res=bench.workload_stream(args.port,args,contexts,0); rows=res["rows"]
             elif name=="rotate":
@@ -270,6 +309,23 @@ def main():
                 profile_thread.join(timeout=60)
                 if profile_thread.is_alive():
                     record.setdefault("profile_errors", {})[name] = "profile request thread did not finish"
+                profile = record.get("profiles", {}).get(name, {})
+                if profile.get("status") == 200:
+                    stop_request = urllib.request.Request(
+                        f"http://127.0.0.1:{args.port}/stop_profile",
+                        data=b"",
+                        headers={"Authorization": f"Bearer {args.profile_admin_key}"},
+                    )
+                    try:
+                        with urllib.request.urlopen(stop_request, timeout=120) as response:
+                            profile["stop"] = {
+                                "status": response.status,
+                                "body": response.read().decode()[:500],
+                            }
+                    except BaseException as exc:
+                        record.setdefault("profile_errors", {})[name] = (
+                            f"explicit stop failed: {exc!r}"
+                        )
             print(name,record["cases"][name]["tokens_per_s"],flush=True)
     except BaseException as exc:
         record["failure"] = {"type": type(exc).__name__, "message": str(exc),
