@@ -327,6 +327,12 @@ This later controlled run supersedes earlier statements that cache insertion/hit
 - Profiler lifecycle: setting `--profile-steps 300` (above the 255 measured decode steps) avoids auto-stop; both r60 and r61 explicitly stopped profiling with HTTP 200. This resolves the earlier auto-stop/HTTP 500 caveat for these runs.
 - The two pairs differ by ~9% in absolute service rate, so the throughput number is not quoted as a fixed expectation; the repeated per-step ratio and the direction/size of the completion gain are the repeatable results. This does not cover 32K, c32 Warm/Rotate, or E062 physical-sharing kernels.
 
+#### Capacity pressure (bounded)
+
+- Pool 24,576 FULL tokens (holds two 8,193-token prompts; three would need 25,344), `--max-running-requests 4`; six distinct 8,193-token prompts were submitted simultaneously (49,158 prompt tokens = 2x the pool).
+- All six completed normally with 8 generated tokens each and `/health_generate` still 200; wall times fell into three waves (15.8, 15.8, 31.5, 31.6, 47.3, 47.3 s), i.e. the scheduler queued and evicted instead of failing or retracting incorrectly. No error/OOM line appears in the server log.
+- Evidence: `evidence/m01-capacity-pressure-r1.json`; tool `tools/capacity_pressure_check.py`. This is a behavioural capacity gate at 2x oversubscription, not a contention/throughput benchmark.
+
 #### Incremental-Prefill (micro-Extend) attribution
 
 - Reproduced the b32/16K/50% decode workload twice (r64 without profiler, r65 with an immediate profiler gate covering the Prefill phase). Both runs report the same five Extend forwards and the same GPU cost: 1/7/8/8/8 tokens cost 506.6/1,635.9/1,706.7/1,710.6/1,708.8 ms (r64 total **7.269 s**) and 2/8/8/8/6 tokens cost 629.2/1,709.5/1,708.8/1,708.4/1,484.7 ms (r65 total **7.240 s**). The profiled and unprofiled per-forward numbers agree within 0.2%, so CUPTI did not distort these durations.
