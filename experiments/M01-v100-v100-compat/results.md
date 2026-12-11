@@ -361,6 +361,13 @@ This later controlled run supersedes earlier statements that cache insertion/hit
 - Abort path: a streaming 8K request was aborted after its first chunk (`/abort_request` returned 200 and the stream ended). Idle then showed `kv_used_tokens=0`, and three further 8K requests completed.
 - Evidence: `evidence/m01-reclamation-r1..r4.json` (r4 is the clean run with full gauges); tool `tools/reclamation_check.py`.
 
+#### 32K residency is batch-scale dependent
+
+- Same 2-pass b8/32K/50% warm setup, 32 decode tokens: measured requests cached **262,144/262,144** prompt tokens (100%), 8 new Prefill tokens, zero history recompute, all 8 rows. Setup reached full `cached-token: 32768` hits.
+- The b32/32K run with the same flags never exceeded `cached-token: 16384` in setup and measured requests hit 0, i.e. its 32 private suffixes (32 x 16,385 tokens) were evicted while warm passes ran. Physical need at b32 is ~540,704 tokens against a 634,880 pool (85%), versus ~147k at b8 (23%), so the failure is pool pressure/eviction order at near-full occupancy rather than a general inability to retain 32K suffixes.
+- 32K Extend cost at b8 mirrors the 16K attribution: 1-token Extend 976 ms, 4-token 1,619 ms, 3-token 1,421 ms, again dominated by the six FULL-layer attention launches.
+- Evidence: `evidence/m01-32k-b8-residency-r66.json`.
+
 #### b32/32K matched run: NOT_RUN (cache residency)
 
 - A b32/32K/50% TileLang run completed both warm passes but the measured requests then reported `#cached-token: 0` and ~989k pending prompt tokens, i.e. the 32K histories were not resident despite setup reporting shared-prefix hits. Prefilling 32 requests from scratch would take well over an hour and is not a matched E061 workload, so the run was stopped before producing a JSON result (no performance or parity claim).
