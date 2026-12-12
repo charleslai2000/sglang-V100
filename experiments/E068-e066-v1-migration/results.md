@@ -108,7 +108,10 @@ reservation and the request does **not** decode while it is pending —
 `req_output_ids_len` stays 2 and `req_kv_committed_len` stays 4463 for the
 whole 3,003 ms decision delay, then commit reports 5 / 4466.
 
-Double abort (`evidence/e068-cancel-double-abort.json`): pending at 0.15 ms,
+The pending/double-abort captures were taken on `5811459513`; the frozen
+commit changes only the oracle-input capture and the resume multimodal entry,
+and the 17-case matrix (which exercises the same paths) was re-run on the
+frozen commit. Double abort (`evidence/e068-cancel-double-abort.json`): pending at 0.15 ms,
 both `POST /abort_request` 200, decision `aborted` at 109 ms (before the hold
 deadline), response `finish_reason=abort` with 0 tokens, temporary reservation
 released, no leak or exception.

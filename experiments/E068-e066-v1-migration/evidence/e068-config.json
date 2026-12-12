@@ -24,8 +24,9 @@
  "candidate_commit": "f2ec9bb2438a0921ddc9692b68cf265b01cb735e",
  "freeze_tag": "e068-v1.0-v100-frozen",
  "upstream_baseline": {
-  "tag": "v1.0.0",
-  "commit": "c7703591a5ac4b77e5d3b28ade902ee0458b2f71"
+  "annotated_tag": "v1.0.0",
+  "tag_object": "c7703591a5ac4b77e5d3b28ade902ee0458b2f71",
+  "commit": "168f85b3a1d85935da845cef2dd7fdd777329db1"
  },
  "incremental_baseline": "07a200fdb1",
  "sampling": "greedy (temperature 0 normalized to top_k=1) with the model's repetition_penalty=1.1",
