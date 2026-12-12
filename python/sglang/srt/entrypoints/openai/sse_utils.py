@@ -36,6 +36,10 @@ class StreamChoice(msgspec.Struct):
     matched_stop: Union[None, int, str] = None
     usage: Union[dict, msgspec.UnsetType] = msgspec.UNSET
     internal_content: Union[list[dict], msgspec.UnsetType] = msgspec.UNSET
+    # Present only on the terminal frame of a request-local cognitive request.
+    cognitive_operation_results: Union[list[dict], msgspec.UnsetType] = (
+        msgspec.UNSET
+    )
 
 
 class StreamChunk(msgspec.Struct, omit_defaults=True):
@@ -67,6 +71,7 @@ def build_sse_content(
     internal_content: Optional[list[dict]] = None,
     choice_usage: Optional[dict] = None,
     omit_null_reasoning: bool = False,
+    cognitive_operation_results: Optional[list[dict]] = None,
 ) -> str:
     """Build an SSE chunk string for content/reasoning updates.
 
@@ -102,6 +107,9 @@ def build_sse_content(
         usage=choice_usage if choice_usage is not None else msgspec.UNSET,
         internal_content=internal_content
         if internal_content is not None
+        else msgspec.UNSET,
+        cognitive_operation_results=cognitive_operation_results
+        if cognitive_operation_results is not None
         else msgspec.UNSET,
     )
     chunk = StreamChunk(

@@ -41,6 +41,8 @@ class ListKind(enum.Enum):
     UOCR_PARKED = enum.auto()
     UOCR_RELEASED = enum.auto()
     DEFERRED = enum.auto()
+    # Paused while a request-local Micro-Extend transaction owns the forward.
+    MICRO_EXTEND = enum.auto()
 
 
 PD_KINDS = frozenset(

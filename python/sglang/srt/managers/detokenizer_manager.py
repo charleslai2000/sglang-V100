@@ -469,6 +469,9 @@ class DetokenizerManager(MultiHttpWorkerDetokenizerMixin):
             token_steps=recv_obj.token_steps,
             beam_search_output=recv_obj.beam_search_output,
             dp_ranks=recv_obj.dp_ranks,
+            cognitive_operation_results=getattr(
+                recv_obj, "cognitive_operation_results", None
+            ),
         )
 
     def handle_detokenize_release_req(self, recv_req: DetokenizeReleaseReq):

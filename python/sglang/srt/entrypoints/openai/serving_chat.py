@@ -1355,6 +1355,7 @@ class OpenAIServingChat(OpenAIServingBase):
                 or request.return_token_ids
                 or self._should_return_input_ids(request)
             ),
+            cognitive_operation=getattr(request, "cognitive_operation", None),
         )
         if (
             raw_request is not None
@@ -2474,6 +2475,11 @@ class OpenAIServingChat(OpenAIServingBase):
                     model=request.model,
                     index=idx,
                     finish_reason=wire.finish_reason(final_finish_reason),
+                    cognitive_operation_results=(
+                        content["meta_info"].get("cognitive_operation_results")
+                        if idx == 0
+                        else None
+                    ),
                     matched_stop=matched_stop,
                     choice_usage=wire.choice_usage(
                         prompt_tokens=prompt_tokens.get(idx, 0),
@@ -3063,6 +3069,9 @@ class OpenAIServingChat(OpenAIServingBase):
                 prompt_token_ids=choice_prompt_token_ids,
                 response_token_ids=choice_token_ids,
                 meta_info=choice_meta_info,
+                cognitive_operation_results=ret_item["meta_info"].get(
+                    "cognitive_operation_results"
+                ),
             )
             choices.append(choice_data)
 

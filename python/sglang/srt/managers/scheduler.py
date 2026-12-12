@@ -800,6 +800,8 @@ class Scheduler(
 
         self.init_request_retirer()
 
+        self.init_micro_extend_executor()
+
         self.init_deferred_responses()
 
         self.init_request_receiver()
@@ -2209,6 +2211,9 @@ class Scheduler(
                 self._record_scheduler_state_for_paused_engine()
                 continue
 
+            # AbortReq has been handled above; decide paused transactions now.
+            self.micro_extend_executor.resolve_pending()
+
             # Get the next batch to run
             plan = self.get_next_batch_to_run(
                 running_batch=self.running_batch, last_batch=self.last_batch
@@ -2221,6 +2226,9 @@ class Scheduler(
             if batch:
                 result = self.run_batch(batch)
                 self.process_batch_result(batch, result)
+                # The step's Decode result is committed; a due Micro-Extend
+                # transaction runs before the next forward.
+                self.micro_extend_executor.after_batch_result(batch)
             else:
                 # When the server is idle, do self-check and re-init some states.
                 self._sched_idled = True
@@ -3017,6 +3025,13 @@ class Scheduler(
             stream_output=self.output_streamer.stream_output,
         )
 
+    def init_micro_extend_executor(self) -> None:
+        from sglang.srt.managers.micro_extend_scheduler import (
+            SchedulerMicroExtendExecutor,
+        )
+
+        self.micro_extend_executor = SchedulerMicroExtendExecutor(self)
+
     def maybe_init_decode_offload_manager(self) -> None:
         self.decode_offload_manager = None
         if decode_offloads_kvcache():
@@ -3442,6 +3457,20 @@ class Scheduler(
                 token_indices_to_pool=recv_req.token_indices_to_pool,
             )
             req.tokenizer = self.tokenizer
+
+            if getattr(recv_req, "cognitive_operation", None) is not None:
+                try:
+                    self.micro_extend_executor.attach_runtime(
+                        req, recv_req.cognitive_operation
+                    )
+                except BaseException as exc:
+                    prepare_abort(
+                        req,
+                        f"invalid cognitive_operation: {exc}",
+                        status_code=HTTPStatus.BAD_REQUEST,
+                    )
+                    self.request_retirer.retire_unadmitted(req)
+                    return
 
             if radix_native_session:
                 req.session_generation = self.tree_cache.ensure_session_generation(
@@ -5072,6 +5101,7 @@ class Scheduler(
             ListKind.CHUNKED: self.chunked_reqs,
             ListKind.PREFILL_LAUNCHED: self.prefill_launched_reqs,
             ListKind.DECODING: self.running_reqs,
+            ListKind.MICRO_EXTEND: self.micro_extend_executor.paused,
         }
         # Read at call time: a PD role switch rebuilds the PD queues.
         if self.disagg_prefill_bootstrap_queue is not None:

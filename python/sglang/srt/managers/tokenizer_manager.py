@@ -1830,6 +1830,11 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
                 token_indices_to_pool=obj.token_indices_to_pool,
                 encoder_urls=obj.encoder_urls,
                 mm_routing_labels=obj.mm_routing_labels_by_modality(),
+                cognitive_operation=(
+                    dict(obj.cognitive_operation)
+                    if obj.cognitive_operation is not None
+                    else None
+                ),
             )
         elif isinstance(obj, EmbeddingReqInput):
             # Resolve unresolved embed overrides now that input_ids are available
@@ -2886,6 +2891,10 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
                 "weight_version": self.config_value("weight_version"),
                 "num_retractions": request_stats.retraction_count,
             }
+            operation_results = getattr(recv_obj, "cognitive_operation_results", None)
+            if operation_results is not None and i < len(operation_results):
+                if operation_results[i] is not None:
+                    meta_info["cognitive_operation_results"] = operation_results[i]
 
             if self.enable_metrics:
                 meta_info.update(_scheduler_time_stats(request_stats).to_meta_info())

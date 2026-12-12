@@ -1,0 +1,343 @@
+# Copyright 2026 SGLang Team
+# Licensed under the Apache License, Version 2.0 (the "License");
+"""Request-local transaction state and resource primitives for Micro-Extend.
+
+This module deliberately owns no scheduler/cache globals. The scheduler adapter
+serializes operations against one live request and supplies the concrete pool
+resources. Commit/Discard are explicit because a standard EXTEND forward writes
+KV and recurrent state in place.
+
+Ported to the v1.0 runtime: the reservation binds its row/state through
+``KVStorage`` and lets the native ``prepare_for_extend`` allocate the suffix, so
+page/window bookkeeping stays in the cache implementation.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum, auto
+from typing import Callable, Iterable, Optional, Sequence
+
+import torch
+
+
+class MicroExtendMode(Enum):
+    APPEND = "append"
+    TRANSIENT_PROBE = "transient_probe"
+    SEQUENCE_SCORE = "sequence_score"
+
+
+class TransactionState(Enum):
+    OPEN = auto()
+    COMMITTED = auto()
+    DISCARDED = auto()
+
+
+@dataclass(frozen=True)
+class ExtendSpan:
+    """Half-open token interval that must be executed by EXTEND."""
+
+    start: int
+    stop: int
+
+    @property
+    def length(self) -> int:
+        return self.stop - self.start
+
+
+@dataclass(frozen=True)
+class RequestTokenCursor:
+    """Snapshot of sampled sequence versus tokens already run through forward."""
+
+    token_ids: tuple[int, ...]
+    forward_computed_len: int
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.forward_computed_len <= len(self.token_ids):
+            raise ValueError(
+                "forward_computed_len must be within token_ids: "
+                f"{self.forward_computed_len} vs {len(self.token_ids)}"
+            )
+
+    @property
+    def pending_token_count(self) -> int:
+        return len(self.token_ids) - self.forward_computed_len
+
+    def plan(
+        self, *, append_token_ids: Sequence[int] = ()
+    ) -> tuple[tuple[int, ...], ExtendSpan]:
+        """Return the candidate sequence and only its not-yet-computed suffix."""
+        additions = tuple(int(t) for t in append_token_ids)
+        candidate = self.token_ids + additions
+        return candidate, ExtendSpan(self.forward_computed_len, len(candidate))
+
+
+@dataclass
+class MicroExtendTransaction:
+    """Exactly-once Commit/Discard guard shared by all Micro-Extend operations."""
+
+    mode: MicroExtendMode
+    cursor: RequestTokenCursor
+    candidate_token_ids: tuple[int, ...]
+    forward_span: ExtendSpan
+    score_positions: tuple[int, ...] = ()
+    _state: TransactionState = field(default=TransactionState.OPEN, init=False)
+    _cleanup: list[Callable[[], None]] = field(default_factory=list, init=False)
+
+    @classmethod
+    def begin(
+        cls,
+        mode: MicroExtendMode,
+        cursor: RequestTokenCursor,
+        *,
+        append_token_ids: Sequence[int] = (),
+        score_positions: Sequence[int] = (),
+    ) -> "MicroExtendTransaction":
+        candidate, span = cursor.plan(append_token_ids=append_token_ids)
+        positions = tuple(int(p) for p in score_positions)
+        if mode is MicroExtendMode.APPEND and not append_token_ids:
+            raise ValueError("Append requires at least one token")
+        if mode is not MicroExtendMode.SEQUENCE_SCORE and positions:
+            raise ValueError("score_positions are valid only for SequenceScore")
+        if any(p < 0 or p >= len(candidate) for p in positions):
+            raise ValueError("score position is outside the candidate sequence")
+        return cls(mode, cursor, candidate, span, positions)
+
+    @property
+    def state(self) -> TransactionState:
+        return self._state
+
+    @property
+    def forward_token_ids(self) -> tuple[int, ...]:
+        return self.candidate_token_ids[self.forward_span.start : self.forward_span.stop]
+
+    def own(self, release: Callable[[], None]) -> None:
+        self._ensure_open()
+        self._cleanup.append(release)
+
+    def discard(self) -> None:
+        self._ensure_open()
+        self._state = TransactionState.DISCARDED
+        errors = []
+        for release in reversed(self._cleanup):
+            try:
+                release()
+            except BaseException as exc:
+                errors.append(exc)
+        self._cleanup.clear()
+        if errors:
+            raise ExceptionGroup("Micro-Extend resource release failed", errors)
+
+    def commit(self, promote: Callable[[tuple[int, ...], ExtendSpan], None]) -> None:
+        self._ensure_open()
+        if self.mode is not MicroExtendMode.APPEND:
+            raise ValueError("TransientProbe and SequenceScore cannot commit")
+        try:
+            promote(self.candidate_token_ids, self.forward_span)
+        except BaseException:
+            self.discard()
+            raise
+        self._cleanup.clear()
+        self._state = TransactionState.COMMITTED
+
+    def _ensure_open(self) -> None:
+        if self._state is not TransactionState.OPEN:
+            raise RuntimeError(f"transaction is already {self._state.name.lower()}")
+
+
+@dataclass
+class TemporaryKVReservation:
+    """Temporary private cache row plus incremental KV and recurrent state.
+
+    The row and its state slot come from ``KVStorage.acquire``; the suffix token
+    ids are allocated by the native extend allocator, so every page/window the
+    cache keeps for the live request stays untouched until Commit.
+    """
+
+    temp_req: object
+    row: int
+    storage: object
+    state_sub_pool: str
+    _prefix: int = 0
+    _span: Optional[ExtendSpan] = None
+    _ids: Optional[torch.Tensor] = None
+    _released: bool = False
+
+    @classmethod
+    def begin(
+        cls,
+        *,
+        live_req,
+        temp_req,
+        storage,
+        state_sub_pool: Optional[str],
+        prefix_len: int,
+        window_evicted_seqlens: Optional[dict[str, int]] = None,
+        window_evict_floor: int = 0,
+    ) -> "TemporaryKVReservation":
+        """Bind a private row and state slot seeded from the live request.
+
+        The caller builds ``temp_req`` with its own ``ReqKvInfo`` (no row) and
+        the candidate sequence. The row inherits the live prefix read-only and
+        the recurrent state is seeded by the runtime's deferred copy-on-write,
+        so the copy is ordered on the forward stream with the forward.
+        """
+        if state_sub_pool is None:
+            raise NotImplementedError(
+                "Micro-Extend requires a recurrent state sub-pool (hybrid model)"
+            )
+        # Claim the live request's window cursor: prefix window rows below it
+        # were already freed by the live request and must not be freed again
+        # by this reservation's extend.
+        if window_evicted_seqlens:
+            temp_req.kv.window_evicted_seqlens = dict(window_evicted_seqlens)
+        temp_req.kv.window_evict_floor = window_evict_floor
+        rows = storage.acquire([temp_req])
+        if rows is None:
+            raise RuntimeError("no spare ReqToTokenPool row for transactional EXTEND")
+        reservation = cls(
+            temp_req=temp_req,
+            row=int(rows[0]),
+            storage=storage,
+            state_sub_pool=state_sub_pool,
+            _prefix=prefix_len,
+        )
+        try:
+            table = storage.requests.req_to_token
+            table[reservation.row, :prefix_len].copy_(
+                table[_live_row(live_req), :prefix_len]
+            )
+            temp_req.kv.kv_allocated_len = prefix_len
+            temp_req.kv.kv_committed_len = prefix_len
+            # Seed the slot through the native deferred copy-on-write: the
+            # model runner copies src -> dst on the forward stream, before the
+            # extend writes that slot.
+            if live_req.kv.mamba_pool_idx is not None:
+                temp_req.kv.mamba_cow_src_index = (
+                    live_req.kv.mamba_pool_idx.reshape(1).clone()
+                )
+                temp_req.kv.mamba_needs_clear = False
+        except BaseException:
+            reservation.release()
+            raise
+        return reservation
+
+    # -- native extend allocation --
+
+    def adopt_suffix(self, out_cache_loc: torch.Tensor, span: ExtendSpan) -> None:
+        """Record the suffix ids the native extend allocator handed out."""
+        if out_cache_loc.numel() != span.length:
+            raise RuntimeError(
+                "extend allocation does not cover the transaction span: "
+                f"{out_cache_loc.numel()} vs {span.length}"
+            )
+        self._span = span
+        self._ids = out_cache_loc
+
+    # -- ownership transfer --
+
+    def commit(self, *, req, span: ExtendSpan) -> None:
+        """Promote the private suffix ids and recurrent state into the live row."""
+        if self._released:
+            raise RuntimeError("temporary KV reservation was already released")
+        if req.kv.req_pool_idx is None:
+            raise ValueError("live request has no request row")
+        table = self.storage.requests.req_to_token
+        live_row = req.kv.req_pool_idx
+        suffix = table[self.row, span.start : span.stop].clone()
+        table[live_row, span.start : span.stop].copy_(suffix)
+        old_slot = req.kv.mamba_pool_idx
+        new_slot = self.temp_req.kv.mamba_pool_idx
+        if new_slot is not None:
+            new_slot = new_slot.reshape(1)
+            mapping = self.storage.requests.req_index_to_mamba_index_mapping
+            mapping[live_row] = new_slot[0].to(mapping.dtype)
+            req.kv.mamba_pool_idx = new_slot[0].clone()
+            self.temp_req.kv.mamba_pool_idx = old_slot
+            self.temp_req.kv.mamba_needs_clear = False
+        req.kv.kv_allocated_len = span.stop
+        req.kv.kv_committed_len = span.stop
+        # Ownership has crossed to the live request. Cleanup below must never
+        # free committed KV.
+        self._released = True
+        errors = []
+        try:
+            self._release_state(self.temp_req)
+        except BaseException as exc:
+            errors.append(exc)
+        try:
+            self.storage.release_row(self.temp_req)
+        except BaseException as exc:
+            errors.append(exc)
+        if errors:
+            raise ExceptionGroup("committed reservation cleanup failed", errors)
+
+    def release(self) -> None:
+        """Give back the private suffix ids, state slot and row."""
+        if self._released:
+            return
+        self._released = True
+        errors = []
+        try:
+            ids = self._ids
+            if ids is None:
+                # A failure inside prepare_for_extend can happen after the
+                # native allocator already wrote the suffix row.
+                start = self._prefix
+                stop = int(self.temp_req.kv.kv_allocated_len)
+                if stop > start:
+                    ids = self.storage.requests.req_to_token[
+                        self.row, start:stop
+                    ].clone()
+            if ids is not None and ids.numel():
+                self.storage.free_tokens(ids.to(torch.int64))
+        except BaseException as exc:
+            errors.append(exc)
+        try:
+            self._release_state(self.temp_req)
+        except BaseException as exc:
+            errors.append(exc)
+        try:
+            if self.temp_req.kv.req_pool_idx is not None:
+                self.storage.release_row(self.temp_req)
+        except BaseException as exc:
+            errors.append(exc)
+        if errors:
+            raise ExceptionGroup("temporary KV reservation release failed", errors)
+
+    def _release_state(self, req) -> None:
+        if req.kv.mamba_pool_idx is None:
+            return
+        self.storage.release_state(self.state_sub_pool, req)
+        mapping = self.storage.requests.req_index_to_mamba_index_mapping
+        if req.kv.req_pool_idx is not None:
+            mapping[req.kv.req_pool_idx] = 0
+
+
+def _live_row(live_req) -> int:
+    row = live_req.kv.req_pool_idx
+    if row is None:
+        raise ValueError("live request must own a KV row before Micro-Extend")
+    return row
+
+
+def gather_sequence_scores(
+    token_logprobs: Sequence[float], positions: Iterable[int]
+) -> tuple[float, ...]:
+    """Select conditional token logprobs at requested absolute token positions."""
+    positions = tuple(int(p) for p in positions)
+    if any(p < 0 or p >= len(token_logprobs) for p in positions):
+        raise ValueError("score position is outside computed token logprobs")
+    return tuple(float(token_logprobs[p]) for p in positions)
+
+
+def sequence_score_rows(prefix: int, span_stop: int, score_positions):
+    """Map absolute target-token positions to causal input-logprob rows."""
+    rows = []
+    for position in score_positions:
+        if not prefix < position < span_stop:
+            raise ValueError(
+                f"score position {position} is not a scored target in the uncached span"
+            )
+        rows.append(position - prefix - 1)
+    return rows

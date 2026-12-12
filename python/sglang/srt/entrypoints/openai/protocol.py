@@ -1014,6 +1014,9 @@ class ChatCompletionRequest(PDRoutingFields):
     stop: Optional[Union[str, List[str]]] = None
     stream: bool = False
     stream_options: Optional[StreamOptions] = None
+    # Request-local cognitive execution contract (E066). Validated by the
+    # scheduler; the request is executed with an internal operation plan.
+    cognitive_operation: Optional[Dict[str, Any]] = None
     temperature: Optional[float] = Field(default=None, ge=0.0, allow_inf_nan=False)
     top_p: Optional[float] = None
     user: Optional[str] = None
@@ -1442,6 +1445,8 @@ class ChatCompletionResponseChoice(BaseModel):
     prompt_token_ids: Optional[List[int]] = None
     response_token_ids: Optional[List[int]] = None
     meta_info: Optional[Dict[str, Any]] = None
+    # Present only on the final response of a request-local cognitive request.
+    cognitive_operation_results: Optional[List[Dict[str, Any]]] = None
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
@@ -1454,6 +1459,8 @@ class ChatCompletionResponseChoice(BaseModel):
             data.pop("response_token_ids", None)
         if self.meta_info is None:
             data.pop("meta_info", None)
+        if self.cognitive_operation_results is None:
+            data.pop("cognitive_operation_results", None)
         return data
 
 
@@ -1511,12 +1518,16 @@ class ChatCompletionResponseStreamChoice(BaseModel):
     ] = None
     matched_stop: Union[None, int, str] = None
     internal_content: Optional[List[Dict[str, Any]]] = None
+    # Present only on the terminal chunk for request-local cognitive operations.
+    cognitive_operation_results: Optional[List[Dict[str, Any]]] = None
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
         data = handler(self)
         if self.internal_content is None:
             data.pop("internal_content", None)
+        if self.cognitive_operation_results is None:
+            data.pop("cognitive_operation_results", None)
         if self.delta.tool_calls is None:
             data["delta"].pop("tool_calls", None)
         return data

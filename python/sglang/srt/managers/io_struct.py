@@ -431,6 +431,10 @@ class GenerateReqInput:
         Union[List[Optional[Union[Dict, KvHintsEnvelope]]], Dict, KvHintsEnvelope]
     ] = None
 
+    # Request-local cognitive execution contract (E066): a serialized object.
+    # Only single-request chat requests may carry one.
+    cognitive_operation: Optional[Dict[str, Any]] = field(default=None, kw_only=True)
+
     def regenerate_rid(self):
         """Generate a new request ID and return it."""
         if isinstance(self.rid, list):
@@ -1317,6 +1321,9 @@ class TokenizedGenerateReqInput(BaseReq, kw_only=True):
     # scheduler (encoder disaggregation). A defaulted tail field, so older
     # IPC senders decode as None.
     mm_routing_labels: Optional[Dict[str, List[str]]] = None
+    # Request-local cognitive execution contract (serialized). A defaulted
+    # tail field: older senders decode as None.
+    cognitive_operation: Optional[Dict[str, Any]] = None
 
     def wrap_pickle_fields(self):
         self.mm_inputs = wrap_object_fields_as_pickle(self.mm_inputs)
@@ -1920,6 +1927,9 @@ class BatchTokenIDOutput(BaseBatchReq, kw_only=True):
     input_top_logprobs_val_flat: Optional[List[Optional[np.ndarray]]] = None
     input_top_logprobs_idx_flat: Optional[List[Optional[np.ndarray]]] = None
     input_top_logprobs_flat_null_prefix: Optional[List[Optional[int]]] = None
+    # Per row: the request-local cognitive operation results, emitted once when
+    # the request ends (None for ordinary requests).
+    cognitive_operation_results: Optional[List[Optional[List[dict]]]] = None
 
 
 class DetokenizeReleaseReq(BaseReq, kw_only=True):
@@ -2005,6 +2015,8 @@ class BatchStrOutput(BaseBatchReq, kw_only=True):
     input_top_logprobs_val_flat: Optional[List[Optional[np.ndarray]]] = None
     input_top_logprobs_idx_flat: Optional[List[Optional[np.ndarray]]] = None
     input_top_logprobs_flat_null_prefix: Optional[List[Optional[int]]] = None
+    # See BatchTokenIDOutput.cognitive_operation_results.
+    cognitive_operation_results: Optional[List[Optional[List[dict]]]] = None
 
 
 def row_output_ids(output: Union[BatchTokenIDOutput, BatchStrOutput], i: int) -> array:

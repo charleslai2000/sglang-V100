@@ -500,6 +500,8 @@ class _GenerationStreamAccumulator:
     routed_experts: Optional[list] = None
     indexer_topk: Optional[list] = None
     customized_info: dict = field(default_factory=dict)
+    # Per row: the request-local cognitive results, emitted once at finish.
+    cognitive_operation_results: list = field(default_factory=list)
     beam_search_output: list = field(default_factory=list)
     input_token_logprobs_val: Optional[list] = None
     input_token_logprobs_idx: Optional[list] = None
@@ -616,6 +618,11 @@ class _GenerationStreamAccumulator:
         send_output_token_logprobs_offset = req.send_output_token_logprobs_offset
         self.rids.append(req.rid)
         self.output_reqs.append(req)
+        self.cognitive_operation_results.append(
+            getattr(req, "cognitive_operation_results", None)
+            if req.finished()
+            else None
+        )
         self.finished_reasons.append(
             req.finished_reason.to_json() if req.finished_reason else None
         )
@@ -976,4 +983,9 @@ class _GenerationStreamAccumulator:
                 else None
             ),
             dp_ranks=dp_ranks,
+            cognitive_operation_results=(
+                self.cognitive_operation_results
+                if any(item is not None for item in self.cognitive_operation_results)
+                else None
+            ),
         )
