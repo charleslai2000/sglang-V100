@@ -76,6 +76,8 @@ def _reservation(prefix=255, stop=257):
         storage=storage,
         state_sub_pool="mamba",
         _prefix=prefix,
+        _planned_stop=stop,
+        _span=ExtendSpan(prefix, stop),
         _ids=torch.tensor([4000, 5000][: stop - prefix]),
         _borrowed_mapping_indices=torch.arange(3840, 4096),
         _borrowed_mapping_values=original_mapping,
