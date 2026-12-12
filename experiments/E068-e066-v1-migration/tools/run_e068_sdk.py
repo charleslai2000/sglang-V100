@@ -30,6 +30,7 @@ def main():
     parser.add_argument("--base-url", default="http://127.0.0.1:30000/v1")
     parser.add_argument("--timeout", type=float, default=240)
     parser.add_argument("--output", default="/tmp/e066_cognitive_sdk_result.json")
+    parser.add_argument("--rid", help="Use a caller-supplied scheduler RID for targeted same-Req probes")
     parser.add_argument("--scenario", choices=("success", "stream", "cancel", "error", "failure", "cancel_phase"), default="success")
     parser.add_argument("--plan-json", help="JSON Cognitive runtime plan override for bounded E066 acceptance cases")
     parser.add_argument("--final-after-output-tokens", type=int, default=128)
@@ -56,7 +57,7 @@ def main():
         import os
 
         os.environ["SGLANG_E066_HOLD_PENDING_MS"] = str(args.hold_pending_ms)
-    rid = f"e066-controller-{uuid.uuid4().hex}"
+    rid = args.rid or f"e066-controller-{uuid.uuid4().hex}"
     if args.rid_file:
         Path(args.rid_file).write_text(rid)
     operation_id = f"e066-plan-{uuid.uuid4().hex}"
