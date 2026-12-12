@@ -4,7 +4,7 @@
     "scenario": "success",
     "extra": [],
     "returncode": 0,
-    "elapsed_s": 1.705,
+    "elapsed_s": 1.78,
     "finish_reason": "length",
     "n_tokens": 24,
     "results": [
@@ -59,7 +59,7 @@
     "scenario": "stream",
     "extra": [],
     "returncode": 0,
-    "elapsed_s": 1.695,
+    "elapsed_s": 1.802,
     "finish_reason": "length",
     "n_tokens": 0,
     "results": [
@@ -114,7 +114,7 @@
     "scenario": "error",
     "extra": [],
     "returncode": 0,
-    "elapsed_s": 1.299,
+    "elapsed_s": 1.348,
     "finish_reason": "abort",
     "n_tokens": 0,
     "results": null,
@@ -129,7 +129,7 @@
       "prepare"
     ],
     "returncode": 0,
-    "elapsed_s": 1.291,
+    "elapsed_s": 1.238,
     "finish_reason": "abort",
     "n_tokens": 0,
     "results": null,
@@ -144,7 +144,7 @@
       "forward"
     ],
     "returncode": 0,
-    "elapsed_s": 1.277,
+    "elapsed_s": 1.322,
     "finish_reason": "abort",
     "n_tokens": 0,
     "results": null,
@@ -159,7 +159,7 @@
       "score_readout"
     ],
     "returncode": 0,
-    "elapsed_s": 1.661,
+    "elapsed_s": 1.358,
     "finish_reason": "abort",
     "n_tokens": 0,
     "results": null,
@@ -174,7 +174,7 @@
       "append_commit"
     ],
     "returncode": 0,
-    "elapsed_s": 1.282,
+    "elapsed_s": 1.917,
     "finish_reason": "abort",
     "n_tokens": 0,
     "results": null,
@@ -189,7 +189,7 @@
       "probe_discard"
     ],
     "returncode": 0,
-    "elapsed_s": 1.369,
+    "elapsed_s": 1.472,
     "finish_reason": "abort",
     "n_tokens": 0,
     "results": null,
@@ -204,7 +204,7 @@
       "decode_resume"
     ],
     "returncode": 0,
-    "elapsed_s": 1.326,
+    "elapsed_s": 1.366,
     "finish_reason": "abort",
     "n_tokens": 0,
     "results": null,
@@ -219,7 +219,7 @@
       "decode"
     ],
     "returncode": 0,
-    "elapsed_s": 1.253,
+    "elapsed_s": 1.268,
     "finish_reason": "abort",
     "n_tokens": 0,
     "results": null,
@@ -234,7 +234,7 @@
       "paused"
     ],
     "returncode": 0,
-    "elapsed_s": 1.297,
+    "elapsed_s": 1.343,
     "finish_reason": "abort",
     "n_tokens": 0,
     "results": null,
@@ -249,7 +249,7 @@
       "prepare"
     ],
     "returncode": 0,
-    "elapsed_s": 1.276,
+    "elapsed_s": 1.325,
     "finish_reason": "abort",
     "n_tokens": 0,
     "results": null,
@@ -264,7 +264,7 @@
       "forward_in_flight"
     ],
     "returncode": 0,
-    "elapsed_s": 1.326,
+    "elapsed_s": 1.387,
     "finish_reason": "abort",
     "n_tokens": 0,
     "results": null,
@@ -279,7 +279,7 @@
       "readout"
     ],
     "returncode": 0,
-    "elapsed_s": 1.192,
+    "elapsed_s": 1.336,
     "finish_reason": "abort",
     "n_tokens": 0,
     "results": null,
@@ -294,7 +294,7 @@
       "commit"
     ],
     "returncode": 0,
-    "elapsed_s": 1.275,
+    "elapsed_s": 1.39,
     "finish_reason": "abort",
     "n_tokens": 0,
     "results": null,
@@ -309,7 +309,7 @@
       "discard"
     ],
     "returncode": 0,
-    "elapsed_s": 1.443,
+    "elapsed_s": 1.46,
     "finish_reason": "abort",
     "n_tokens": 0,
     "results": null,
@@ -324,7 +324,7 @@
       "resume"
     ],
     "returncode": 0,
-    "elapsed_s": 1.308,
+    "elapsed_s": 1.437,
     "finish_reason": "abort",
     "n_tokens": 0,
     "results": null,

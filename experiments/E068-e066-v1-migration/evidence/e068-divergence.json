@@ -1,0 +1,724 @@
+{
+  "rid_a": "e066-controller-e6fcb7a74de74dc2894a7191bd77f335",
+  "origin_len": 4462,
+  "commit_len": 4474,
+  "sampling_params": {
+    "temperature": 1.0,
+    "top_p": 1.0,
+    "top_k": 1,
+    "min_p": 0.0,
+    "repetition_penalty": 1.1,
+    "frequency_penalty": 0.0,
+    "presence_penalty": 0.0,
+    "max_new_tokens": 32,
+    "min_new_tokens": 0,
+    "ignore_eos": false,
+    "sampling_seed": null,
+    "logit_bias": null
+  },
+  "streams": {
+    "a_segment": [
+      22,
+      440,
+      4695,
+      6015,
+      267,
+      2110,
+      3908,
+      302,
+      2803,
+      19235,
+      1196,
+      23887,
+      15535,
+      20,
+      5405,
+      4222,
+      1348,
+      309,
+      1256,
+      462
+    ],
+    "a_ids": [
+      2083,
+      1094,
+      101,
+      102,
+      6134,
+      589,
+      22415,
+      278,
+      4695,
+      5635,
+      110,
+      111,
+      22,
+      440,
+      4695,
+      6015,
+      267,
+      2110,
+      3908,
+      302,
+      2803,
+      19235,
+      1196,
+      23887,
+      15535,
+      20,
+      5405,
+      4222,
+      1348,
+      309,
+      1256,
+      462
+    ],
+    "b_ids": [
+      2083,
+      1094,
+      101,
+      102,
+      6134,
+      589,
+      22415,
+      278,
+      4695,
+      5635,
+      110,
+      111,
+      22,
+      440,
+      4695,
+      6015,
+      267,
+      2110,
+      3908,
+      302,
+      2803,
+      19235,
+      1196,
+      23887,
+      15535,
+      20,
+      5405,
+      4222,
+      1348,
+      309,
+      1256,
+      462
+    ],
+    "b_identical": true,
+    "b_first_mismatch": null,
+    "native_aligned_ids": [
+      22,
+      440,
+      4695,
+      6015,
+      267,
+      2110,
+      3908,
+      302,
+      2803,
+      19235,
+      1196,
+      23887,
+      15535,
+      20,
+      5405,
+      4222,
+      1348,
+      309,
+      1256,
+      462
+    ],
+    "native_aligned_agree_prefix": 20,
+    "native_aligned_first_mismatch": null,
+    "native_misaligned_ids": [
+      22,
+      440,
+      4695,
+      6015,
+      267,
+      2110,
+      3908,
+      302,
+      2803,
+      19235,
+      1196,
+      23887,
+      15535,
+      20,
+      5405,
+      20,
+      4222,
+      22,
+      5150,
+      685
+    ],
+    "native_misaligned_agree_prefix": 15,
+    "native_misaligned_first_mismatch": 15
+  },
+  "controls": {
+    "previous": {
+      "absolute_position": 4488,
+      "offset": 14,
+      "raw_chunk_256": {
+        "position": 4488,
+        "token_at_position": 5405,
+        "token_logprob": -0.8268082737922668,
+        "token_rank": 1,
+        "topk": [
+          {
+            "token_id": 5405,
+            "logprob": -0.8268082737922668
+          },
+          {
+            "token_id": 46839,
+            "logprob": -1.529933214187622
+          },
+          {
+            "token_id": 23887,
+            "logprob": -1.764308214187622
+          },
+          {
+            "token_id": 4222,
+            "logprob": -2.389308214187622
+          },
+          {
+            "token_id": 2290,
+            "logprob": -3.561183214187622
+          },
+          {
+            "token_id": 20179,
+            "logprob": -3.701808214187622
+          },
+          {
+            "token_id": 23081,
+            "logprob": -4.342433452606201
+          },
+          {
+            "token_id": 340,
+            "logprob": -4.951808452606201
+          }
+        ],
+        "argmax_token": 5405,
+        "argmax_logprob": -0.8268082737922668,
+        "gap_to_argmax": 0.0
+      },
+      "policy_chunk_256": {
+        "position": 4488,
+        "token_at_position": 5405,
+        "token_logprob": -0.6698639988899231,
+        "token_rank": 1,
+        "topk": [
+          {
+            "token_id": 5405,
+            "logprob": -0.6698639988899231
+          },
+          {
+            "token_id": 46839,
+            "logprob": -1.3729889392852783
+          },
+          {
+            "token_id": 4222,
+            "logprob": -2.2323639392852783
+          },
+          {
+            "token_id": 2290,
+            "logprob": -3.4042389392852783
+          },
+          {
+            "token_id": 23887,
+            "logprob": -3.489466905593872
+          },
+          {
+            "token_id": 20179,
+            "logprob": -3.5448639392852783
+          },
+          {
+            "token_id": 23081,
+            "logprob": -4.185489177703857
+          },
+          {
+            "token_id": 340,
+            "logprob": -4.794864177703857
+          }
+        ],
+        "argmax_token": 5405,
+        "argmax_logprob": -0.6698639988899231,
+        "gap_to_argmax": 0.0,
+        "policy_argmax_matches_run": true
+      },
+      "raw_chunk_512": {
+        "position": 4488,
+        "token_at_position": 5405,
+        "token_logprob": -0.8260698914527893,
+        "token_rank": 1,
+        "topk": [
+          {
+            "token_id": 5405,
+            "logprob": -0.8260698914527893
+          },
+          {
+            "token_id": 46839,
+            "logprob": -1.5291948318481445
+          },
+          {
+            "token_id": 23887,
+            "logprob": -1.7635698318481445
+          },
+          {
+            "token_id": 4222,
+            "logprob": -2.3885698318481445
+          },
+          {
+            "token_id": 2290,
+            "logprob": -3.5604448318481445
+          },
+          {
+            "token_id": 20179,
+            "logprob": -3.7166948318481445
+          },
+          {
+            "token_id": 23081,
+            "logprob": -4.3573198318481445
+          },
+          {
+            "token_id": 340,
+            "logprob": -4.9823198318481445
+          }
+        ],
+        "argmax_token": 5405,
+        "argmax_logprob": -0.8260698914527893,
+        "gap_to_argmax": 0.0
+      },
+      "policy_chunk_512": {
+        "position": 4488,
+        "token_at_position": 5405,
+        "token_logprob": -0.6689999103546143,
+        "token_rank": 1,
+        "topk": [
+          {
+            "token_id": 5405,
+            "logprob": -0.6689999103546143
+          },
+          {
+            "token_id": 46839,
+            "logprob": -1.3721249103546143
+          },
+          {
+            "token_id": 4222,
+            "logprob": -2.2314999103546143
+          },
+          {
+            "token_id": 2290,
+            "logprob": -3.4033749103546143
+          },
+          {
+            "token_id": 23887,
+            "logprob": -3.488602876663208
+          },
+          {
+            "token_id": 20179,
+            "logprob": -3.5596249103546143
+          },
+          {
+            "token_id": 23081,
+            "logprob": -4.200249671936035
+          },
+          {
+            "token_id": 340,
+            "logprob": -4.825249671936035
+          }
+        ],
+        "argmax_token": 5405,
+        "argmax_logprob": -0.6689999103546143,
+        "gap_to_argmax": 0.0,
+        "policy_argmax_matches_run": true
+      },
+      "raw_chunk_2048": {
+        "position": 4488,
+        "token_at_position": 5405,
+        "token_logprob": -0.8283883333206177,
+        "token_rank": 1,
+        "topk": [
+          {
+            "token_id": 5405,
+            "logprob": -0.8283883333206177
+          },
+          {
+            "token_id": 46839,
+            "logprob": -1.5315133333206177
+          },
+          {
+            "token_id": 23887,
+            "logprob": -1.7658883333206177
+          },
+          {
+            "token_id": 4222,
+            "logprob": -2.375263214111328
+          },
+          {
+            "token_id": 2290,
+            "logprob": -3.547138214111328
+          },
+          {
+            "token_id": 20179,
+            "logprob": -3.719013214111328
+          },
+          {
+            "token_id": 23081,
+            "logprob": -4.344013214111328
+          },
+          {
+            "token_id": 340,
+            "logprob": -4.969013214111328
+          }
+        ],
+        "argmax_token": 5405,
+        "argmax_logprob": -0.8283883333206177,
+        "gap_to_argmax": 0.0
+      },
+      "policy_chunk_2048": {
+        "position": 4488,
+        "token_at_position": 5405,
+        "token_logprob": -0.671711802482605,
+        "token_rank": 1,
+        "topk": [
+          {
+            "token_id": 5405,
+            "logprob": -0.671711802482605
+          },
+          {
+            "token_id": 46839,
+            "logprob": -1.374836802482605
+          },
+          {
+            "token_id": 4222,
+            "logprob": -2.2185869216918945
+          },
+          {
+            "token_id": 2290,
+            "logprob": -3.3904619216918945
+          },
+          {
+            "token_id": 23887,
+            "logprob": -3.4913148880004883
+          },
+          {
+            "token_id": 20179,
+            "logprob": -3.5623369216918945
+          },
+          {
+            "token_id": 23081,
+            "logprob": -4.1873369216918945
+          },
+          {
+            "token_id": 340,
+            "logprob": -4.8123369216918945
+          }
+        ],
+        "argmax_token": 5405,
+        "argmax_logprob": -0.671711802482605,
+        "gap_to_argmax": 0.0,
+        "policy_argmax_matches_run": true
+      }
+    },
+    "divergence": {
+      "absolute_position": 4489,
+      "offset": 15,
+      "raw_chunk_256": {
+        "position": 4489,
+        "token_at_position": 4222,
+        "token_logprob": -2.4550039768218994,
+        "token_rank": 2,
+        "topk": [
+          {
+            "token_id": 20,
+            "logprob": -0.09562887251377106
+          },
+          {
+            "token_id": 4222,
+            "logprob": -2.4550039768218994
+          },
+          {
+            "token_id": 22,
+            "logprob": -5.45500373840332
+          },
+          {
+            "token_id": 309,
+            "logprob": -7.17375373840332
+          },
+          {
+            "token_id": 342,
+            "logprob": -8.70500373840332
+          },
+          {
+            "token_id": 20179,
+            "logprob": -10.08000373840332
+          },
+          {
+            "token_id": 2096,
+            "logprob": -10.08000373840332
+          },
+          {
+            "token_id": 35,
+            "logprob": -11.42375373840332
+          }
+        ],
+        "argmax_token": 20,
+        "argmax_logprob": -0.09562887251377106,
+        "gap_to_argmax": 2.3593751043081284
+      },
+      "policy_chunk_256": {
+        "position": 4489,
+        "token_at_position": 4222,
+        "token_logprob": -0.5277664661407471,
+        "token_rank": 1,
+        "topk": [
+          {
+            "token_id": 4222,
+            "logprob": -0.5277664661407471
+          },
+          {
+            "token_id": 20,
+            "logprob": -0.9169723987579346
+          },
+          {
+            "token_id": 309,
+            "logprob": -5.246516227722168
+          },
+          {
+            "token_id": 22,
+            "logprob": -5.789130210876465
+          },
+          {
+            "token_id": 342,
+            "logprob": -6.777766227722168
+          },
+          {
+            "token_id": 20179,
+            "logprob": -8.152766227722168
+          },
+          {
+            "token_id": 2096,
+            "logprob": -8.152766227722168
+          },
+          {
+            "token_id": 35,
+            "logprob": -9.496516227722168
+          }
+        ],
+        "argmax_token": 4222,
+        "argmax_logprob": -0.5277664661407471,
+        "gap_to_argmax": 0.0,
+        "policy_argmax_matches_run": true
+      },
+      "raw_chunk_512": {
+        "position": 4489,
+        "token_at_position": 4222,
+        "token_logprob": -2.4408140182495117,
+        "token_rank": 2,
+        "topk": [
+          {
+            "token_id": 20,
+            "logprob": -0.09706396609544754
+          },
+          {
+            "token_id": 4222,
+            "logprob": -2.4408140182495117
+          },
+          {
+            "token_id": 22,
+            "logprob": -5.440814018249512
+          },
+          {
+            "token_id": 309,
+            "logprob": -7.159564018249512
+          },
+          {
+            "token_id": 342,
+            "logprob": -8.690814018249512
+          },
+          {
+            "token_id": 20179,
+            "logprob": -10.065814018249512
+          },
+          {
+            "token_id": 2096,
+            "logprob": -10.065814018249512
+          },
+          {
+            "token_id": 35,
+            "logprob": -11.409564018249512
+          }
+        ],
+        "argmax_token": 20,
+        "argmax_logprob": -0.09706396609544754,
+        "gap_to_argmax": 2.343750052154064
+      },
+      "policy_chunk_512": {
+        "position": 4489,
+        "token_at_position": 4222,
+        "token_logprob": -0.5221129655838013,
+        "token_rank": 1,
+        "topk": [
+          {
+            "token_id": 4222,
+            "logprob": -0.5221129655838013
+          },
+          {
+            "token_id": 20,
+            "logprob": -0.9255229234695435
+          },
+          {
+            "token_id": 309,
+            "logprob": -5.240862846374512
+          },
+          {
+            "token_id": 22,
+            "logprob": -5.783476829528809
+          },
+          {
+            "token_id": 342,
+            "logprob": -6.772112846374512
+          },
+          {
+            "token_id": 20179,
+            "logprob": -8.147112846374512
+          },
+          {
+            "token_id": 2096,
+            "logprob": -8.147112846374512
+          },
+          {
+            "token_id": 35,
+            "logprob": -9.490862846374512
+          }
+        ],
+        "argmax_token": 4222,
+        "argmax_logprob": -0.5221129655838013,
+        "gap_to_argmax": 0.0,
+        "policy_argmax_matches_run": true
+      },
+      "raw_chunk_2048": {
+        "position": 4489,
+        "token_at_position": 4222,
+        "token_logprob": -2.4550039768218994,
+        "token_rank": 2,
+        "topk": [
+          {
+            "token_id": 20,
+            "logprob": -0.09562898427248001
+          },
+          {
+            "token_id": 4222,
+            "logprob": -2.4550039768218994
+          },
+          {
+            "token_id": 22,
+            "logprob": -5.4550042152404785
+          },
+          {
+            "token_id": 309,
+            "logprob": -7.1737542152404785
+          },
+          {
+            "token_id": 342,
+            "logprob": -8.70500373840332
+          },
+          {
+            "token_id": 20179,
+            "logprob": -10.08000373840332
+          },
+          {
+            "token_id": 2096,
+            "logprob": -10.08000373840332
+          },
+          {
+            "token_id": 35,
+            "logprob": -11.42375373840332
+          }
+        ],
+        "argmax_token": 20,
+        "argmax_logprob": -0.09562898427248001,
+        "gap_to_argmax": 2.3593749925494194
+      },
+      "policy_chunk_2048": {
+        "position": 4489,
+        "token_at_position": 4222,
+        "token_logprob": -0.5277673006057739,
+        "token_rank": 1,
+        "topk": [
+          {
+            "token_id": 4222,
+            "logprob": -0.5277673006057739
+          },
+          {
+            "token_id": 20,
+            "logprob": -0.9169732332229614
+          },
+          {
+            "token_id": 309,
+            "logprob": -5.246517181396484
+          },
+          {
+            "token_id": 22,
+            "logprob": -5.789131164550781
+          },
+          {
+            "token_id": 342,
+            "logprob": -6.777767181396484
+          },
+          {
+            "token_id": 20179,
+            "logprob": -8.152767181396484
+          },
+          {
+            "token_id": 2096,
+            "logprob": -8.152767181396484
+          },
+          {
+            "token_id": 35,
+            "logprob": -9.496517181396484
+          }
+        ],
+        "argmax_token": 4222,
+        "argmax_logprob": -0.5277673006057739,
+        "gap_to_argmax": 0.0,
+        "policy_argmax_matches_run": true
+      }
+    }
+  },
+  "errors": [],
+  "analysis_complete": true,
+  "rid_b": "e066-controller-f98992fd524548e7bc7bed3c48898e3e",
+  "classification": {
+    "run_token_id": 4222,
+    "raw_argmax_token": 20,
+    "raw_run_token_rank": 2,
+    "raw_run_token_gap_to_argmax": 2.3593751043081284,
+    "policy_argmax_token": 4222,
+    "policy_run_token_rank": 1,
+    "policy_run_token_gap_to_argmax": 0.0,
+    "policy_argmax_matches_run": true,
+    "probe_exonerated": true,
+    "aligned_native_agrees_full_segment": true,
+    "misaligned_native_mismatch_offset": 15,
+    "misaligned_offset_equals_divergence": true,
+    "chunk_sensitivity": {
+      "256": {
+        "argmax_token": 20,
+        "run_token_logprob": -2.4550039768218994
+      },
+      "512": {
+        "argmax_token": 20,
+        "run_token_logprob": -2.4408140182495117
+      },
+      "2048": {
+        "argmax_token": 20,
+        "run_token_logprob": -2.4550039768218994
+      }
+    }
+  }
+}

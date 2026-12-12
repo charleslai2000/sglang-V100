@@ -19,14 +19,25 @@ import requests
 SPAN_TOL = 2e-2
 
 
-def native_generate(base_url, input_ids, max_new_tokens, return_logprob=True, logprob_start_len=0):
+def native_generate(
+    base_url,
+    input_ids,
+    max_new_tokens,
+    return_logprob=True,
+    logprob_start_len=0,
+    repetition_penalty=None,
+):
+    sampling = {
+        "max_new_tokens": int(max_new_tokens),
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "top_k": 1,
+    }
+    if repetition_penalty is not None:
+        sampling["repetition_penalty"] = float(repetition_penalty)
     payload = {
         "input_ids": [int(t) for t in input_ids],
-        "sampling_params": {
-            "max_new_tokens": int(max_new_tokens),
-            "temperature": 0.0,
-            "top_p": 1.0,
-        },
+        "sampling_params": sampling,
         "return_logprob": bool(return_logprob),
         "logprob_start_len": int(logprob_start_len),
         "top_logprobs_num": 2,
@@ -72,6 +83,12 @@ def main():
     p.add_argument("--evidence", required=True)
     p.add_argument("--output", required=True)
     p.add_argument("--max-continuation", type=int, default=64)
+    p.add_argument(
+        "--repetition-penalty",
+        type=float,
+        default=None,
+        help="align the native control with the request's actual sampling policy",
+    )
     args = p.parse_args()
 
     result = json.load(open(args.result))
@@ -188,6 +205,7 @@ def main():
                 len(expected),
                 return_logprob=True,
                 logprob_start_len=max(0, committed - 1),
+                repetition_penalty=args.repetition_penalty,
             )
             native_ids = [int(t) for t in native.get("output_ids") or []]
             match = native_ids[: len(expected)] == expected

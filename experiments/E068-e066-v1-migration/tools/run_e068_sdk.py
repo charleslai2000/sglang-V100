@@ -240,8 +240,12 @@ def main():
         if append_positions != sorted(append_positions):
             raise RuntimeError(f"Append sequences are out of order: {append_positions}")
         operation_results = _choice_extra(response.choices[0], "cognitive_operation_results")
-        if not operation_results or len(operation_results) != 5:
-            raise RuntimeError(f"expected five operation results in the final response, got {operation_results!r}")
+        expected_results = len(context["runtime_test_plan"])
+        if not operation_results or len(operation_results) != expected_results:
+            raise RuntimeError(
+                f"expected {expected_results} operation results in the final response, "
+                f"got {operation_results!r}"
+            )
         scored = {item["operation_id"]: item for item in operation_results if item["mode"] in {"transient_probe", "sequence_score"}}
         for operation_id in ("probe-1", "candidate-score-1", "sequence-score-1"):
             item = scored.get(operation_id)

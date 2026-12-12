@@ -1,0 +1,107 @@
+{
+  "rid": "e066-controller-5b753f3a5a1f4315a725f32b923ab763",
+  "chunk_sizes": [
+    256,
+    512,
+    2048
+  ],
+  "score_tolerance": 0.02,
+  "sampling_params": {
+    "temperature": 1.0,
+    "top_p": 1.0,
+    "top_k": 1,
+    "min_p": 0.0,
+    "repetition_penalty": 1.1,
+    "frequency_penalty": 0.0,
+    "presence_penalty": 0.0,
+    "max_new_tokens": 16,
+    "min_new_tokens": 0,
+    "ignore_eos": false,
+    "sampling_seed": null,
+    "logit_bias": null
+  },
+  "operations": {
+    "probe-penalty": {
+      "mode": "transient_probe",
+      "supplied_len": 4469,
+      "span": [
+        4467,
+        4469
+      ],
+      "candidate_token_ids": [
+        101,
+        110,
+        2083
+      ],
+      "score_positions": [],
+      "oracle_scores": [
+        -6.446774482727051,
+        -11.50341510772705,
+        -7.052243232727051
+      ],
+      "oracle_topk": [
+        {
+          "token_id": 22415,
+          "logprob": -2.4155242443084717
+        },
+        {
+          "token_id": 2345,
+          "logprob": -3.5717742443084717
+        },
+        {
+          "token_id": 22,
+          "logprob": -3.8139617443084717
+        },
+        {
+          "token_id": 8,
+          "logprob": -3.9702117443084717
+        },
+        {
+          "token_id": 1561,
+          "logprob": -4.032711982727051
+        }
+      ],
+      "oracle_scores_by_chunk": {
+        "256": [
+          -6.446774482727051,
+          -11.50341510772705,
+          -7.052243232727051
+        ],
+        "512": [
+          -6.440408706665039,
+          -11.502908706665039,
+          -7.061502456665039
+        ],
+        "2048": [
+          -6.443363189697266,
+          -11.504886627197266,
+          -7.064456939697266
+        ]
+      },
+      "reference_spread": 0.012213706970214844,
+      "reference_chunk_sizes": [
+        256,
+        512,
+        2048
+      ],
+      "sdk_scores": [
+        -6.455248832702637,
+        -11.501147270202637,
+        -7.072436332702637
+      ],
+      "abs_delta": [
+        0.008474349975585938,
+        0.0022678375244140625,
+        0.020193099975585938
+      ],
+      "max_abs_delta": 0.020193099975585938,
+      "mean_abs_delta": 0.010311762491861979,
+      "pass": false
+    }
+  },
+  "errors": [],
+  "max_abs_error": {
+    "probe-penalty": 0.020193099975585938
+  },
+  "verdict": "FAIL"
+}

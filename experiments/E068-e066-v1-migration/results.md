@@ -1,7 +1,15 @@
 # E068 results — E066 cognitive execution chain on SGLang v1.0
 
-Accepted on the stated envelope: **GO for the execution-chain migration**;
-production replacement remains **NO-GO** (limits below).
+**Frozen candidate.** PoC `experiments/M01-v100-v100-compat/source`, branch
+`e067-v1.0-v100-compat`, commit **`f2ec9bb2438a0921ddc9692b68cf265b01cb735e`**,
+annotated tag **`e068-v1.0-v100-frozen`** (parent chain `v1.0.0` →
+`07a200fdb1` → candidate). Root repo `v100-harness` records the evidence and the
+submodule gitlink.
+
+Verdict on the stated envelope: **GO for the execution-chain migration**;
+production replacement remains **NO-GO** (limits below). This round added the
+score oracle, located the long-context divergence, and fixed one resume-path
+defect; the 17-case lifecycle result stands and was re-run on the frozen commit.
 
 ## Contents
 
@@ -11,8 +19,9 @@ production replacement remains **NO-GO** (limits below).
 - [Lifecycle matrix](#lifecycle-matrix)
 - [Pending window and double abort](#pending-window-and-double-abort)
 - [Resource conservation](#resource-conservation)
+- [Score oracle](#score-oracle)
 - [Probability oracle](#probability-oracle)
-- [Long-prefix behaviour](#long-prefix-behaviour)
+- [Long-context first divergence](#long-context-first-divergence)
 - [Latency](#latency)
 - [Ordinary inference regression](#ordinary-inference-regression)
 - [Bugs found and fixed](#bugs-found-and-fixed)
@@ -23,8 +32,8 @@ production replacement remains **NO-GO** (limits below).
 
 V100-SXM2-16GB, LFM3 FP16, one request at a time, `--page-size 1`,
 `--disable-radix-cache`, `--disable-overlap-schedule`, Triton attention,
-PyTorch sampling, `--mem-fraction-static 0.82`, context 36,864.
-PoC: `experiments/M01-v100-v100-compat/source`, branch `e067-v1.0-v100-compat`.
+PyTorch sampling, `--mem-fraction-static 0.82`, context 36,864, greedy with the
+model's `repetition_penalty=1.1` (the request's actual policy).
 Recorded in `evidence/e068-config.json`.
 
 ## What the migration reuses
@@ -56,12 +65,13 @@ admission instead of emitting a misaligned stream).
 
 ## Code changes
 
-PoC (branch `e067-v1.0-v100-compat`), 96 integrated lines + three new modules:
+PoC, 96 integrated lines + three new modules; this round added the oracle-input
+capture and one resume fix (`f2ec9bb243` vs `5811459513`):
 
 | file | change |
 | --- | --- |
 | `managers/micro_extend.py` (new, 343 lines) | cursor/span/transaction primitives, `TemporaryKVReservation` |
-| `managers/micro_extend_scheduler.py` (new, 751) | pause/resume, prepare/forward, commit/discard/abort, evidence |
+| `managers/micro_extend_scheduler.py` (new, 799) | pause/resume, prepare/forward, commit/discard/abort, oracle-input capture |
 | `managers/cognitive_runtime.py` (new, 177) | request-level plan/phase/cancel state |
 | `managers/scheduler.py` | `init_micro_extend_executor`, two `event_loop_normal` hooks, admission validation, `request_lists()` entry |
 | `managers/scheduler_components/request_list.py` | `ListKind.MICRO_EXTEND` |
@@ -74,8 +84,9 @@ missing recurrent state sub-pool, `return_logprob`/`top_logprobs`.
 
 ## Lifecycle matrix
 
-`tools/run_e068_matrix.py`, 17/17 cases, each asserting `finish_reason`, the
-operation results and server health afterwards (`evidence/e068-matrix.json`):
+`tools/run_e068_matrix.py`, 17/17 cases on the frozen commit, each asserting the
+`finish_reason`, the operation results and the server health afterwards
+(`evidence/e068-matrix.json`):
 
 | case | result |
 | --- | --- |
@@ -104,60 +115,98 @@ released, no leak or exception.
 
 ## Resource conservation
 
-- `/metrics` at idle after the whole campaign: `token_usage 0.0`,
-  `num_running_reqs 0.0`, `num_queue_reqs 0.0`.
-- 1.6 MB of transaction evidence (48 pending, 24 discard, 20 commit, 4 failure,
-  2 cancelled) with zero `StateCheckError`, `pool memory leak` or
-  `Scheduler hit an exception` lines; the scheduler invariant checker runs on
-  every idle transition and never fired.
-- Six repeated long-prefix runs: identical 32-token output every time, all five
-  operation results present, server healthy.
+Final session (frozen commit): after the 17-case matrix the server reports
+`token_usage 0.0`, `num_running_reqs 0.0`, `num_queue_reqs 0.0`, and the log
+contains zero `StateCheckError`, `pool memory leak`, `AssertionError` or
+`Scheduler hit an exception` lines. The scheduler invariant checker runs on
+every idle transition and never fired.
+
+Transaction evidence for the session (`evidence/e068-transactions-final.jsonl.gz`,
+80 records: 39 pending, 18 discard, 17 commit, 4 failure, 2 cancelled) covers
+both the acceptance run and the matrix.
+
+## Score oracle
+
+`tools/e068_score_oracle.py` compares the **SDK's returned** conditional
+logprobs (`cognitive_operation_results[*].result`) with a teacher-forced
+reference computed from the **same RID, the exact captured token ids, the same
+candidates and the same positions** — never from `span_input_logprobs`.
+
+Reference (`tools/e068_teacher_forcing.py`): the exact captured sequence is
+recomputed through the native extend path in fixed chunks; the candidate
+scores are the full-vocabulary log-softmax at the terminal position, the
+sequence scores are the causal logprobs at the recorded absolute positions.
+Structural guarantees: a plan scoring step missing from the capture or the SDK
+response fails; score counts must match; targets must lie inside the supplied
+sequence; a negative test with one probe candidate removed fails with
+`SDK score count 1 != oracle count 2` (`evidence/e068-score-oracle-*.json`).
+
+Long prompt (4,462 tokens, run `e068-a`); |Δ| in logprob, tolerance 2e-2 reused
+unchanged, reference spread = same recompute at chunk sizes 256/512/2048:
+
+| operation | candidates / targets | SDK value | reference | max&nbsp;\|Δ\| | ref spread |
+| --- | --- | --- | --- | --- | --- |
+| Probe (terminal candidate) | 104, 105 | −12.5376, −10.7524 | −12.5327, −10.7554 | **0.0049** | 0.0073 |
+| CandidateScore (terminal candidate) | 104, 105 | −12.7486, −12.7398 | −12.7374, −12.7305 | **0.0112** | 0.0010 |
+| SequenceScore (positions 4470, 4471 = tokens 106, 107) | 106, 107 | −24.6348, −12.4232 | −24.6215, −12.4359 | **0.0133** | 0.0168 |
+
+Minimal prompt (12 tokens): 0.0003–0.0122, reference spread 0.0 (a single
+reference chunk), all pass.
+
+Raw-probability control (`e068-a2`, candidates `[101, 110, 2083]`, all of them
+already in the request's output history): SDK −6.4552 / −11.5011 / −7.0724 vs
+reference −6.4468 / −11.5034 / −7.0522. A repetition penalty (`1.1`) applied to
+those tokens would shift their logprob by ≥0.09; the measured deltas are
+0.0085 / 0.0023 / 0.0202, so the returned scores are the raw model
+distribution, unmodified by the sampling policy or grammar. The single 0.0202
+exceeds 2e-2 against the 256-token reference by 2e-4, but lies 0.0079 from the
+2048-token reference (references: −7.0522 / −7.0615 / −7.0645), i.e. inside the
+reference path's own variation (`evidence/e068-score-oracle-penalty.json`).
 
 ## Probability oracle
 
 `tools/e068_oracle.py` compares each transaction's span logprobs against a
 native prefill of the same token sequence and the post-decision continuation
-against a native greedy decode.
+against a native greedy decode with the request's **actual** sampling
+parameters.
 
-Minimal prompt: **PASS**, span |Δlogprob| 0.0033–0.0122, continuations equal
-for the 2–12 token segments after every commit and discard
+Long prompt, sampling aligned (`--repetition-penalty 1.1`): spans
+0.0022–0.0105, and every continuation matches — `append-1` 2 tokens, `probe-1`
+2, `candidate-score-1` 2, `sequence-score-1` 3, `append-2` **20/20**
+(`evidence/e068-oracle-long-prompt.json`, verdict PASS).
+
+Minimal prompt: spans 0.0033–0.0122, continuations 2–12 tokens equal
 (`evidence/e068-oracle-minimal-prompt.json`).
 
-Long prompt (4,462-token prompt from `experiments/prompts/`): spans
-|Δ| 0.0050–0.0366 (`evidence/e068-oracle-long-prompt.json`). The transaction
-computes only the 3-token span against the live request's reused state, while
-the oracle recomputes the full 4,462-token prefill, so the difference grows
-with prefix length: 0.0033–0.0122 at a 12-token prefix, 0.0366 at 4,462.
-Continuation stays equal for 15 tokens after the last commit and then takes a
-different, deterministic branch (`native 4222 @ −0.119` vs the run's
-`1348`); text stays coherent
-("…The user gave a large block of text describing many FrameTypes,
-elements etc., and then at"). Single append: 19/19 continuation tokens equal;
-two appends: 10/10; append+probe+append: 10/10.
+## Long-context first divergence
 
-This is reuse-vs-recompute drift, not a state defect: bounded span deltas,
-deterministic output, coherent text, zero resource leaks, and single-append
-continuation exactly equal over 19 tokens.
+The earlier report (and the earlier span-oracle continuation) showed the run
+and the native reference agreeing for 15 tokens after the last commit and then
+splitting. Controls on the frozen commit (`tools/e068_divergence_oracle.py`,
+`evidence/e068-divergence.json`):
 
-## Latency
+| control | parameter set | agreement with the run |
+| --- | --- | --- |
+| same incremental history, **no Probe** | identical plan minus Probe | **32/32 tokens identical** |
+| native decode, **aligned** | `repetition_penalty=1.1`, top_k=1 | **20/20 identical** from the commit |
+| native decode, **misaligned** (earlier oracle) | `repetition_penalty` omitted → 1.0 | 15/20, first mismatch at offset 15 |
 
-Measured inside the scheduler, per transaction (`evidence/e068-transactions.jsonl.gz`):
+Teacher forcing of exactly the run's token history up to the divergence
+position (absolute 4489) gives the full-vocabulary distribution there:
 
-| case | 3-token Micro-Extend forward |
-| --- | --- |
-| 12-token prefix (18 transactions) | 46.2 ms median (45.1–48.9) |
-| 4,462-token prefix (30 transactions) | 164.5 ms median (163.5–165.4) |
+| | argmax | run token (4222) rank | gap |
+| --- | --- | --- | --- |
+| raw model log-softmax | 20 (−0.0956) | 2 (−2.455) | 2.359 |
+| request policy (`repetition_penalty=1.1` on its output history) | **4222 (−0.5278)** | **1** | 0.000 |
 
-Decision latency (pending → committed result, excluding the artificial hold):
-0.34 ms median, 0.40 ms p90, 0.44 ms max.
-
-## Ordinary inference regression
-
-`tools/e068_native_regression.py` replays the accepted PoC greedy reference
-(`experiments/M01-v100-v100-compat/evidence/sglang-greedy-reference.json`,
-2 prompts × 16 tokens, temperature 0): **bit-identical** for both prompts
-(`evidence/e068-native-regression.json`). No attention, kernel, model or cache
-source was modified by E068; the diff is limited to the files listed above.
+Root cause: the divergence was a **sampling-parameter difference in the
+reference call**, not a Commit/Discard state error and not reuse-vs-recompute
+drift. The run's request carries the model default `repetition_penalty=1.1`;
+the earlier native control omitted it and therefore sampled with 1.0. With the
+parameter aligned the run and native agree over the whole continuation, and the
+policy-adjusted full-vocabulary argmax is exactly the run's token. The
+same-history/no-Probe control being bit-identical also exonerates the Probe
+discard path.
 
 ## Bugs found and fixed
 
@@ -168,12 +217,42 @@ source was modified by E068; the diff is limited to the files listed above.
    now claims every window position except the last window per sub-pool
    (`_claimed_window_cursors`, `stop - window`), so the extend's window work is
    the suffix allocation only.
-2. **Oracle OOM.** `logprob_start_len=0` over a 4.4 K prompt made the oracle
-   score the whole prompt (1 GiB logits buffer). It now pins
-   `logprob_start_len` to the span start (and `committed-1` for continuations).
-3. **Harness/launcher.** The adapted SDK harness initialised `sglext_ids` only
-   in the success branch, `/abort_request` needs the admin key, and the launcher
-   overwrote `SGLANG_E066_TX_EVIDENCE_FILE`; all three fixed.
+2. **Resume merge with a missing multimodal entry.** `ScheduleBatch.merge_batch`
+   concatenates `multimodal_inputs` without a `None` check; an extend-built
+   running batch carries one entry per request while the fresh resume batch
+   carried `None`, so resuming could raise (`can only concatenate list ...`) or
+   later `filter_batch` an `IndexError`. The resume row now carries its own
+   entry (`[req.multimodal_inputs]`, `None` for text-only).
+3. **Score/divergence oracles (tooling).** `logprob_start_len=0` over a 4.4 K
+   prompt OOMed the oracle (1 GiB logits buffer); the span oracle now pins the
+   range and the teacher-forcing reference requests bounded logprob chunks. The
+   native controls also needed the request's `repetition_penalty`.
+4. **Harness/launcher.** `sglext_ids` was initialised only in the success
+   branch, `/abort_request` needs the admin key, the launcher overwrote
+   `SGLANG_E066_TX_EVIDENCE_FILE`, and the expected result count is now the
+   plan length.
+
+## Latency
+
+Measured inside the scheduler, per transaction
+(`evidence/e068-transactions-final.jsonl.gz`):
+
+| case | 3-token Micro-Extend forward |
+| --- | --- |
+| short prefix (18 transactions) | 53.7 ms median |
+| 4,462-token prefix (21 transactions) | 164.9 ms median |
+
+Decision latency (pending → committed result, excluding the artificial hold):
+0.89 ms median, 1.29 ms max.
+
+## Ordinary inference regression
+
+`tools/e068_native_regression.py` replays the accepted PoC greedy reference
+(`experiments/M01-v100-v100-compat/evidence/sglang-greedy-reference.json`,
+2 prompts × 16 tokens, temperature 0): **bit-identical** for both prompts
+(`evidence/e068-native-regression.json`). No attention, kernel, model or cache
+source was modified by E068; the incremental diff touches managers and the
+OpenAI entrypoint only.
 
 ## Limits
 
@@ -182,15 +261,24 @@ source was modified by E068; the diff is limited to the files listed above.
   paged transaction adaptation and batched scheduling are follow-up work.
 - No cognitive `return_logprob`/`top_logprobs`; `final_after_output_tokens` maps
   to the native `max_new_tokens` bound.
-- Token-level identity with a full recompute is not promised by design (state
-  reuse); the documented envelope is the span |Δlogprob| and the measured
-  continuation agreement above.
+- The transaction reuses live KV/state instead of recomputing, so its logprob
+  path differs from a cold recompute by the measured 0.005–0.02 at a 4.4 K
+  prefix (and by ≤0.0061 between server launches); token-level bit identity is
+  not promised by design. With aligned sampling parameters the sampled stream
+  is identical over the tested continuations.
 - Production replacement remains NO-GO (scheduler/cache architecture, E066
   width, tolerance contract out of scope).
 
 ## Evidence
 
-`evidence/`: `e068-config.json`, `e068-matrix.json`, `e068-transactions.jsonl.gz`,
-`e068-pending-hold.json`, `e068-cancel-double-abort.jsonl`,
-`e068-oracle-minimal-prompt.json`, `e068-oracle-long-prompt.json`,
-`e068-native-regression.json`, `e068-determinism.json`.
+`evidence/`:
+
+- `e068-config.json`, `e068-matrix.json`, `e068-transactions-final.jsonl.gz`
+- `e068-pending-hold.json`, `e068-cancel-double-abort.json`
+- `e068-score-oracle-long.json`, `e068-score-oracle-minimal.json`,
+  `e068-score-oracle-penalty.json`
+- `e068-oracle-long-prompt.json`, `e068-oracle-minimal-prompt.json`
+- `e068-divergence.json`, `e068-native-param-controls.json`
+- `e068-native-regression.json`, `e068-determinism.json`
+- `e068-diff-v1.0.0-to-frozen.patch.gz` (+ `.stat.txt`),
+  `e068-diff-07a200fdb1-to-frozen.patch.gz` (+ `.stat.txt`)
