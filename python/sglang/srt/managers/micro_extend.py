@@ -268,15 +268,15 @@ class TemporaryKVReservation:
         if getattr(allocator, "_swa_req_ring", False):
             # FULL pages still require accounting; ring state is not page-backed.
             pass
-        stop = max(
-            int(self.temp_req.kv.kv_allocated_len),
-            self._planned_stop or self._prefix,
-        )
-        first_new = ((self._prefix + page_size - 1) // page_size) * page_size
-        page_starts = list(range(first_new, stop, page_size))
         if self._released and self._owned_full_page_ids is not None:
             full_ids = self._owned_full_page_ids
         else:
+            stop = max(
+                int(self.temp_req.kv.kv_allocated_len),
+                self._planned_stop or self._prefix,
+            )
+            first_new = ((self._prefix + page_size - 1) // page_size) * page_size
+            page_starts = list(range(first_new, stop, page_size))
             if not page_starts:
                 self._owned_full_page_ids = tuple()
                 return tuple(), tuple()

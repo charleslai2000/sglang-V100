@@ -1009,8 +1009,16 @@ class SchedulerMicroExtendExecutor:
             "reservation_page_snapshot": {
                 "owned_full_indices": list(full_page_ids),
                 "owned_full_to_swa_values": (
-                    mapping[torch.tensor(full_page_ids, dtype=torch.int64, device=mapping.device)]
-                    .detach().cpu().tolist()
+                    [
+                        int(
+                            mapping[full].item()
+                            if reservation._released
+                            else reservation._owned_mapping_snapshot[full].item()
+                            if reservation._owned_mapping_snapshot is not None
+                            else mapping[full].item()
+                        )
+                        for full in full_page_ids
+                    ]
                     if mapping is not None and full_page_ids
                     else []
                 ),
