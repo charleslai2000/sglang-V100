@@ -119,8 +119,12 @@ class SchedulerMicroExtendExecutor:
         if scheduler.pp_group is not None and scheduler.pp_group.world_size != 1:
             raise NotImplementedError("cognitive_operation requires PP=1")
         allocator = scheduler.token_to_kv_pool_allocator
-        if allocator.page_size != 1:
-            raise NotImplementedError("cognitive_operation acceptance covers page_size=1")
+        if allocator.page_size > 1 and not hasattr(
+            allocator, "full_to_swa_index_mapping"
+        ):
+            raise NotImplementedError(
+                "paged Micro-Extend requires the native FULL-to-SWA page mapping"
+            )
         if scheduler.req_to_token_pool.state_sub_pool is None:
             raise NotImplementedError(
                 "cognitive_operation requires a recurrent state sub-pool"
@@ -286,9 +290,11 @@ class SchedulerMicroExtendExecutor:
             raise RuntimeError("Micro-Extend requires PP=1")
         allocator = scheduler.token_to_kv_pool_allocator
         pool = scheduler.req_to_token_pool
-        if allocator.page_size != 1:
+        if allocator.page_size > 1 and not hasattr(
+            allocator, "full_to_swa_index_mapping"
+        ):
             raise NotImplementedError(
-                "Micro-Extend acceptance covers page_size=1 only"
+                "paged Micro-Extend requires the native FULL-to-SWA page mapping"
             )
         if pool.state_sub_pool is None:
             raise NotImplementedError(

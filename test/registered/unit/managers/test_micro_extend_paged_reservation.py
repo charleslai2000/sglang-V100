@@ -1,0 +1,106 @@
+import torch
+
+from sglang.srt.managers.micro_extend import ExtendSpan, TemporaryKVReservation
+from sglang.test.ci.ci_register import register_cpu_ci
+
+register_cpu_ci(est_time=5, suite="base-a-test-cpu")
+
+
+class _Allocator:
+    page_size = 256
+
+    def __init__(self):
+        self.full_to_swa_index_mapping = torch.zeros(8192, dtype=torch.int32)
+
+
+class _Requests:
+    def __init__(self):
+        self.req_to_token = torch.zeros((2, 1024), dtype=torch.int32)
+        self.req_to_token[1, :257] = torch.tensor(
+            [1000 + i for i in range(255)] + [4000, 5000],
+            dtype=torch.int32,
+        )
+        self.req_index_to_mamba_index_mapping = torch.zeros(2, dtype=torch.int32)
+
+
+class _Storage:
+    def __init__(self):
+        self.allocator = _Allocator()
+        self.requests = _Requests()
+        self.freed = []
+        self.released_rows = []
+        self.released_states = []
+
+    def free_tokens(self, ids):
+        self.freed.append(ids.clone())
+
+    def release_state(self, sub_pool, req):
+        self.released_states.append((sub_pool, req))
+        req.kv.mamba_pool_idx = None
+
+    def release_row(self, req):
+        self.released_rows.append(req.kv.req_pool_idx)
+        req.kv.req_pool_idx = None
+
+
+class _KV:
+    def __init__(self, row, allocated_len):
+        self.req_pool_idx = row
+        self.kv_allocated_len = allocated_len
+        self.kv_committed_len = 0
+        self.mamba_pool_idx = torch.tensor(11)
+
+
+class _Req:
+    def __init__(self, row, allocated_len):
+        self.kv = _KV(row, allocated_len)
+
+
+def _reservation(prefix=255, stop=257):
+    storage = _Storage()
+    allocator = storage.allocator
+    allocator.full_to_swa_index_mapping[3840:4096] = torch.arange(7000, 7256)
+    original_mapping = allocator.full_to_swa_index_mapping[3840:4096].clone()
+    temp = _Req(1, stop)
+    reservation = TemporaryKVReservation(
+        temp_req=temp,
+        row=1,
+        storage=storage,
+        state_sub_pool="mamba",
+        _prefix=prefix,
+        _ids=torch.tensor([4000, 5000][: stop - prefix]),
+        _borrowed_mapping_indices=torch.arange(3840, 4096),
+        _borrowed_mapping_values=original_mapping,
+    )
+    return storage, reservation, original_mapping
+
+
+def test_discard_frees_only_new_pages_and_restores_borrowed_window_page():
+    storage, reservation, original_mapping = _reservation()
+    storage.allocator.full_to_swa_index_mapping[3840:4096].fill_(0)
+    reservation.release()
+    assert len(storage.freed) == 1
+    assert storage.freed[0].tolist() == list(range(5000, 5256))
+    assert torch.equal(storage.allocator.full_to_swa_index_mapping[3840:4096], original_mapping)
+    assert storage.released_rows == [1]
+    assert len(storage.released_states) == 1
+
+
+def test_discard_with_only_borrowed_tail_page_frees_no_kv_page():
+    storage, reservation, original_mapping = _reservation(prefix=254, stop=256)
+    reservation._ids = torch.tensor([4000, 4001])
+    reservation.release()
+    assert storage.freed == []
+    assert torch.equal(storage.allocator.full_to_swa_index_mapping[3840:4096], original_mapping)
+
+
+def test_commit_transfers_new_suffix_and_does_not_free_pages():
+    storage, reservation, _ = _reservation()
+    live = _Req(0, 255)
+    storage.requests.req_to_token[0, :255].copy_(storage.requests.req_to_token[1, :255])
+    storage.requests.req_to_token[1, 255:257] = torch.tensor([4000, 5000])
+    reservation.commit(req=live, span=ExtendSpan(start=255, stop=257))
+    assert storage.freed == []
+    assert storage.requests.req_to_token[0, 255:257].tolist() == [4000, 5000]
+    assert live.kv.kv_allocated_len == 257
+    assert storage.released_rows == [1]

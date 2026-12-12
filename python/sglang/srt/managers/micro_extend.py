@@ -161,6 +161,9 @@ class TemporaryKVReservation:
     _prefix: int = 0
     _span: Optional[ExtendSpan] = None
     _ids: Optional[torch.Tensor] = None
+    _planned_stop: Optional[int] = None
+    _borrowed_mapping_indices: Optional[torch.Tensor] = None
+    _borrowed_mapping_values: Optional[torch.Tensor] = None
     _released: bool = False
 
     @classmethod
@@ -172,6 +175,7 @@ class TemporaryKVReservation:
         storage,
         state_sub_pool: Optional[str],
         prefix_len: int,
+        planned_stop: Optional[int] = None,
         window_evicted_seqlens: Optional[dict[str, int]] = None,
         window_evict_floor: int = 0,
     ) -> "TemporaryKVReservation":
@@ -201,9 +205,26 @@ class TemporaryKVReservation:
             storage=storage,
             state_sub_pool=state_sub_pool,
             _prefix=prefix_len,
+            _planned_stop=planned_stop,
         )
         try:
             table = storage.requests.req_to_token
+            allocator = _storage_allocator(storage)
+            page_size = int(allocator.page_size)
+            if page_size > 1 and prefix_len % page_size:
+                live_row = _live_row(live_req)
+                tail_id = int(table[live_row, prefix_len - 1].item())
+                page_base = (tail_id // page_size) * page_size
+                mapping = getattr(allocator, "full_to_swa_index_mapping", None)
+                if mapping is not None:
+                    indices = torch.arange(
+                        page_base,
+                        page_base + page_size,
+                        dtype=torch.int64,
+                        device=mapping.device,
+                    )
+                    reservation._borrowed_mapping_indices = indices
+                    reservation._borrowed_mapping_values = mapping[indices].clone()
             table[reservation.row, :prefix_len].copy_(
                 table[_live_row(live_req), :prefix_len]
             )
@@ -232,6 +253,7 @@ class TemporaryKVReservation:
                 f"{out_cache_loc.numel()} vs {span.length}"
             )
         self._span = span
+        self._planned_stop = span.stop
         self._ids = out_cache_loc
 
     # -- ownership transfer --
@@ -279,18 +301,42 @@ class TemporaryKVReservation:
         self._released = True
         errors = []
         try:
+            stop = max(
+                int(self.temp_req.kv.kv_allocated_len),
+                self._planned_stop or self._prefix,
+            )
             ids = self._ids
-            if ids is None:
-                # A failure inside prepare_for_extend can happen after the
-                # native allocator already wrote the suffix row.
-                start = self._prefix
-                stop = int(self.temp_req.kv.kv_allocated_len)
-                if stop > start:
-                    ids = self.storage.requests.req_to_token[
-                        self.row, start:stop
-                    ].clone()
-            if ids is not None and ids.numel():
-                self.storage.free_tokens(ids.to(torch.int64))
+            if ids is None and stop > self._prefix:
+                # prepare_for_extend may fail after native allocation wrote the row.
+                ids = self.storage.requests.req_to_token[
+                    self.row, self._prefix:stop
+                ].clone()
+            allocator = _storage_allocator(self.storage)
+            page_size = int(allocator.page_size)
+            if page_size == 1:
+                if ids is not None and ids.numel():
+                    self.storage.free_tokens(ids.to(torch.int64))
+            else:
+                # Native paged extend borrows unused slots in the live tail
+                # page, but owns every page beginning at the next boundary.
+                first_new = ((self._prefix + page_size - 1) // page_size) * page_size
+                page_starts = list(range(first_new, stop, page_size))
+                if page_starts:
+                    table = self.storage.requests.req_to_token
+                    starts = torch.tensor(
+                        page_starts, dtype=torch.int64, device=table.device
+                    )
+                    page_bases = table[self.row, starts].to(torch.int64)
+                    offsets = torch.arange(
+                        page_size, dtype=torch.int64, device=table.device
+                    )
+                    owned_page_slots = (page_bases[:, None] + offsets).reshape(-1)
+                    self.storage.free_tokens(owned_page_slots)
+            if self._borrowed_mapping_indices is not None:
+                mapping = _storage_allocator(
+                    self.storage
+                ).full_to_swa_index_mapping
+                mapping[self._borrowed_mapping_indices] = self._borrowed_mapping_values
         except BaseException as exc:
             errors.append(exc)
         try:
@@ -312,6 +358,14 @@ class TemporaryKVReservation:
         mapping = self.storage.requests.req_index_to_mamba_index_mapping
         if req.kv.req_pool_idx is not None:
             mapping[req.kv.req_pool_idx] = 0
+
+
+def _storage_allocator(storage):
+    """Return the native allocator from either storage facade."""
+    allocator = getattr(storage, "allocator", None)
+    if allocator is None:
+        allocator = storage._allocator
+    return allocator
 
 
 def _live_row(live_req) -> int:
