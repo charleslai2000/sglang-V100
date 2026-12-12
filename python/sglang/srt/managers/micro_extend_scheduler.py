@@ -16,7 +16,7 @@ import os
 import threading
 import time
 import traceback
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 import torch
@@ -61,6 +61,10 @@ class PendingCognitiveTransaction:
     forward_completed_at: float
     input_logprobs: Optional[list[float]] = None
     decision_not_before: float = 0.0
+    # Sampled sequence (origin + outputs) at the moment the step started; the
+    # oracle rebuilds the exact teacher-forcing input from it.
+    formal_token_ids: tuple[int, ...] = ()
+    sampling_params: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -245,6 +249,9 @@ class SchedulerMicroExtendExecutor:
             created_at=prepared["created_at"],
             forward_completed_at=prepared["forward_completed_at"],
             input_logprobs=prepared.get("input_logprobs"),
+            formal_token_ids=tuple(int(t) for t in req.origin_input_ids)
+            + tuple(int(t) for t in req.output_ids),
+            sampling_params=self._sampling_snapshot(req),
         )
         self.pending[req.rid] = transaction
         self._capture(transaction, "pending")
@@ -619,6 +626,11 @@ class SchedulerMicroExtendExecutor:
         if scheduler.running_batch.is_empty():
             scheduler.running_batch = batch
         else:
+            # merge_batch concatenates multimodal_inputs without a None check;
+            # an extend-built batch carries one entry per request while a fresh
+            # resume batch carries None, so give the resume row its own entry
+            # (None for a text-only request).
+            batch.multimodal_inputs = [req.multimodal_inputs]
             scheduler.running_batch.merge_batch(batch)
 
     def _build_resume_batch(self, req):
@@ -710,6 +722,29 @@ class SchedulerMicroExtendExecutor:
         except OSError:
             pass
 
+    @staticmethod
+    def _sampling_snapshot(req) -> dict:
+        params = req.sampling_params
+        keys = (
+            "temperature",
+            "top_p",
+            "top_k",
+            "min_p",
+            "repetition_penalty",
+            "frequency_penalty",
+            "presence_penalty",
+            "max_new_tokens",
+            "min_new_tokens",
+            "ignore_eos",
+            "sampling_seed",
+        )
+        snapshot = {}
+        for key in keys:
+            value = getattr(params, key, None)
+            snapshot[key] = value
+        snapshot["logit_bias"] = getattr(params, "logit_bias", None)
+        return snapshot
+
     def _write_score_inputs(self, transaction: PendingCognitiveTransaction) -> None:
         path = os.environ.get("SGLANG_E068_SCORE_INPUTS_FILE")
         if not path:
@@ -725,6 +760,19 @@ class SchedulerMicroExtendExecutor:
                 int(transaction.span.stop),
             ],
             "forward_token_ids": list(transaction.tx.forward_token_ids),
+            # Oracle inputs: the exact sampled sequence the transaction started
+            # from, the operation's own tokens, and the cursor suffix.
+            "origin_input_ids": [int(t) for t in req.origin_input_ids],
+            "output_ids": [int(t) for t in transaction.formal_token_ids][
+                len(req.origin_input_ids) :
+            ],
+            "operation_token_ids": [
+                int(t) for t in transaction.operation.get("token_ids", ())
+            ],
+            "tx_cursor_token_ids": [
+                int(t) for t in transaction.tx.cursor.token_ids
+            ],
+            "sampling_params": transaction.sampling_params,
             "sampled_token_id": (
                 None
                 if transaction.result is None
