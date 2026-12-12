@@ -1,0 +1,168 @@
+{
+  "rid": "e066-controller-21afcc3bc47c49f999bca5c03886b159",
+  "operation_id": "e066-plan-58546fc9bcc140ef93ed6d2bfac597bd",
+  "response_id": "e066-controller-21afcc3bc47c49f999bca5c03886b159",
+  "finish_reason": "length",
+  "text": "The user}~ \"x\". This is a��? The user typed just \"x\". Possibly they",
+  "response_token_ids": [
+    597,
+    4695,
+    101,
+    102,
+    496,
+    96,
+    2784,
+    969,
+    355,
+    267,
+    110,
+    111,
+    39,
+    440,
+    4695,
+    2093,
+    290,
+    1303,
+    496,
+    96,
+    2784,
+    40806,
+    13173,
+    685
+  ],
+  "sglext_output_token_ids": null,
+  "cognitive_operation_results": [
+    {
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "result": null,
+      "score_positions": null
+    },
+    {
+      "operation_id": "probe-page",
+      "mode": "transient_probe",
+      "result": [
+        -11.986701965332031,
+        -12.078498840332031
+      ],
+      "score_positions": []
+    },
+    {
+      "operation_id": "candidate-page",
+      "mode": "sequence_score",
+      "result": [
+        -13.149593353271484,
+        -13.457210540771484
+      ],
+      "score_positions": []
+    },
+    {
+      "operation_id": "sequence-page",
+      "mode": "sequence_score",
+      "result": [
+        -26.563936233520508,
+        -14.009586334228516
+      ],
+      "score_positions": [
+        19,
+        20
+      ]
+    },
+    {
+      "operation_id": "append-repeat-page",
+      "mode": "append",
+      "result": null,
+      "score_positions": null
+    }
+  ],
+  "usage": {
+    "completion_tokens": 24,
+    "prompt_tokens": 11,
+    "total_tokens": 35,
+    "completion_tokens_details": {
+      "accepted_prediction_tokens": null,
+      "audio_tokens": null,
+      "reasoning_tokens": 0,
+      "rejected_prediction_tokens": null
+    },
+    "prompt_tokens_details": null,
+    "reasoning_tokens": 0
+  },
+  "usage_consistent_with_response_token_ids": true,
+  "response_count": 1,
+  "runtime_test_plan": [
+    {
+      "after_output_tokens": 2,
+      "mode": "append",
+      "token_ids": [
+        101,
+        102
+      ],
+      "operation_id": "append-cross-page"
+    },
+    {
+      "after_output_tokens": 4,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        104,
+        105
+      ],
+      "operation_id": "probe-page"
+    },
+    {
+      "after_output_tokens": 6,
+      "mode": "sequence_score",
+      "score_kind": "candidate",
+      "token_ids": [
+        108,
+        109
+      ],
+      "candidate_token_ids": [
+        104,
+        105
+      ],
+      "operation_id": "candidate-page"
+    },
+    {
+      "after_output_tokens": 8,
+      "mode": "sequence_score",
+      "token_ids": [
+        106,
+        107
+      ],
+      "score_positions": [
+        0,
+        1
+      ],
+      "operation_id": "sequence-page"
+    },
+    {
+      "after_output_tokens": 10,
+      "mode": "append",
+      "token_ids": [
+        110,
+        111
+      ],
+      "operation_id": "append-repeat-page"
+    }
+  ],
+  "final_after_output_tokens": 24,
+  "plan_override": true,
+  "minimal_prompt": true,
+  "prompt_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    96,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "rid": "e066-controller-f294729cbf3d494fab2615cc1376fce9",
+  "operation_id": "e066-plan-77615447362d4908990367ef25e39a82",
+  "response_id": "e066-controller-f294729cbf3d494fab2615cc1376fce9",
+  "finish_reason": "abort",
+  "text": "",
+  "response_token_ids": [],
+  "sglext_output_token_ids": null,
+  "cognitive_operation_results": null,
+  "usage": {
+    "completion_tokens": 0,
+    "prompt_tokens": 0,
+    "total_tokens": 0,
+    "completion_tokens_details": {
+      "accepted_prediction_tokens": null,
+      "audio_tokens": null,
+      "reasoning_tokens": 0,
+      "rejected_prediction_tokens": null
+    },
+    "prompt_tokens_details": null,
+    "reasoning_tokens": 0
+  },
+  "usage_consistent_with_response_token_ids": true,
+  "response_count": 1,
+  "runtime_test_plan": [
+    {
+      "after_output_tokens": 2,
+      "mode": "append",
+      "token_ids": [
+        101,
+        102
+      ],
+      "operation_id": "append-cross-page"
+    },
+    {
+      "after_output_tokens": 4,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        104,
+        105
+      ],
+      "operation_id": "probe-page"
+    },
+    {
+      "after_output_tokens": 6,
+      "mode": "sequence_score",
+      "score_kind": "candidate",
+      "token_ids": [
+        108,
+        109
+      ],
+      "candidate_token_ids": [
+        104,
+        105
+      ],
+      "operation_id": "candidate-page"
+    },
+    {
+      "after_output_tokens": 8,
+      "mode": "sequence_score",
+      "token_ids": [
+        106,
+        107
+      ],
+      "score_positions": [
+        0,
+        1
+      ],
+      "operation_id": "sequence-page"
+    },
+    {
+      "after_output_tokens": 10,
+      "mode": "append",
+      "token_ids": [
+        110,
+        111
+      ],
+      "operation_id": "append-repeat-page"
+    }
+  ],
+  "final_after_output_tokens": 24,
+  "plan_override": true,
+  "minimal_prompt": true,
+  "prompt_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    96,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901
+  ]
+}
