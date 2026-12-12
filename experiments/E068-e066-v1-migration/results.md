@@ -1,12 +1,15 @@
 # E068 results — E066 cognitive execution chain on SGLang v1.0
 
-**Rollback baseline.** PoC `experiments/M01-v100-v100-compat/source`, branch
-`e067-v1.0-v100-compat`, frozen commit **`f2ec9bb2438a0921ddc9692b68cf265b01cb735e`**,
-annotated tag **`e068-v1.0-v100-frozen`** remains unchanged. Follow-up candidate
-**`2bf07b664842852883c39f9843b9ffb5642cedb3`** is the proposed new freeze; its
-diff from the baseline is `micro_extend_scheduler.py` (+212/−12). The requested
-new frozen tag is NOT created because the fixed-tolerance score suite retains a
-FAIL (details below). Production replacement remains **NO-GO**.
+**Accepted frozen candidate.** PoC `experiments/M01-v100-v100-compat/source`,
+branch `e067-v1.0-v100-compat`, commit
+**`2bf07b664842852883c39f9843b9ffb5642cedb3`**, annotated tag
+**`e068-v1.0-v100-accepted`**. The previous rollback commit
+`f2ec9bb2438a0921ddc9692b68cf265b01cb735e` and tag
+`e068-v1.0-v100-frozen` remain unchanged. User-approved acceptance exception:
+the known penalty-control sample retains its original strict-test FAIL at
+`0.02019310` (exceeds `0.02` by `0.00019310`); the raw result is preserved below.
+The bounded E068 envelope is **ACCEPTED with this explicit exception**;
+production replacement remains **NO-GO**.
 
 ## Contents
 
@@ -76,10 +79,12 @@ nonzero counters; the settled scrape returned to zero, consistent with metric
 sampling lag rather than a leak. Service exit/GPU memory release was not used as
 the resource acceptance criterion.
 
-Because the original penalty-control sample still fails the fixed acceptance
-tolerance, **no new frozen tag is created**. The original rollback tag remains
-unchanged. The earlier focused unit run was 6 passed / 2 reservation tests
-excluded for the frozen API mismatch; no lifecycle matrix was rerun.
+The user explicitly accepts the above penalty-control exception for this
+bounded freeze. Its original oracle verdict remains **FAIL** in the retained
+artifact; neither the fixed `0.02` tolerance nor the 256-token reference was
+changed. With that disclosed exception, E068 is **ACCEPTED** for the stated
+scope and candidate. The earlier focused unit run was 6 passed / 2 reservation
+tests excluded for the frozen API mismatch; no lifecycle matrix was rerun.
 
 ## Environment
 
@@ -336,6 +341,7 @@ OpenAI entrypoint only.
 - `e068-oracle-long-prompt.json`, `e068-oracle-minimal-prompt.json`
 - `e068-divergence.json`, `e068-native-param-controls.json`
 - `e068-final-score-resource-closeout.json` (fixed 256-token score and same-run resource evidence)
+- Accepted PoC candidate: `2bf07b664842852883c39f9843b9ffb5642cedb3`; annotated tag `e068-v1.0-v100-accepted`; rollback tag `e068-v1.0-v100-frozen` preserved.
 - `e068-native-regression.json`, `e068-determinism.json`
 - `e068-diff-v1.0.0-to-frozen.patch.gz` (+ `.stat.txt`),
   `e068-diff-07a200fdb1-to-frozen.patch.gz` (+ `.stat.txt`)
