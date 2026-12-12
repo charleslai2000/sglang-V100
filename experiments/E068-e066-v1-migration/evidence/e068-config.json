@@ -1,0 +1,25 @@
+{
+ "model": "/var/tmp/lfm3",
+ "dtype": "float16",
+ "gpu": "Tesla V100-SXM2-16GB",
+ "server_args": [
+  "--disable-overlap-schedule",
+  "--disable-radix-cache",
+  "--page-size",
+  "1",
+  "--max-running-requests",
+  "8",
+  "--context-length",
+  "36864",
+  "--mem-fraction-static",
+  "0.82",
+  "--attention-backend",
+  "triton",
+  "--sampling-backend",
+  "pytorch",
+  "--return-output-ids",
+  "--return-input-ids"
+ ],
+ "poc_source": "experiments/M01-v100-v100-compat/source (branch e067-v1.0-v100-compat)",
+ "note": "logprob_start_len pinned per request; radix cache off; single request (c1)"
+}
