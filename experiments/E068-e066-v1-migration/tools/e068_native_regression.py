@@ -7,7 +7,7 @@ from pathlib import Path
 
 import requests
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / "experiments/M01-v100-v100-compat/evidence/sglang-greedy-reference.json"
 
 

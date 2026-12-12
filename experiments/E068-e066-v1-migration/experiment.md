@@ -2,8 +2,8 @@
 
 ## Scope
 
-Port the accepted E066 request-local cognitive execution chain to the v1.0
-runtime in `experiments/M01-v100-v100-compat/source` (branch
+Port the accepted E066 request-local cognitive execution chain into the official v1.0
+repository (branch
 `e067-v1.0-v100-compat`) without touching the frozen v0.5 baseline.
 
 Acceptance target: V100, LFM3 FP16, concurrency 1, `--page-size 1`,

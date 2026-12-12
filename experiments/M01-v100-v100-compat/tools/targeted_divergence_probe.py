@@ -13,10 +13,11 @@ import sys
 
 import torch
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
-M01 = os.path.join(ROOT, "experiments/M01-v100-v100-compat")
+M01 = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+ROOT = os.path.abspath(os.path.join(M01, "../.."))
 sys.path.insert(0, os.path.join(ROOT, "python"))
 sys.path.insert(0, os.path.join(ROOT, "experiments/E064b-service-perf/tools"))
+sys.path.insert(0, M01)
 sys.path.insert(0, os.path.join(M01, "tools"))
 
 import bench

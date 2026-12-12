@@ -147,7 +147,7 @@ def main():
             "M01_TL_DISABLE_LEAN": "1" if args.tl_disable_lean_attention else "0",
             "SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK": "1",
             "SGLANG_SKIP_FLASHINFER_VERSION_CHECK": "1",
-            "PYTHONPATH": os.path.join(M01, "source/python")
+            "PYTHONPATH": os.path.join(REPO, "python")
             + ":"
             + os.environ.get("PYTHONPATH", ""),
         }

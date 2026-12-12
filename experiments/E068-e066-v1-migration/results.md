@@ -1,6 +1,6 @@
 # E068 results — E066 cognitive execution chain on SGLang v1.0
 
-**Accepted frozen candidate.** PoC `experiments/M01-v100-v100-compat/source`,
+**Accepted frozen candidate.** Official v1.0 repository,
 branch `e067-v1.0-v100-compat`, commit
 **`2bf07b664842852883c39f9843b9ffb5642cedb3`**, annotated tag
 **`e068-v1.0-v100-accepted`**. The previous rollback commit

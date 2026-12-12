@@ -13,7 +13,7 @@ import sys
 import torch
 
 M01 = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-sys.path.insert(0, os.path.join(M01, "source/python"))
+sys.path.insert(0, os.path.abspath(os.path.join(M01, "../..", "python")))
 
 import triton
 import triton.language as tl

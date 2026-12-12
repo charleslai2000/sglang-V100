@@ -6,7 +6,7 @@
 
 ## 对象与边界
 
-- 对象：`experiments/M01-v100-v100-compat/source`，基于 E068 accepted commit `2bf07b664842852883c39f9843b9ffb5642cedb3` 的未提交实验改动。
+- 对象：正式仓库 `/data/workspace/3rdparty/sglang-1.0`，候选分支 `e067-v1.0-v100-compat`；E068 accepted commit `2bf07b664842852883c39f9843b9ffb5642cedb3`。
 - 硬件/服务：V100 16 GiB，LFM3 FP16，TP=1、PP=1、page size 256、非 overlap、Radix disabled、max running requests=2。
 - 范围：当前单请求认知事务路径；不代表 Radix enabled、批量或生产替换支持。
 
@@ -22,7 +22,7 @@
 - SDK 输出：`evidence/e067-{short,page-boundary,window,pending-abort}-sdk.json`。
 - 服务端逐事务原始日志和 page-ID/mapping 快照保存在 `/data/tmp/e067-candidate-commitorder-tx.jsonl`；汇总指针与判读记录为 `/data/tmp/e067-latest-run-findings.json`。临时日志不是仓库验收物。
 - Oracle：`evidence/e067-score-oracle-window.json`；原生 Decode 对照：`evidence/e067-native-regression.json`。
-- 单元测试：`source/test/registered/unit/managers/test_micro_extend_paged_reservation.py`。
+- 单元测试：`test/registered/unit/managers/test_micro_extend_paged_reservation.py`。
 
 ## 判定要求
 
