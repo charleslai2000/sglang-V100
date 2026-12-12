@@ -46,8 +46,7 @@ elif hasattr(tilelang.PassConfigKey, "TL_ENABLE_FAST_MATH"):
 _USE_KV_UNION_FOR_DIM = 256  # use KV union when dim > this value
 
 
-@tilelang.jit(out_idx=[9], pass_configs=pass_configs)
-def _paged_kernel_func(batch, heads, heads_kv, dim, page_block_size,
+def _paged_kernel_body(batch, heads, heads_kv, dim, page_block_size,
                        max_blocks_per_seq, num_pages, is_causal,
                        sliding_window_size=-1,
                        block_M=32, block_N=128, num_stages=0, threads=256,
@@ -359,6 +358,17 @@ def _paged_kernel_func(batch, heads, heads_kv, dim, page_block_size,
     return main
 
 
+_paged_kernel_func = tilelang.jit(
+    out_idx=[9], pass_configs=pass_configs
+)(_paged_kernel_body)
+# Same prim_func compiled with no result index: the caller owns the output
+# buffer, so a prefill layer writes its attention result in place instead of
+# allocating and copying an [tokens, heads, dim] tensor per layer.
+_paged_kernel_func_inplace = tilelang.jit(
+    out_idx=[], pass_configs=pass_configs
+)(_paged_kernel_body)
+
+
 _KERNEL_CACHE = {}
 
 _BEST_CONFIGS = {
@@ -374,14 +384,18 @@ _BEST_CONFIGS = {
 
 
 def get_paged_kernel(batch, heads, heads_kv, dim, block_size, num_pages,
-                     max_blocks, causal, sliding_window_size=-1):
-    """Return compiled kernel."""
+                     max_blocks, causal, sliding_window_size=-1,
+                     inplace=False):
+    """Return the compiled kernel; ``inplace`` returns the variant that takes
+    the output buffer as its last argument instead of allocating one."""
     cfg = _BEST_CONFIGS.get(dim, dict(block_M=32, block_N=128, threads=256, num_stages=0, num_splits=1))
-    key = (heads, heads_kv, dim, block_size, causal, sliding_window_size,
+    key = (bool(inplace), heads, heads_kv, dim, block_size, causal,
+           sliding_window_size,
            cfg["block_M"], cfg["block_N"], cfg["threads"], cfg["num_stages"], cfg["num_splits"],
            batch, max_blocks, num_pages)
     if key not in _KERNEL_CACHE:
-        kt = _paged_kernel_func(
+        factory = _paged_kernel_func_inplace if inplace else _paged_kernel_func
+        kt = factory(
             batch=batch, heads=heads, heads_kv=heads_kv, dim=dim,
             page_block_size=block_size,
             max_blocks_per_seq=max_blocks,

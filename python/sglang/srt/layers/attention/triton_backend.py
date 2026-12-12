@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from dataclasses import dataclass, field
@@ -49,6 +50,8 @@ from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 from sglang.srt.model_executor.forward_mode import ForwardMode
 from sglang.srt.runtime_context import get_exec, get_parallel, get_schedule, get_spec
 from sglang.srt.speculative.eagle_utils import draft_step_writes
+logger = logging.getLogger(__name__)
+
 from sglang.srt.speculative.spec_utils import (
     draft_kv_indices_buffer_width,
     draft_kv_indices_used_len,
@@ -123,6 +126,35 @@ def logit_capping_mod(logit_capping_method, logit_cap):
         return logit_cap
     else:
         raise ValueError()
+
+
+# ---- M01: E057/E064-B paged prefill for SM70 FP16 FULL extend -------------
+# Off by default; the native Triton extend kernel stays the fallback. The
+# adapter builds one page table and one padding plan per forward from the live
+# request table, then every FULL layer writes its output buffer in place.
+_M01_TL_PREFILL_ENABLED = os.environ.get("SGLANG_TL_PREFILL", "0") == "1"
+_M01_TL_PREFILL_BUCKETS = (1, 2, 4, 8, 16, 32)
+_M01_TL_PREFILL_TABLE_WIDTH = int(
+    os.environ.get("SGLANG_TL_PREFILL_TABLE_WIDTH", "0")
+)
+_M01_TL_PREFILL_DEBUG = os.environ.get("SGLANG_TL_PREFILL_DEBUG", "0") == "1"
+# Sliding-window extend reads only its own window, so it gets the same paged
+# kernel with token-granular pages over the window rail. Default on whenever
+# paged prefill is on; set SGLANG_TL_SWA_EXTEND=0 to compare with Triton.
+_M01_TL_SWA_EXTEND_ENABLED = (
+    os.environ.get("SGLANG_TL_SWA_EXTEND", "1") == "1" and _M01_TL_PREFILL_ENABLED
+)
+# ---- E062: shared-prefix decode (Hydragen) ------------------------------
+# Groups of 8 consecutive decode rows evaluate their common physical prefix
+# once (folding 8 requests x GQA heads into one tile), decode the private
+# suffix with the E061 kernel, and merge both with an FP32 log2-LSE sum.
+_M01_TL_SHARED_ENABLED = (
+    os.environ.get("SGLANG_TL_SHARED_DECODE", "0") == "1"
+    and os.environ.get("SGLANG_TL_DECODE", "0") == "1"
+)
+_M01_TL_SHARE_GROUP = 8
+_M01_TL_SHARED_SORT_LEVELS = 4
+_M01_TL_SHARED_VERIFY = os.environ.get("SGLANG_TL_SHARED_VERIFY", "0") == "1"
 
 
 class WindowRail(msgspec.Struct, kw_only=True):
@@ -278,6 +310,46 @@ class TritonAttnBackend(AttentionBackend):
         self._m01_tl_decode_lut = None
         self._m01_tl_decode_calls = 0
         self._m01_tl_decode_skips = {}
+        # M01 paged prefill (E057 + E064-B). Enabled only for the validated
+        # model/geometry; the page table is rebuilt once per forward.
+        self._m01_spec_algorithm = model_runner.spec_algorithm
+        self._m01_tl_prefill_enabled = (
+            _M01_TL_PREFILL_ENABLED
+            and _is_cuda
+            and torch.cuda.get_device_capability()[0] == 7
+            and getattr(model_runner.model_config.hf_config, "model_type", None)
+            == "lfm3"
+            and self.page_size > 1
+        )
+        self._m01_tl_prefill_disabled = False
+        self._m01_tl_prefill_ctx = None
+        self._m01_tl_prefill_ctx_batch = None
+        self._m01_tl_prefill_table_width = _M01_TL_PREFILL_TABLE_WIDTH or (
+            triton.cdiv(self.req_to_token.shape[1], self.page_size)
+        )
+        self._m01_tl_prefill_tables = {}
+        self._m01_tl_prefill_req_rows = {}
+        self._m01_tl_prefill_totals = {}
+        self._m01_tl_prefill_plans = {}
+        self._m01_tl_prefill_kernels = {}
+        self._m01_tl_prefill_warmed = False
+        self._m01_tl_prefill_calls = 0
+        self._m01_tl_prefill_skips = {}
+        self._m01_tl_swa_enabled = (
+            _M01_TL_SWA_EXTEND_ENABLED and self._m01_tl_prefill_enabled
+        )
+        self._m01_tl_swa_disabled = False
+        self._m01_tl_swa_ctx = None
+        self._m01_tl_swa_tables = {}
+        self._m01_tl_swa_plans = {}
+        self._m01_tl_swa_kernels = {}
+        self._m01_tl_swa_warmed = False
+        self._m01_tl_swa_calls = 0
+        self._m01_tl_shared_enabled = _M01_TL_SHARED_ENABLED
+        self._m01_tl_shared_state = {}
+        self._m01_tl_shared_kernels = {}
+        self._m01_tl_shared_calls = 0
+        self._m01_tl_shared_skips = {}
         self.runner_ids = model_runner.runner_ids
         self.num_draft_tokens = get_spec().speculative_num_draft_tokens
         self.dllm_block_size = (
@@ -488,6 +560,36 @@ class TritonAttnBackend(AttentionBackend):
 
         if self._builds_rails_per_window(model_runner, kv_indptr_buf):
             self.max_window_sub_pools = sys.maxsize
+
+        if self._m01_tl_prefill_enabled:
+            self._m01_tl_prefill_warm_at_init()
+        if self._m01_tl_swa_enabled:
+            self._m01_tl_swa_warm_at_init()
+
+    def _m01_tl_prefill_warm_at_init(self) -> None:
+        """Compile every bucket before serving, never inside a measured forward."""
+        try:
+            target = None
+            for layer_id in self.kv_layers.layer_ids():
+                route = self.kv_layers.layer(layer_id)
+                if (
+                    route.owner
+                    and route.route.sub_pool not in self.window_lengths
+                ):
+                    target = route
+                    break
+            if target is None:
+                self._m01_tl_prefill_disabled = True
+                return
+            key = target.key()
+            heads_kv, dim = key.shape[-2], key.shape[-1]
+            num_pages = key.numel() // (self.page_size * heads_kv * dim)
+            self._m01_tl_prefill_warm_all(
+                self.num_head, heads_kv, dim, num_pages
+            )
+        except BaseException as exc:  # noqa: BLE001 - fall back to native
+            logger.warning("M01 paged prefill disabled at init: %r", exc)
+            self._m01_tl_prefill_disabled = True
 
     def _window_lengths(self, model_runner: ModelRunner) -> Dict[str, int]:
         """Every window rail, by the sub-pool its layers read, with its window; a
@@ -1037,6 +1139,28 @@ class TritonAttnBackend(AttentionBackend):
             self._m01_tl_decode_lut = torch.zeros(
                 (256,), dtype=torch.float16, device=self.device
             )
+        if self._m01_tl_shared_ok(rows) and rows not in self._m01_tl_shared_state:
+            width = self._m01_tl_decode_page_tables[rows].shape[1]
+            groups = rows // _M01_TL_SHARE_GROUP
+            int32 = {"dtype": torch.int32, "device": self.device}
+            self._m01_tl_shared_state[rows] = {
+                "table": torch.zeros((rows, width), **int32),
+                "seq": torch.zeros((rows,), **int32),
+                "order": torch.zeros((rows,), **int32),
+                "inverse": torch.zeros((rows,), **int32),
+                "shared_tokens": torch.zeros((groups,), **int32),
+                "start_pages": torch.zeros((rows,), **int32),
+                "suffix_lens": torch.zeros((rows,), **int32),
+            }
+
+    def _m01_tl_shared_ok(self, rows: int) -> bool:
+        """Whether this batch size uses the grouped shared-prefix decode."""
+        return (
+            self._m01_tl_shared_enabled
+            and rows >= _M01_TL_SHARE_GROUP
+            and rows % _M01_TL_SHARE_GROUP == 0
+            and self.page_size > 1
+        )
 
     def _prepare_m01_tl_decode_metadata_out_graph(
         self, forward_batch: ForwardBatch, *, compile_kernels: bool
@@ -1076,6 +1200,28 @@ class TritonAttnBackend(AttentionBackend):
                 block_m=32,
                 threads=256,
             )[:2]
+        if self._m01_tl_shared_ok(rows) and rows not in self._m01_tl_shared_kernels:
+            from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged_decode import (
+                _min_tokens_per_split,
+            )
+            from sglang.srt.layers.attention.tilelang_fa_v100._kernels_shared_decode import (
+                get_shared_decode_kernels,
+            )
+
+            self._m01_tl_shared_kernels[rows] = get_shared_decode_kernels(
+                batch=rows,
+                group_rows=_M01_TL_SHARE_GROUP,
+                heads=16,
+                heads_kv=heads_kv,
+                dim=dim,
+                page_size=self.page_size,
+                max_blocks=width,
+                num_pages=num_pages,
+                suffix_splits=8,
+                min_tokens_per_split=_min_tokens_per_split(),
+                suffix_block_m=32,
+                suffix_threads=256,
+            )
 
     def init_forward_metadata_in_graph(self, forward_batch: ForwardBatch) -> None:
         # Rebuild the dynamic table from live device metadata inside the graph.
@@ -1107,6 +1253,623 @@ class TritonAttnBackend(AttentionBackend):
                 self.page_size,
                 translated,
             )
+            if self._m01_tl_shared_ok(rows):
+                self._m01_tl_shared_build_metadata(rows)
+
+    def _m01_tl_shared_build_metadata(self, rows: int) -> None:
+        """Pack rows by prefix family and derive the shared/suffix split.
+
+        Runs inside the captured region: every op is fixed-shape and
+        device-side (no ``nonzero``/``tolist``), so the graph replays the
+        grouping against the current page table and sequence lengths.
+        """
+        from sglang.srt.layers.attention.tilelang_fa_v100._kernels_shared_decode import (
+            group_shared_pages,
+        )
+
+        state = self._m01_tl_shared_state[rows]
+        group = _M01_TL_SHARE_GROUP
+        groups = rows // group
+        page = self.page_size
+        table = self._m01_tl_decode_page_tables[rows]
+        seq = self._m01_tl_decode_seq_lens[rows]
+        width = table.shape[1]
+        padded = seq <= 1
+        # Padding must not influence which page offsets separate the batch, so
+        # those rows are compared as row 0 (a device-side select).
+        masked = torch.where(padded[:, None], table[0:1], table)
+        varies = (masked != masked[0:1]).any(dim=0)
+        rank = torch.cumsum(varies.to(torch.int64), dim=0) - 1
+        slot = torch.where(
+            varies & (rank < _M01_TL_SHARED_SORT_LEVELS),
+            rank,
+            torch.full_like(rank, _M01_TL_SHARED_SORT_LEVELS),
+        )
+        levels = torch.zeros(
+            _M01_TL_SHARED_SORT_LEVELS + 1, dtype=torch.int64, device=self.device
+        )
+        levels.scatter_(
+            0, slot, torch.arange(width, dtype=torch.int64, device=self.device)
+        )
+        levels = levels[:_M01_TL_SHARED_SORT_LEVELS]
+        base = int(self._m01_tl_decode_page_tables[rows].numel()) + 1
+        columns = table.index_select(1, levels).to(torch.int64)
+        key = torch.zeros(rows, dtype=torch.int64, device=self.device)
+        for level in range(_M01_TL_SHARED_SORT_LEVELS):
+            key = key * base + columns[:, level]
+        key = torch.where(padded, torch.full_like(key, torch.iinfo(torch.int64).max), key)
+        order = torch.argsort(key, stable=True).to(torch.int32)
+        state["order"].copy_(order)
+        state["inverse"].copy_(torch.argsort(order).to(torch.int32))
+        state["table"].copy_(table.index_select(0, order))
+        state["seq"].copy_(seq.index_select(0, order))
+        shared_pages = group_shared_pages(
+            state["table"], state["seq"], groups, group, page
+        )
+        state["shared_tokens"].copy_(shared_pages * page)
+        per_row = shared_pages.repeat_interleave(group)
+        state["start_pages"].copy_(per_row)
+        state["suffix_lens"].copy_(state["seq"] - per_row * page)
+
+    # ---- M01: paged prefill (E057 kernel + E064-B context) ----------------
+    def _m01_tl_prefill_skip(self, reason: str) -> None:
+        self._m01_tl_prefill_skips[reason] = (
+            self._m01_tl_prefill_skips.get(reason, 0) + 1
+        )
+
+    def _m01_tl_prefill_ready(
+        self, layer, forward_batch, causal, sinks, score_mod, aux_tensors
+    ) -> bool:
+        """Whether this call is a plain causal FULL-layer FP16 extend."""
+        if not self._m01_tl_prefill_enabled or self._m01_tl_prefill_disabled:
+            return False
+        if self.forward_metadata is None or not causal:
+            return False
+        if sinks is not None or score_mod is not None or aux_tensors is not None:
+            return False
+        if not forward_batch.forward_mode.is_extend():
+            return False
+        if getattr(forward_batch, "attn_attend_prefix_cache", False):
+            return False
+        if layer.qk_head_dim != layer.v_head_dim or layer.qk_head_dim != 128:
+            return False
+        if getattr(layer, "sliding_window_size", None) not in (None, -1):
+            return False
+        spec = self._m01_spec_algorithm
+        if spec is not None and not spec.is_none():
+            return False
+        route = self.kv_layers.layer(layer.layer_id)
+        # The page table is built from the request's own token ids, which only
+        # name this layer's slots when the layer owns the full sub-pool.
+        if not route.owner or route.route.sub_pool in self.window_lengths:
+            return False
+        if getattr(self.forward_metadata, "custom_mask", None) is not None:
+            return False
+        if getattr(self.forward_metadata, "mask_indptr", None) is not None:
+            return False
+        if (
+            forward_batch.extend_prefix_lens_cpu is None
+            or forward_batch.extend_seq_lens_cpu is None
+        ):
+            self._m01_tl_prefill_skip("no-host-lens")
+            return False
+        key = route.key()
+        if key.dtype != torch.float16 or key.element_size() != 2:
+            self._m01_tl_prefill_skip("dtype")
+            return False
+        return True
+
+    def _m01_tl_prefill_buffers(self, bucket: int):
+        table = self._m01_tl_prefill_tables.get(bucket)
+        if table is None:
+            device = self.req_to_token.device
+            table = torch.zeros(
+                (bucket, self._m01_tl_prefill_table_width),
+                dtype=torch.int32,
+                device=device,
+            )
+            self._m01_tl_prefill_tables[bucket] = table
+            self._m01_tl_prefill_req_rows[bucket] = torch.zeros(
+                (bucket,), dtype=torch.int64, device=device
+            )
+            self._m01_tl_prefill_totals[bucket] = torch.zeros(
+                (bucket,), dtype=torch.int32, device=device
+            )
+            self._m01_tl_prefill_plans[bucket] = (
+                torch.zeros(2, bucket, dtype=torch.int32, device=device),
+                torch.zeros(bucket + 1, dtype=torch.int32, device=device),
+                torch.empty(2, bucket, dtype=torch.int32, pin_memory=True),
+                torch.empty(bucket + 1, dtype=torch.int32, pin_memory=True),
+            )
+        return (
+            table,
+            self._m01_tl_prefill_req_rows[bucket],
+            self._m01_tl_prefill_totals[bucket],
+            self._m01_tl_prefill_plans[bucket],
+        )
+
+    def _m01_tl_prefill_build_ctx(self, layer, forward_batch):
+        """Page table + padding plan for this forward, built once.
+
+        The page table comes from a device-side builder over the live request
+        table (same translation the decode path uses); the padding plan comes
+        from the host sequence-length lists, so no per-forward readback or
+        per-layer metadata work is needed.
+        """
+        bs = forward_batch.batch_size
+        bucket = next(
+            (b for b in _M01_TL_PREFILL_BUCKETS if b >= bs), None
+        )
+        if bucket is None:
+            return None
+        table, req_rows, totals, (plan_dev, qsl_dev, plan_host, qsl_host) = (
+            self._m01_tl_prefill_buffers(bucket)
+        )
+
+        from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged_decode import (
+            build_decode_page_table,
+        )
+
+        space = self.runner_ids.space(IdSpaceKind.FULL)
+        if space is not None:
+            space.read_mapping()
+        translated = space is not None and space.read_v2p is not None
+        req_rows[:bs].copy_(forward_batch.req_pool_indices[:bs])
+        totals[:].zero_()
+        totals[:bs].copy_(
+            torch.tensor(
+                [
+                    int(prefix) + int(extend)
+                    for prefix, extend in zip(
+                        forward_batch.extend_prefix_lens_cpu[:bs],
+                        forward_batch.extend_seq_lens_cpu[:bs],
+                    )
+                ],
+                dtype=torch.int32,
+                device=table.device,
+            )
+        )
+        build_decode_page_table(
+            self.req_to_token,
+            req_rows,
+            totals,
+            space.read_v2p if translated else None,
+            table,
+            totals,
+            self.page_size,
+            translated,
+        )
+
+        prefix_lens = [int(x) for x in forward_batch.extend_prefix_lens_cpu[:bs]]
+        extend_lens = [int(x) for x in forward_batch.extend_seq_lens_cpu[:bs]]
+        qsl = [0] * (bucket + 1)
+        plan = [0] * (2 * bucket)
+        acc = 0
+        for index in range(bs):
+            acc += extend_lens[index]
+            qsl[index + 1] = acc
+            plan[index] = prefix_lens[index] + extend_lens[index]
+            plan[bucket + index] = prefix_lens[index]
+        for index in range(bs, bucket + 1):
+            qsl[index] = acc
+        plan_host.copy_(torch.tensor(plan, dtype=torch.int32).view(2, bucket))
+        qsl_host.copy_(torch.tensor(qsl, dtype=torch.int32))
+        plan_dev.copy_(plan_host, non_blocking=True)
+        qsl_dev.copy_(qsl_host, non_blocking=True)
+
+        key = self.kv_layers.layer(layer.layer_id).key()
+        heads_kv, dim = key.shape[-2], key.shape[-1]
+        num_pages = key.numel() // (self.page_size * heads_kv * dim)
+        heads = layer.tp_q_head_num
+        if not self._m01_tl_prefill_warmed:
+            self._m01_tl_prefill_warm_all(heads, heads_kv, dim, num_pages)
+        return (
+            heads,
+            dim,
+            heads_kv,
+            num_pages,
+            table,
+            totals,
+            qsl_dev,
+            plan_dev[0],
+            plan_dev[1],
+        )
+
+    def _m01_tl_prefill_warm_all(self, heads, heads_kv, dim, num_pages) -> None:
+        """Compile every batch bucket once so steady state never recompiles."""
+        from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged import (
+            get_paged_kernel,
+        )
+
+        for bucket in _M01_TL_PREFILL_BUCKETS:
+            get_paged_kernel(
+                batch=bucket,
+                heads=heads,
+                heads_kv=heads_kv,
+                dim=dim,
+                block_size=self.page_size,
+                num_pages=num_pages,
+                max_blocks=self._m01_tl_prefill_table_width,
+                causal=True,
+                inplace=True,
+            )
+        self._m01_tl_prefill_warmed = True
+
+    def _m01_tl_prefill_forward(self, q, layer, forward_batch, o) -> bool:
+        if (
+            self._m01_tl_prefill_ctx is None
+            or self._m01_tl_prefill_ctx_batch is not forward_batch
+        ):
+            ctx = self._m01_tl_prefill_build_ctx(layer, forward_batch)
+            if ctx is None:
+                return False
+            self._m01_tl_prefill_ctx = ctx
+            self._m01_tl_prefill_ctx_batch = forward_batch
+        (
+            heads,
+            dim,
+            heads_kv,
+            num_pages,
+            table,
+            seq,
+            qsl,
+            totals,
+            prefixes,
+        ) = self._m01_tl_prefill_ctx
+        if layer.tp_q_head_num != heads:
+            return False
+        from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged import (
+            get_paged_kernel,
+        )
+
+        key_buf = self.kv_layers.read(layer.layer_id).key()
+        value_buf = self.kv_layers.read(layer.layer_id).value()
+        if key_buf.dtype != torch.float16 or value_buf.dtype != torch.float16:
+            return False
+        k4 = key_buf.view(num_pages, self.page_size, heads_kv, dim)
+        v4 = value_buf.view(num_pages, self.page_size, heads_kv, dim)
+        cache_key = (table.shape[0], heads, heads_kv, dim, num_pages)
+        kernel = self._m01_tl_prefill_kernels.get(cache_key)
+        if kernel is None:
+            kernel = get_paged_kernel(
+                batch=table.shape[0],
+                heads=heads,
+                heads_kv=heads_kv,
+                dim=dim,
+                block_size=self.page_size,
+                num_pages=num_pages,
+                max_blocks=table.shape[1],
+                causal=True,
+                inplace=True,
+            )
+            self._m01_tl_prefill_kernels[cache_key] = kernel
+        out3 = o.view(-1, heads, dim)
+        if not out3.is_contiguous():
+            return False
+        # The fused QKV split hands this backend a strided Q view (row stride
+        # includes K/V); the kernel's declared layout is contiguous.
+        q3 = q.view(-1, heads, dim)
+        if not q3.is_contiguous():
+            q3 = q3.contiguous()
+        kernel(
+            q3,
+            k4,
+            v4,
+            table,
+            seq,
+            qsl,
+            prefixes,
+            int(self.forward_metadata.max_extend_len),
+            layer.scaling,
+            out3,
+        )
+        self._m01_tl_prefill_calls += 1
+        if _M01_TL_PREFILL_DEBUG and (
+            self._m01_tl_prefill_calls == 1
+            or self._m01_tl_prefill_calls % 64 == 0
+        ):
+            logger.warning(
+                "M01_TL_PREFILL calls=%d skips=%s",
+                self._m01_tl_prefill_calls,
+                self._m01_tl_prefill_skips,
+            )
+        return True
+
+    # ---- M01: paged SWA extend over the window rail ------------------------
+    def _m01_tl_swa_window(self, layer) -> int:
+        window = getattr(layer, "sliding_window_size", None)
+        return int(window) if window is not None and window > 0 else 0
+
+    def _m01_tl_swa_table_width(self, layer) -> int:
+        chunk = 0
+        try:
+            chunk = int(getattr(get_schedule(), "chunked_prefill_size", 0) or 0)
+        except Exception:  # noqa: BLE001 - schedule may be absent in tests
+            chunk = 0
+        if chunk <= 0:
+            chunk = 2048
+        return self._m01_tl_swa_window(layer) - 1 + chunk + 1
+
+    def _m01_tl_swa_ready(
+        self, layer, forward_batch, causal, sinks, score_mod, aux_tensors
+    ) -> bool:
+        if not self._m01_tl_swa_enabled or self._m01_tl_swa_disabled:
+            return False
+        if self.forward_metadata is None or not causal:
+            return False
+        if sinks is not None or score_mod is not None or aux_tensors is not None:
+            return False
+        if not forward_batch.forward_mode.is_extend():
+            return False
+        if self._m01_tl_swa_window(layer) == 0:
+            return False
+        if layer.qk_head_dim != layer.v_head_dim or layer.qk_head_dim != 128:
+            return False
+        spec = self._m01_spec_algorithm
+        if spec is not None and not spec.is_none():
+            return False
+        if getattr(self.forward_metadata, "custom_mask", None) is not None:
+            return False
+        if getattr(self.forward_metadata, "mask_indptr", None) is not None:
+            return False
+        if (
+            forward_batch.extend_prefix_lens_cpu is None
+            or forward_batch.extend_seq_lens_cpu is None
+        ):
+            return False
+        rail = self._window_rail_of(layer)
+        if (
+            rail is None
+            or rail.kv_indices is None
+            or rail.out_cache_loc is None
+        ):
+            return False
+        key = self.kv_layers.layer(layer.layer_id).key()
+        if key.dtype != torch.float16 or key.element_size() != 2:
+            return False
+        return True
+
+    def _m01_tl_swa_buffers(self, bucket: int, width: int):
+        key = (bucket, width)
+        buffers = self._m01_tl_swa_tables.get(key)
+        if buffers is None:
+            device = self.req_to_token.device
+            plan_dev = torch.zeros(2, bucket, dtype=torch.int32, device=device)
+            qsl_dev = torch.zeros(bucket + 1, dtype=torch.int32, device=device)
+            plan_host = torch.empty(2, bucket, dtype=torch.int32, pin_memory=True)
+            qsl_host = torch.empty(bucket + 1, dtype=torch.int32, pin_memory=True)
+            buffers = (
+                torch.zeros((bucket, width), dtype=torch.int32, device=device),
+                plan_dev,
+                qsl_dev,
+                plan_host,
+                qsl_host,
+            )
+            self._m01_tl_swa_tables[key] = buffers
+        return buffers
+
+    def _m01_tl_swa_build_ctx(self, layer, forward_batch):
+        """One token-granular page table over the window rail, per forward.
+
+        The rail already lists the request's prefix window slots in position
+        order and the new tokens' write ids; concatenating them gives the exact
+        key order the kernel needs, so no alignment or contiguity assumption is
+        made about the SWA pool.
+        """
+        rail = self._window_rail_of(layer)
+        if rail is None:
+            return None
+        window = self._m01_tl_swa_window(layer)
+        bs = forward_batch.batch_size
+        bucket = next((b for b in _M01_TL_PREFILL_BUCKETS if b >= bs), None)
+        if bucket is None:
+            return None
+        width = self._m01_tl_swa_table_width(layer)
+        pref = [int(x) for x in forward_batch.extend_prefix_lens_cpu[:bs]]
+        ext = [int(x) for x in forward_batch.extend_seq_lens_cpu[:bs]]
+        total = [p + e for p, e in zip(pref, ext)]
+        # Rail positions: the last min(prefix, window) prefix slots, then the
+        # batch's new tokens, which the window rail writes in query order.
+        rail_lens = [min(p, window) for p in pref]
+        rail_start = [p - n for p, n in zip(pref, rail_lens)]
+        first = [max(0, p - (window - 1)) for p in pref]
+        rail_read = [t - f for t, f in zip(total, first)]
+        if max(rail_read) > width:
+            return None
+        table, plan_dev, qsl_dev, plan_host, qsl_host = (
+            self._m01_tl_swa_buffers(bucket, width)
+        )
+
+        import numpy as np
+
+        rail_base = np.concatenate(([0], np.cumsum(rail_lens))).astype(np.int64)
+        qsl_np = np.concatenate(([0], np.cumsum(ext))).astype(np.int64)
+        flat_len = len(rail.kv_indices)
+        src_parts = []
+        dst_parts = []
+        for row in range(bs):
+            skip = first[row] - rail_start[row]
+            prefix_n = pref[row] - first[row]
+            if prefix_n > 0:
+                start = int(rail_base[row] + skip)
+                src_parts.append(np.arange(start, start + prefix_n, dtype=np.int64))
+                dst_parts.append(
+                    np.arange(row * width, row * width + prefix_n, dtype=np.int64)
+                )
+            if ext[row] > 0:
+                start = int(flat_len + qsl_np[row])
+                src_parts.append(np.arange(start, start + ext[row], dtype=np.int64))
+                dst_parts.append(
+                    np.arange(
+                        row * width + prefix_n,
+                        row * width + prefix_n + ext[row],
+                        dtype=np.int64,
+                    )
+                )
+        if src_parts:
+            src = torch.from_numpy(np.concatenate(src_parts)).to(
+                table.device, non_blocking=False
+            )
+            dst = torch.from_numpy(np.concatenate(dst_parts)).to(
+                table.device, non_blocking=False
+            )
+            slots = torch.cat((rail.kv_indices, rail.out_cache_loc))
+            table.view(-1).index_copy_(
+                0, dst, slots.index_select(0, src).to(torch.int32)
+            )
+
+        plan = [0] * (2 * bucket)
+        qsl = [0] * (bucket + 1)
+        acc = 0
+        for row in range(bs):
+            acc += ext[row]
+            qsl[row + 1] = acc
+            plan[row] = rail_read[row]
+            plan[bucket + row] = rail_read[row] - ext[row]
+        for row in range(bs, bucket + 1):
+            qsl[row] = acc
+        plan_host.copy_(torch.tensor(plan, dtype=torch.int32).view(2, bucket))
+        qsl_host.copy_(torch.tensor(qsl, dtype=torch.int32))
+        plan_dev.copy_(plan_host, non_blocking=True)
+        qsl_dev.copy_(qsl_host, non_blocking=True)
+        return (
+            bucket,
+            width,
+            table,
+            plan_dev[0],
+            plan_dev[1],
+            qsl_dev,
+            max(ext) if ext else 0,
+        )
+
+    def _m01_tl_swa_forward(self, q, layer, forward_batch, o) -> bool:
+        import time as _time
+
+        debug = _M01_TL_PREFILL_DEBUG and self._m01_tl_swa_calls < 8
+        t0 = _time.perf_counter() if debug else 0.0
+        cached = self._m01_tl_swa_ctx
+        window = self._m01_tl_swa_window(layer)
+        built = False
+        if (
+            cached is None
+            or cached[0] is not forward_batch
+            or cached[1] != window
+        ):
+            ctx = self._m01_tl_swa_build_ctx(layer, forward_batch)
+            if ctx is None:
+                return False
+            self._m01_tl_swa_ctx = (forward_batch, window, ctx)
+            built = True
+        else:
+            ctx = cached[2]
+        bucket, width, table, seq, prefixes, qsl, max_tokens = ctx
+        from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged import (
+            get_paged_kernel,
+        )
+
+        heads = layer.tp_q_head_num
+        dim = layer.qk_head_dim
+        heads_kv = key_heads = layer.tp_k_head_num
+        key_buf = self.kv_layers.read(layer.layer_id).key()
+        value_buf = self.kv_layers.read(layer.layer_id).value()
+        if key_buf.dtype != torch.float16 or value_buf.dtype != torch.float16:
+            return False
+        num_tokens = key_buf.shape[0]
+        # page_block_size=1: each table entry is one token slot of the SWA pool,
+        # which is exactly what the rail carries.
+        k4 = key_buf.view(num_tokens, 1, heads_kv, dim)
+        v4 = value_buf.view(num_tokens, 1, heads_kv, dim)
+        # The rail is the window's keys in position order, so the kernel's own
+        # sliding-window mask (anchored at the query's rail position) keeps each
+        # query to its live window and never reads a freed/rotated slot.
+        sliding = max(0, self._m01_tl_swa_window(layer) - 1)
+        cache_key = (bucket, heads, heads_kv, dim, num_tokens, width, sliding)
+        kernel = self._m01_tl_swa_kernels.get(cache_key)
+        if kernel is None:
+            kernel = get_paged_kernel(
+                batch=bucket,
+                heads=heads,
+                heads_kv=heads_kv,
+                dim=dim,
+                block_size=1,
+                num_pages=num_tokens,
+                max_blocks=width,
+                causal=True,
+                sliding_window_size=sliding,
+                inplace=True,
+            )
+            self._m01_tl_swa_kernels[cache_key] = kernel
+        out3 = o.view(-1, heads, layer.v_head_dim)
+        if not out3.is_contiguous():
+            return False
+        q3 = q.view(-1, heads, dim)
+        if not q3.is_contiguous():
+            q3 = q3.contiguous()
+        if debug:
+            torch.cuda.synchronize()
+            t1 = _time.perf_counter()
+        kernel(
+            q3,
+            k4,
+            v4,
+            table,
+            seq,
+            qsl,
+            prefixes,
+            int(max_tokens),
+            layer.scaling,
+            out3,
+        )
+        self._m01_tl_swa_calls += 1
+        if debug:
+            torch.cuda.synchronize()
+            logger.warning(
+                "M01_TL_SWA call=%d layer=%d bucket=%d built=%s rows=%d width=%d "
+                "build_ms=%.1f kernel_ms=%.1f",
+                self._m01_tl_swa_calls, layer.layer_id, bucket, built,
+                int(q3.shape[0]), width,
+                ((t1 - t0) * 1e3) if built else 0.0,
+                (_time.perf_counter() - t1) * 1e3,
+            )
+        return True
+
+    def _m01_tl_swa_warm_at_init(self) -> None:
+        try:
+            target = None
+            for layer_id in self.kv_layers.layer_ids():
+                route = self.kv_layers.layer(layer_id)
+                if route.route.sub_pool in self.window_lengths:
+                    target = route
+                    break
+            if target is None:
+                self._m01_tl_swa_disabled = True
+                return
+            key = target.key()
+            heads_kv, dim = key.shape[-2], key.shape[-1]
+            num_tokens = key.shape[0]
+            from sglang.srt.layers.attention.tilelang_fa_v100._kernels_paged import (
+                get_paged_kernel,
+            )
+
+            window = int(self.window_lengths[target.route.sub_pool])
+            width = window - 1 + 2048 + 1
+            for bucket in _M01_TL_PREFILL_BUCKETS:
+                get_paged_kernel(
+                    batch=bucket,
+                    heads=self.num_head,
+                    heads_kv=heads_kv,
+                    dim=dim,
+                    block_size=1,
+                    num_pages=num_tokens,
+                    max_blocks=width,
+                    causal=True,
+                    sliding_window_size=max(0, window - 1),
+                    inplace=True,
+                )
+            self._m01_tl_swa_warmed = True
+        except BaseException as exc:  # noqa: BLE001 - fall back to Triton
+            logger.warning("M01 paged SWA extend disabled at init: %r", exc)
+            self._m01_tl_swa_disabled = True
 
     def _fill_cuda_graph_window_out_cache_locs(
         self, forward_batch: ForwardBatch, in_capture: bool = False
@@ -2172,6 +2935,16 @@ class TritonAttnBackend(AttentionBackend):
         ):
             return o
 
+        if self._m01_tl_prefill_ready(
+            layer, forward_batch, causal, sinks, score_mod, aux_tensors
+        ) and self._m01_tl_prefill_forward(q, layer, forward_batch, o):
+            return o
+
+        if self._m01_tl_swa_ready(
+            layer, forward_batch, causal, sinks, score_mod, aux_tensors
+        ) and self._m01_tl_swa_forward(q, layer, forward_batch, o):
+            return o
+
         self._forward_extend_kernel(
             layer,
             q.view(-1, layer.tp_q_head_num, layer.qk_head_dim),
@@ -2641,6 +3414,8 @@ class TritonAttnBackend(AttentionBackend):
 
         if self.page_size <= 1 or rows not in self._m01_tl_decode_page_tables:
             return False
+        if self._m01_tl_shared_ok(rows) and rows in self._m01_tl_shared_state:
+            return self._m01_tl_shared_forward(q, o, layer, rows)
 
         pool_view = self.kv_layers.read(layer.layer_id)
         k_buf, v_buf = pool_view.key(), pool_view.value()
@@ -2708,6 +3483,134 @@ class TritonAttnBackend(AttentionBackend):
                 flush=True,
             )
         return True
+
+    def _m01_tl_shared_forward(self, q, o, layer, rows: int) -> bool:
+        """E062: grouped shared prefix + private suffix + FP32 LSE merge.
+
+        The prefix range is evaluated once per 8-row family (8 requests x GQA
+        heads folded into one tile), each row decodes only its own suffix with
+        the E061 kernel, and both partials are combined with an exact log2-LSE
+        sum. Everything reads the in-graph packed table, so replay follows the
+        live page table and sequence lengths.
+        """
+        page = self.page_size
+        pool_view = self.kv_layers.read(layer.layer_id)
+        k_buf, v_buf = pool_view.key(), pool_view.value()
+        heads, heads_kv, dim = (
+            layer.tp_q_head_num,
+            layer.tp_k_head_num,
+            layer.qk_head_dim,
+        )
+        if (heads, heads_kv, dim) != (16, 4, 128):
+            return False
+        if k_buf.dtype != torch.float16 or v_buf.dtype != torch.float16:
+            return False
+        num_pages = k_buf.numel() // (page * heads_kv * dim)
+        if k_buf.numel() % (page * heads_kv * dim) != 0:
+            return False
+        if tuple(k_buf.shape) != (num_pages * page, heads_kv, dim):
+            return False
+        if tuple(v_buf.shape) != (num_pages * page, heads_kv, dim):
+            return False
+        if k_buf.stride(-1) != 1 or v_buf.stride(-1) != 1:
+            return False
+        kernels = self._m01_tl_shared_kernels.get(rows)
+        if kernels is None:
+            return False
+        prefix, suffix, merge = kernels
+        state = self._m01_tl_shared_state[rows]
+        table = state["table"]
+        shared_tokens = state["shared_tokens"]
+        suffix_lens = state["suffix_lens"]
+        start_tokens = state["start_pages"] * page
+        order = state["order"]
+        if self._m01_tl_decode_lut is None:
+            self._m01_tl_decode_lut = torch.zeros(
+                (256,), dtype=torch.float16, device=self.device
+            )
+        k4 = k_buf.view(num_pages, page, heads_kv, dim)
+        v4 = v_buf.view(num_pages, page, heads_kv, dim)
+        # The fused QKV view is strided (row stride 3x the head width).
+        q3 = q.view(rows, heads, dim).contiguous()
+        q_packed = q3.index_select(0, order)
+        scale = float(layer.scaling)
+        prefix_o, prefix_lse = prefix(q_packed, k4, v4, table, shared_tokens, scale)
+        suffix_o, suffix_lse = suffix(
+            q_packed,
+            k4,
+            v4,
+            self._m01_tl_decode_lut,
+            table,
+            suffix_lens,
+            start_tokens,
+            scale,
+            1.0,
+            1.0,
+        )
+        out = merge(
+            prefix_o, prefix_lse, suffix_o, suffix_lse, suffix_lens, shared_tokens
+        )
+        out = out.index_select(0, state["inverse"])
+        if (
+            _M01_TL_SHARED_VERIFY
+            and self._m01_tl_shared_calls < 24
+            and not torch.cuda.is_current_stream_capturing()
+        ):
+            self._m01_tl_shared_verify(q3, out, layer, rows)
+        o.view(rows, heads, dim).copy_(out)
+        self._m01_tl_shared_calls += 1
+        if self._m01_tl_shared_calls == 1:
+            print(
+                f"M01_TL_SHARED_ACTIVE rows={rows} groups={rows // _M01_TL_SHARE_GROUP}"
+                f" heads={heads} kv_heads={heads_kv} dim={dim} page={page}",
+                flush=True,
+            )
+        return True
+
+    def _m01_tl_shared_verify(self, q3, out, layer, rows: int) -> None:
+        """Debug-only: compare the merged result with the plain E061 kernel."""
+        page = self.page_size
+        heads, heads_kv, dim = (
+            layer.tp_q_head_num,
+            layer.tp_k_head_num,
+            layer.qk_head_dim,
+        )
+        pool_view = self.kv_layers.read(layer.layer_id)
+        k_buf, v_buf = pool_view.key(), pool_view.value()
+        num_pages = k_buf.numel() // (page * heads_kv * dim)
+        base = self._m01_tl_decode_kernels.get(
+            (
+                rows,
+                16,
+                heads_kv,
+                dim,
+                self.page_size,
+                num_pages,
+                self._m01_tl_decode_page_tables[rows].shape[1],
+            )
+        )
+        if base is None:
+            return
+        partial, combine = base
+        lut = torch.zeros((256,), dtype=torch.float16, device=q3.device)
+        k4 = k_buf.view(num_pages, page, heads_kv, dim)
+        v4 = v_buf.view(num_pages, page, heads_kv, dim)
+        table = self._m01_tl_decode_page_tables[rows]
+        seq = self._m01_tl_decode_seq_lens[rows]
+        kv_start = self._m01_tl_decode_kv_starts[rows]
+        partial_o, partial_lse = partial(
+            q3, k4, v4, lut, table, seq, kv_start, float(layer.scaling), 1.0, 1.0
+        )
+        ref = combine(partial_o, partial_lse, seq)[:rows]
+        delta = (out.float() - ref.float()).abs()
+        state = self._m01_tl_shared_state[rows]
+        print(
+            f"M01_TL_SHARED_VERIFY layer={layer.layer_id} rows={rows} "
+            f"max={float(delta.max()):.3e} mean={float(delta.mean()):.3e} "
+            f"shared={state['shared_tokens'].tolist()} "
+            f"suffix={state['suffix_lens'].tolist()}",
+            flush=True,
+        )
 
     def forward_decode(
         self,
