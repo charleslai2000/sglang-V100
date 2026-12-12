@@ -1,19 +1,23 @@
 # E068 results — E066 cognitive execution chain on SGLang v1.0
 
-**Frozen candidate.** PoC `experiments/M01-v100-v100-compat/source`, branch
-`e067-v1.0-v100-compat`, commit **`f2ec9bb2438a0921ddc9692b68cf265b01cb735e`**,
-annotated tag **`e068-v1.0-v100-frozen`** (parent chain `v1.0.0` →
-`07a200fdb1` → candidate). Root repo `v100-harness` records the evidence and the
-submodule gitlink.
+**Rollback baseline.** PoC `experiments/M01-v100-v100-compat/source`, branch
+`e067-v1.0-v100-compat`, frozen commit **`f2ec9bb2438a0921ddc9692b68cf265b01cb735e`**,
+annotated tag **`e068-v1.0-v100-frozen`** remains unchanged. The sampler-history WIP
+candidate is **`2bf07b664842852883c39f9843b9ffb5642cedb3`**, pushed on the same branch;
+its complete diff from `f2ec9bb243` is one file, `micro_extend_scheduler.py`
+(+212/−12). No new tag was created.
 
-Verdict on the stated envelope: **GO for the execution-chain migration**;
-production replacement remains **NO-GO** (limits below). This round added the
-score oracle, located the long-context divergence, and fixed one resume-path
-defect; the 17-case lifecycle result stands and was re-run on the frozen commit.
+The original execution-chain result remains GO only in its stated envelope;
+production replacement remains **NO-GO**. This bounded follow-up specifically
+fixes resume sampling-state history and isolates cognitive scoring from sampler
+preprocessing. The WIP runtime checks passed for repeated-token history and normal
+service operations; the preserved strict score-control exceedance remains a known
+qualification, not a pass.
 
 ## Contents
 
 - [Environment](#environment)
+- [Sampler-history follow-up](#sampler-history-follow-up)
 - [What the migration reuses](#what-the-migration-reuses)
 - [Code changes](#code-changes)
 - [Lifecycle matrix](#lifecycle-matrix)
@@ -27,6 +31,44 @@ defect; the 17-case lifecycle result stands and was re-run on the frozen commit.
 - [Bugs found and fixed](#bugs-found-and-fixed)
 - [Limits](#limits)
 - [Evidence](#evidence)
+
+## Sampler-history follow-up
+
+The follow-up uses `forward_batch_generation(is_verify=True)` for cognitive
+forwards, leaving Probe/Score on pre-sampling logits and running the main request's
+native sampler only after Append Commit. On resume, the temporary native
+`SamplingBatchInfo` is seeded from consumed generated output tokens; the main
+request's pending Decode token remains unconsumed and is stashed for the normal
+Decode path. Commit incorporates that pending token and committed deterministic
+Append IDs once, then samples terminal logits with the same request sampling
+state. Discard leaves the main request and its pending token unchanged.
+
+Runtime evidence (`/var/tmp/e068-whitebox-all-tx.jsonl`, service commit
+`2bf07b6648`): an 8-token run with repeated Append IDs `[101,101]`, Probe/Discard,
+then `[101,102]` completed. At every pause, commit, and discard, the set of IDs in
+the native repetition accumulator exactly matched the formal consumed output
+history; repeated 101 remained represented once as required by repetition
+penalty semantics. The pending token persisted through Discard and was consumed
+on the subsequent normal Decode. A standard 12-token service plan also completed
+Append, Probe, CandidateScore, SequenceScore, and final Append with usage equal
+to returned output length. Exact SDK scores were captured in
+`/var/tmp/e068-whitebox-standard-committed.json`; this follow-up did not rerun the
+fixed 256-token teacher-forcing comparison, so no new numeric delta is claimed.
+
+The pre-existing strict penalty-control artifact
+`evidence/e068-score-oracle-penalty.json` remains unchanged: max delta
+`0.0201931` exceeds the fixed `0.02` threshold. It remains a failure against the
+256-token reference (within previously observed chunk-size spread), not an
+unqualified pass. No tolerance or oracle was changed. The targeted unit run
+reported 6 passed and 2 reservation tests deselected because the existing frozen
+`TemporaryKVReservation` API rejects `req_pool_index`; a broader collection was
+not used as acceptance evidence. Python compile and `git diff --check` passed.
+
+GPU resource check after the two SDK runs: `num_running_reqs=0`,
+`num_queue_reqs=0`, but `token_usage=0.12` (not zero); GPU memory was 15,223 MiB
+while the service was live. Service shutdown returned GPU usage to 0 MiB. Thus
+request work is idle and process cleanup is verified, but this follow-up does not
+claim a zero token-pool usage invariant.
 
 ## Environment
 
