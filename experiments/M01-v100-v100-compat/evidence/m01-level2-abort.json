@@ -1,7 +1,0 @@
-{
-  "status": 200,
-  "first": "data: {\"text\":\" \\n\\n\",\"output_ids\":[64019],\"meta_info\":{\"id\":\"m01-abort-1796700179257483031\",\"finish_reason\":null,\"prompt_tokens\":12,\"weight_version\":\"default\",\"num_retractions\":0,\"reasoning_tokens\":0,\"completion_tokens\":1,\"cached_tokens\":0,\"cached_tokens_details\":null,\"dp_rank\":null,\"response_sent_to_client_ts\":1796700179.3642414}}",
-  "abort_status": 200,
-  "abort_body": "",
-  "alive": false
-}

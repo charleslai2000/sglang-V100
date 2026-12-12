@@ -1,3 +1,0 @@
-Filesystem      Size  Used Avail Use% Mounted on
-/dev/sda2        48G   43G  2.7G  95% /
-/dev/sdb        100G   95G  5.7G  95% /data
