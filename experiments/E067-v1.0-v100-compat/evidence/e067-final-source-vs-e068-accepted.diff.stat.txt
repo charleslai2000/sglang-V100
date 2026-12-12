@@ -1,0 +1,6 @@
+ python/sglang/srt/managers/micro_extend.py         | 167 ++++++++++++-
+ .../sglang/srt/managers/micro_extend_scheduler.py  | 265 ++++++++++++++++++---
+ python/sglang/srt/managers/scheduler.py            |   5 +
+ .../scheduler_components/invariant_checker.py      |  35 +++
+ .../test_micro_extend_paged_reservation.py         | 152 ++++++++++++
+ 5 files changed, 575 insertions(+), 49 deletions(-)
