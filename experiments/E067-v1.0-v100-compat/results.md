@@ -1,5 +1,13 @@
 # E067 结果：v1.0 V100 分页 Micro-Extend 所有权
 
+## 2026-12-12 最新候选复验
+
+- 在 Commit 顺序修订后的候选源码上，V100 LFM3 FP16、page=256、TP1/PP1、非 overlap、Radix disabled、strict BUSY memory check=true 的完整 SDK 矩阵运行至 `ALL_SDK_CASES_COMPLETED`。34 条 transaction 记录：pending 17、commit 6、discard 8、aborted 3；服务日志未匹配到 Scheduler fatal、Full/Window Pool Mem Leak、StateCheckError 或 AssertionError。原始日志在 `/data/tmp/e067-candidate-commitorder-{tx.jsonl,server.log}`，汇总在 `/data/tmp/e067-latest-run-findings.json`。
+- 实际跨页 Append/Commit span `[4096,4099)`，reservation FULL page `4352`→SWA page `1`；committed length `4096→4099`，reservation owned `true→false`。真实 Probe Discard span `[4096,4098)` 保持 committed `4096`，记录 FULL page `4352`→SWA page `7`。跨页 Abort 两次记录 page `4352` 对应 SWA page `4`/`8`，均 `finish_reason=abort`、无 completion token、committed length保持 `4096`。这些 tuple 是 live reservation 快照，不是物理页映射释放后的逐值恢复证明。
+- 矩阵完成并等待 native retire 后，Prometheus usage 的 token/FULL/window/SWA/Mamba 均为 `0.0`；FULL/window available capacity 分别为 `790528/4096`。服务随后停止，V100 使用量回到 `0 MiB`。
+- 最新 reservation 单测 `5 passed`；变更模块、SDK/harness `py_compile` 通过，根仓及源码子仓 `git diff --check` 通过。Invariant checker 测试仍因隔离环境缺少 `datasets` 未能收集。此前保留的 strict BUSY 失败记录仍有效；该次矩阵通过不追溯消除旧失败。
+- 本轮矩阵未重新产生 E068 scoring Oracle 输入，沿用既有 E067 Oracle 证据而不将其说成本次复测。矩阵后的 idle 回收证据与本轮运行分别记录，未宣称针对每种 transaction 的物理页 before/after 映射都已逐值验证。
+
 ## OBSERVED
 
 - PoC 修改保持在 E068 accepted 基线上：`micro_extend.py` 跟踪 borrowed-tail 页 FULL-to-SWA 映射并在 release 时恢复；`page_size>1` 时仅释放 suffix 中新拥有的整页；调度层仅在 native allocator 暴露 FULL-to-SWA mapping 时允许分页。reservation facade 同时兼容 `allocator` 与 `_allocator`。

@@ -13,14 +13,14 @@
 ## 控制输入与步骤
 
 - 复用 E068 SDK、事务协议、服务调度和 E068 教师强制分数 Oracle；不改冻结 attention/kernel、生产 cache policy、driver 或 CUDA。
-- SDK 场景包括 11-token 短提示与 4,462-token 长提示的 Append、Probe、CandidateScore、SequenceScore；额外用户文本场景产生 4,095 prompt token，首个 decode pending token 后 committed prefix=4,096，测试跨越 FULL 页边界的 3-token Append。
-- `SGLANG_E066_HOLD_PENDING_MS=5000`；SDK 在 pending 状态触发已认证 Abort 路径（双请求）。启用 running-request、tree-cache sanity、KV page ownership/duplicate-free invariant。BUSY 阶段严格总内存检查设为默认关闭；一次开启它的 4,095-token chunk-prefill 失败摘要保存在 `evidence/e067-busy-mem-check-failure.txt`：观察到 `uncached=4096` 后 scheduler 退出。因此不将该 BUSY 检查作为通过证据。
+- SDK 场景包括短提示与 4,462-token 长提示的 Append、Probe、CandidateScore、SequenceScore；额外用户文本场景产生 4,095 prompt token，首个 decode pending token 后 committed prefix=4,096，覆盖跨页 Append/Commit、Probe Discard 与真实 pending Abort。
+- SDK pending Abort 在 live reservation 证据出现后执行；服务启用 running-request、tree-cache sanity、KV page ownership/duplicate-free invariant，strict BUSY memory check 开启。早先开启 strict check 的 chunk-prefill 失败保留于 `evidence/e067-busy-mem-check-failure.txt`；本轮 page-256 服务矩阵须单独记录，不能抹去该失败。
 - 分数 Oracle 必须与服务分时独占 GPU；长提示输入的每个评分位置及两种参考 chunk size 均须完整。
 
 ## 测量与证据
 
 - SDK 输出：`evidence/e067-{short,page-boundary,window,pending-abort}-sdk.json`。
-- 服务端逐事务证据原始文件：`/var/tmp/e067-paged-tx-evidence.jsonl`；仓库保留脱敏聚合终态 `evidence/e067-paged-transaction-summary.json`。
+- 服务端逐事务原始日志和 page-ID/mapping 快照保存在 `/data/tmp/e067-candidate-commitorder-tx.jsonl`；汇总指针与判读记录为 `/data/tmp/e067-latest-run-findings.json`。临时日志不是仓库验收物。
 - Oracle：`evidence/e067-score-oracle-window.json`；原生 Decode 对照：`evidence/e067-native-regression.json`。
 - 单元测试：`source/test/registered/unit/managers/test_micro_extend_paged_reservation.py`。
 

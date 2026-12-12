@@ -9,8 +9,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 SDK = ROOT / "experiments/E068-e066-v1-migration/tools/run_e068_sdk.py"
-OUT = ROOT / "experiments/E067-v1.0-v100-compat/evidence"
-PORT = 31767
+OUT = Path(__import__("os").environ.get("E067_OUTPUT_DIR", "/data/tmp/e067-latest"))
+OUT.mkdir(parents=True, exist_ok=True)
+PORT = int(__import__("os").environ.get("E067_PORT", "31767"))
 
 
 def wait_health():
@@ -26,7 +27,7 @@ def wait_health():
 
 
 def run(name, plan, *, minimal=False, user_text=None, hold_ms=0, abort=False):
-    tx = Path("/var/tmp/e067-paged-tx-evidence.jsonl")
+    tx = Path(__import__("os").environ.get("SGLANG_E066_TX_EVIDENCE_FILE", "/var/tmp/e067-paged-tx-evidence.jsonl"))
     result = OUT / f"{name}-sdk.json"
     cmd = [
         str(ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"),
@@ -75,4 +76,12 @@ run("e067-window", standard, minimal=False)
 
 # Force live pending state long enough for the real authenticated Abort path.
 run("e067-pending-abort", standard, minimal=True, hold_ms=5000, abort=True)
+# Cross the first FULL page while borrowing the old partial tail. Abort only
+# after native Micro-Extend has installed a live reservation.
+abort_prefix = [
+    {"after_output_tokens": 2, "mode": "append", "token_ids": [101, 102], "operation_id": "abort-prefix"},
+    {"after_output_tokens": 4, "mode": "append", "token_ids": [103, 104], "operation_id": "abort-align"},
+]
+# Use a prefix aligned so the append borrows the live tail page and allocates a new one.
+run("e067-abort-borrowed-tail", abort_prefix, user_text="x " * 190, hold_ms=5000, abort=True)
 print("ALL_SDK_CASES_COMPLETED", flush=True)

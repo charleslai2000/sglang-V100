@@ -40,6 +40,7 @@ def main():
     parser.add_argument("--hold-pending-ms", type=int, default=0, help="Keep a real transaction reservation pending for an external Abort")
     parser.add_argument("--admin-api-key", default="m01-local-profiler", help="v1.0 guards /abort_request as an admin control")
     parser.add_argument("--pending-double-abort", action="store_true", help="Abort twice only after this RID owns a live pending transaction")
+    parser.add_argument("--abort-after-pending", action="store_true", help="Abort after the first live pending transaction (once or twice)")
     parser.add_argument(
         "--cancel-at",
         choices=("decode", "paused", "prepare", "forward_in_flight", "readout", "commit", "discard", "resume"),
@@ -123,10 +124,10 @@ def main():
         },
     )
     cancellation = None
-    if args.scenario in {"cancel", "stream"} or args.pending_double_abort:
+    if args.scenario in {"cancel", "stream"} or args.pending_double_abort or args.abort_after_pending:
         def cancel_request():
             try:
-                if args.pending_double_abort:
+                if args.pending_double_abort or args.abort_after_pending:
                     tx_path = Path(__import__("os").environ.get("SGLANG_E066_TX_EVIDENCE_FILE", "/tmp/e066_tx_evidence.jsonl"))
                     deadline = time.monotonic() + args.timeout
                     while time.monotonic() < deadline:
@@ -164,6 +165,8 @@ def main():
     sglext_ids = None
     if args.scenario == "cancel":
         cancellation.join(timeout=15)
+    elif cancellation is not None:
+        cancellation.join(timeout=args.timeout)
     if args.scenario == "stream":
         chunks = list(response)
         content_parts = []

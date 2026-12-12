@@ -12,7 +12,7 @@ export SGLANG_SKIP_FLASHINFER_VERSION_CHECK=1
 export SGLANG_ENABLE_RUNNING_REQS_CHECK=1
 export SGLANG_ENABLE_TREE_CACHE_SANITY_CHECK=1
 export SGLANG_CHECK_KV_PAGE_INVARIANTS=1
-export SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY="${SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY:-0}"
+export SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY="${SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY:-1}"
 exec "$M01/tools/run_isolated.sh" -m sglang.launch_server \
   --model-path /var/tmp/lfm3 --trust-remote-code \
   --dtype float16 --attention-backend triton --sampling-backend pytorch \
