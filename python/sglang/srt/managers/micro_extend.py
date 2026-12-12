@@ -322,16 +322,25 @@ class TemporaryKVReservation:
         page_size = int(allocator.page_size)
         if page_size > 1 and self._borrowed_mapping_indices is not None:
             first_new = ((self._prefix + page_size - 1) // page_size) * page_size
-            borrowed_stop = min(span.stop, first_new)
-            borrowed = table[self.row, self._prefix:borrowed_stop].to(torch.int64)
-            if borrowed.numel():
-                mapping = allocator.full_to_swa_index_mapping
-                mapping[borrowed] = self._borrowed_mapping_values[
-                    borrowed - self._borrowed_mapping_indices[0]
-                ]
-                self._borrowed_mapping_snapshot = mapping[
-                    self._borrowed_mapping_indices
-                ].clone()
+            committed_stop = min(span.stop, first_new)
+            # The allocator remaps the complete borrowed tail page while the
+            # private extend runs. Preserve mappings for newly committed slots,
+            # but restore historical and unused positions from the pre-extend
+            # snapshot so Commit cannot mutate earlier cache ownership.
+            committed_borrowed_ids = table[
+                self.row, self._prefix:committed_stop
+            ].to(torch.int64)
+            preserve = torch.isin(
+                self._borrowed_mapping_indices, committed_borrowed_ids
+            )
+            restore = ~preserve
+            mapping = allocator.full_to_swa_index_mapping
+            mapping[self._borrowed_mapping_indices[restore]] = (
+                self._borrowed_mapping_values[restore]
+            )
+            self._borrowed_mapping_snapshot = mapping[
+                self._borrowed_mapping_indices
+            ].clone()
         old_slot = req.kv.mamba_pool_idx
         new_slot = self.temp_req.kv.mamba_pool_idx
         if new_slot is not None:
