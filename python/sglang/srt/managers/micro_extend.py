@@ -166,6 +166,7 @@ class TemporaryKVReservation:
     _borrowed_mapping_values: Optional[torch.Tensor] = None
     _borrowed_mapping_snapshot: Optional[torch.Tensor] = None
     _owned_mapping_snapshot: Optional[torch.Tensor] = None
+    _owned_full_page_ids: Optional[tuple[int, ...]] = None
     _released: bool = False
 
     @classmethod
@@ -273,12 +274,17 @@ class TemporaryKVReservation:
         )
         first_new = ((self._prefix + page_size - 1) // page_size) * page_size
         page_starts = list(range(first_new, stop, page_size))
-        if not page_starts:
-            return tuple(), tuple()
-        table = self.storage.requests.req_to_token
-        starts = torch.tensor(page_starts, dtype=torch.int64, device=table.device)
-        full_bases = table[self.row, starts].to(torch.int64)
-        full_ids = tuple(int(x) for x in full_bases.tolist())
+        if self._released and self._owned_full_page_ids is not None:
+            full_ids = self._owned_full_page_ids
+        else:
+            if not page_starts:
+                self._owned_full_page_ids = tuple()
+                return tuple(), tuple()
+            table = self.storage.requests.req_to_token
+            starts = torch.tensor(page_starts, dtype=torch.int64, device=table.device)
+            full_bases = table[self.row, starts].to(torch.int64)
+            full_ids = tuple(int(x) for x in full_bases.tolist())
+            self._owned_full_page_ids = full_ids
         if any(base <= 0 or base % page_size for base in full_ids):
             raise RuntimeError(f"invalid reservation FULL page bases: {full_ids}")
         mapping = getattr(allocator, "full_to_swa_index_mapping", None)
