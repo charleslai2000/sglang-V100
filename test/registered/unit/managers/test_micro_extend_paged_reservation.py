@@ -124,9 +124,19 @@ def test_commit_transfers_new_suffix_and_does_not_free_pages():
     storage, reservation, _ = _reservation()
     live = _Req(0, 255)
     storage.requests.req_to_token[0, :255].copy_(storage.requests.req_to_token[1, :255])
-    storage.requests.req_to_token[1, 255:257] = torch.tensor([4000, 5000])
+    storage.requests.req_to_token[1, 254:257] = torch.tensor([3841, 4095, 5120])
+    storage.allocator.full_to_swa_index_mapping[4095] = 8191
+    storage.allocator.full_to_swa_index_mapping[5120:5376] = torch.arange(8192, 8448)
+    reservation._borrowed_mapping_indices = torch.arange(3840, 4096)
+    reservation._borrowed_mapping_values = storage.allocator.full_to_swa_index_mapping[3840:4096].clone()
+    reservation._owned_mapping_snapshot = storage.allocator.full_to_swa_index_mapping.clone()
     reservation.commit(req=live, span=ExtendSpan(start=255, stop=257))
     assert storage.freed == []
-    assert storage.requests.req_to_token[0, 255:257].tolist() == [4000, 5000]
+    assert storage.requests.req_to_token[0, 255:257].tolist() == [4095, 5120]
     assert live.kv.kv_allocated_len == 257
     assert storage.released_rows == [1]
+    assert torch.equal(
+        reservation._borrowed_mapping_snapshot,
+        reservation._borrowed_mapping_values,
+    )
+    assert storage.allocator.full_to_swa_index_mapping[5120].item() == 8192

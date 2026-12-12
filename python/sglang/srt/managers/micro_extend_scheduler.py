@@ -30,6 +30,7 @@ from sglang.srt.managers.micro_extend import (
     MicroExtendTransaction,
     RequestTokenCursor,
     TemporaryKVReservation,
+    _storage_allocator,
     sequence_score_rows,
 )
 from sglang.srt.layers.logits_processor import LogitsProcessorOutput
@@ -590,12 +591,13 @@ class SchedulerMicroExtendExecutor:
                 "commit",
             )
             candidate = tuple(transaction.formal_token_ids) + additions
+            self._capture(transaction, "commit", snapshot_stage="before_transfer")
             transaction.tx.commit(
                 lambda _candidate, span: self._promote(
                     req, transaction, candidate, span
                 )
             )
-            self._capture(transaction, "commit")
+            self._capture(transaction, "commit", snapshot_stage="after_transfer")
             runtime.record(req, f"append_commit:{runtime.operation_seq}")
         else:
             if step.failure_point == "probe_discard":
@@ -678,12 +680,16 @@ class SchedulerMicroExtendExecutor:
     def _discard(self, transaction, decision: str) -> None:
         errors = []
         try:
-            self._capture(transaction, decision)
+            self._capture(transaction, decision, snapshot_stage="before_cleanup")
         except BaseException as exc:
             errors.append(exc)
         try:
             if transaction.reservation is not None:
                 transaction.reservation.release()
+        except BaseException as exc:
+            errors.append(exc)
+        try:
+            self._capture(transaction, decision, snapshot_stage="after_cleanup")
         except BaseException as exc:
             errors.append(exc)
         try:
@@ -954,26 +960,86 @@ class SchedulerMicroExtendExecutor:
     # -- evidence --
 
     def _capture(
-        self, transaction: PendingCognitiveTransaction, decision: str
+        self,
+        transaction: PendingCognitiveTransaction,
+        decision: str,
+        *,
+        snapshot_stage: str = "decision",
     ) -> None:
         if not self._evidence_path:
             return
         req = transaction.req
         now = time.monotonic()
+        reservation = transaction.reservation
         full_page_ids, swa_page_mappings = (
-            transaction.reservation.physical_page_ownership()
-            if transaction.reservation is not None
+            reservation.physical_page_ownership()
+            if reservation is not None
             else ((), ())
+        )
+        mapping = (
+            _storage_allocator(reservation.storage).full_to_swa_index_mapping
+            if reservation is not None
+            and getattr(_storage_allocator(reservation.storage), "full_to_swa_index_mapping", None) is not None
+            else None
+        )
+        borrowed_indices = (
+            reservation._borrowed_mapping_indices if reservation is not None else None
+        )
+        owned_mapping_snapshot = (
+            reservation._owned_mapping_snapshot if reservation is not None else None
+        )
+        borrowed_mapping_snapshot = (
+            reservation._borrowed_mapping_snapshot if reservation is not None else None
         )
         record = {
             "rid": req.rid,
             "operation_id": transaction.step.operation_id,
             "mode": transaction.operation.get("mode"),
             "decision": decision,
+            "snapshot_stage": snapshot_stage,
             "reservation_full_page_ids": list(full_page_ids),
             "reservation_full_to_swa_page_ids": [
                 list(pair) for pair in swa_page_mappings
             ],
+            "abort_cleanup_order": (
+                "reservation_cleanup_before_native_retire"
+                if decision == "aborted"
+                else None
+            ),
+            "reservation_page_snapshot": {
+                "owned_full_indices": list(full_page_ids),
+                "owned_full_to_swa_values": (
+                    mapping[torch.tensor(full_page_ids, dtype=torch.int64, device=mapping.device)]
+                    .detach().cpu().tolist()
+                    if mapping is not None and full_page_ids
+                    else []
+                ),
+                "borrowed_full_indices": (
+                    borrowed_indices.detach().cpu().tolist()
+                    if borrowed_indices is not None
+                    else []
+                ),
+                "borrowed_mapping_original": (
+                    reservation._borrowed_mapping_values.detach().cpu().tolist()
+                    if reservation is not None and reservation._borrowed_mapping_values is not None
+                    else []
+                ),
+                "borrowed_mapping_at_decision": (
+                    borrowed_mapping_snapshot.detach().cpu().tolist()
+                    if borrowed_mapping_snapshot is not None
+                    else mapping[borrowed_indices].detach().cpu().tolist()
+                    if mapping is not None and borrowed_indices is not None
+                    else []
+                ),
+                "owned_mapping_at_decision": (
+                    owned_mapping_snapshot[
+                        torch.tensor(full_page_ids, dtype=torch.int64, device=owned_mapping_snapshot.device)
+                    ].detach().cpu().tolist()
+                    if owned_mapping_snapshot is not None and full_page_ids
+                    else []
+                ),
+                "reservation_released": bool(reservation is None or reservation._released),
+            },
             "forward_tokens": int(transaction.span.length),
             "forward_latency_ms": max(
                 0.0,

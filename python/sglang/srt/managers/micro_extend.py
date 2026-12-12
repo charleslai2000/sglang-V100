@@ -164,6 +164,8 @@ class TemporaryKVReservation:
     _planned_stop: Optional[int] = None
     _borrowed_mapping_indices: Optional[torch.Tensor] = None
     _borrowed_mapping_values: Optional[torch.Tensor] = None
+    _borrowed_mapping_snapshot: Optional[torch.Tensor] = None
+    _owned_mapping_snapshot: Optional[torch.Tensor] = None
     _released: bool = False
 
     @classmethod
@@ -282,6 +284,7 @@ class TemporaryKVReservation:
         mapping = getattr(allocator, "full_to_swa_index_mapping", None)
         if mapping is None or getattr(allocator, "_swa_req_ring", False):
             return full_ids, tuple()
+        self._owned_mapping_snapshot = mapping.clone()
         swa_page_ids = []
         for full in full_ids:
             values = mapping[full : full + page_size].to(torch.int64)
@@ -316,11 +319,13 @@ class TemporaryKVReservation:
             borrowed_stop = min(span.stop, first_new)
             borrowed = table[self.row, self._prefix:borrowed_stop].to(torch.int64)
             if borrowed.numel():
-                allocator.full_to_swa_index_mapping[borrowed] = (
-                    self._borrowed_mapping_values[
-                        borrowed - self._borrowed_mapping_indices[0]
-                    ]
-                )
+                mapping = allocator.full_to_swa_index_mapping
+                mapping[borrowed] = self._borrowed_mapping_values[
+                    borrowed - self._borrowed_mapping_indices[0]
+                ]
+                self._borrowed_mapping_snapshot = mapping[
+                    self._borrowed_mapping_indices
+                ].clone()
         old_slot = req.kv.mamba_pool_idx
         new_slot = self.temp_req.kv.mamba_pool_idx
         if new_slot is not None:
@@ -398,11 +403,18 @@ class TemporaryKVReservation:
                     torch.any(staged == borrowed_page).item()
                     for staged in getattr(full_allocator, "staged_pages", ())
                 )
+                mapping = allocator.full_to_swa_index_mapping
                 if not page_already_released:
-                    mapping = allocator.full_to_swa_index_mapping
                     mapping[self._borrowed_mapping_indices] = (
                         self._borrowed_mapping_values
                     )
+                    self._borrowed_mapping_snapshot = mapping[
+                        self._borrowed_mapping_indices
+                    ].clone()
+                elif not torch.any(mapping[self._borrowed_mapping_indices]):
+                    self._borrowed_mapping_snapshot = mapping[
+                        self._borrowed_mapping_indices
+                    ].clone()
         except BaseException as exc:
             errors.append(exc)
         try:
