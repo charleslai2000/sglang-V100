@@ -1,5 +1,21 @@
 # E067 结果：v1.0 V100 分页 Micro-Extend 所有权
 
+## 最终收尾（2026-12-12）
+
+### OBSERVED
+
+- 最终 PoC 候选：`dd4335ec5bf11aa2bf5f31a85b3a0591046683b1`；annotated tag `e067-v1.0-v100-page256-final-wip`（明确为实验 WIP，非 acceptance）；E068 accepted 基线：`2bf07b664842852883c39f9843b9ffb5642cedb3`。本节仅补验收缺口，不扩大 page-256 实验范围。
+- 物理页测试使用真实 LFM3 V100 服务及 4,095-token prompt，事务前缀 `4349`，span `[4349,4355)`；它非页对齐且跨过 `4608` 边界。reservation 借用 FULL 物理页 `4352` 的尾部映射，并独占新增 FULL 页 `4608`（初始 SWA mapping value `256`，即 SWA page 1）。
+- **Commit**：before-transfer committed len=4349、owned FULL page `[4608]`；after-transfer committed len=4355，reservation released=true，借用页 256 项 mapping 快照逐值恢复为原值。新增页映射继续由 live request 持有（value `256`）。
+- **Discard**：before cleanup 借用映射尾值 `[1532,1533,1534,1535]`，after cleanup 对比事务前快照恢复为 `[1532,0,0,0]`；独占 FULL 页 `4608` 的 mapping value 从 `1792` 清为 `0`，committed len仍为4349。只释放 reservation 独占整页，不释放 borrowed page。
+- **Abort**：`aborted/before_cleanup` 时 reservation 仍 owned、borrowed 页处于暂态 mapping；`aborted/after_cleanup` 时 borrowed mapping 恢复为 `[1020,0,0,0]`，独占页 `4608` mapping 清零，reservation released=true，之后才调用 native request retire。证据字段为 `abort_cleanup_order=reservation_cleanup_before_native_retire`；committed len未推进。SDK finish_reason=abort 且无 completion token。
+- 物理结果来自既有 `SGLANG_E066_TX_EVIDENCE_FILE` transaction/page snapshot 路径，没有新建遥测系统。原始快照 `/data/tmp/e067-verdict-tx.jsonl`，结构化摘要 `/data/tmp/e067-final-acceptance-evidence.json`。
+- **Strict BUSY 对照**：E068 accepted detached SHA `2bf07b664842852883c39f9843b9ffb5642cedb3` 与候选分别使用 page=256、同一 V100/模型/4,095-token prompt、chunked-prefill、max_tokens=4、strict BUSY=1。两边均完成（prompt_tokens=4095、completion_tokens=4）；服务日志均无 Full/Window Pool Mem Leak、StateCheckError 或 Scheduler exception。候选事务场景服务日志也无这些错误。本轮相同普通 workload 对照未观察到 strict BUSY 回归；没有放宽检查或守恒公式。
+- 历史 `e067-busy-mem-check-failure.txt` 的 BUSY 失败仍保留：此前 Cognitive/page-boundary 运行观察到 `uncached=4096` 后 scheduler 退出。本轮 ordinary chunk-prefill 两边均通过，但不能据此将历史失败定性为 false positive。E068 accepted 明确拒绝 page-256 cognitive_operation，故无法在 accepted 上对比相同 cognitive transaction；该单次失败仍未完全定性，也不能归因 E067 回归。strict check 始终开启；idle 通过不作为 BUSY 验收证据。
+- Reservation 定向测试 **5 passed**；py_compile 及两工作树 `git diff --check` 通过。Invariant checker pytest 收集仍因隔离环境缺少 `datasets` 阻断；不以此替代真实 BUSY 运行。
+- 对照日志和普通请求结果：`/data/tmp/e067-final-baseline-server.log`、`/data/tmp/e067-verdict-server.log`、`/data/tmp/e067-baseline-page256-ordinary.json`、`/data/tmp/e067-candidate-page256-ordinary.json`。结束时服务停止、V100 使用量为0 MiB。
+- 完整相对 E068 accepted 源码 Diff：`evidence/e067-final-wip.diff.gz`（统计 `evidence/e067-final-wip.diff.stat.txt`，SHA-256 `eed08cf15172b96fb1a66c75ed6e4bb9e639414d0bd8a3ce19ebadde74e519f5`）；source commit/tag 已推送，root gitlink 和本报告随后提交推送。
+
 ## 2026-12-12 最新候选复验
 
 - 在 Commit 顺序修订后的候选源码上，V100 LFM3 FP16、page=256、TP1/PP1、非 overlap、Radix disabled、strict BUSY memory check=true 的完整 SDK 矩阵运行至 `ALL_SDK_CASES_COMPLETED`。34 条 transaction 记录：pending 17、commit 6、discard 8、aborted 3；服务日志未匹配到 Scheduler fatal、Full/Window Pool Mem Leak、StateCheckError 或 AssertionError。原始日志在 `/data/tmp/e067-candidate-commitorder-{tx.jsonl,server.log}`，汇总在 `/data/tmp/e067-latest-run-findings.json`。
