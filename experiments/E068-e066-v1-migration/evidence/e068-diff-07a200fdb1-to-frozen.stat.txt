@@ -1,0 +1,13 @@
+ python/sglang/srt/entrypoints/openai/protocol.py   |  11 +
+ .../sglang/srt/entrypoints/openai/serving_chat.py  |   9 +
+ python/sglang/srt/entrypoints/openai/sse_utils.py  |   8 +
+ python/sglang/srt/managers/cognitive_runtime.py    | 177 +++++
+ python/sglang/srt/managers/detokenizer_manager.py  |   3 +
+ python/sglang/srt/managers/io_struct.py            |  12 +
+ python/sglang/srt/managers/micro_extend.py         | 343 +++++++++
+ .../sglang/srt/managers/micro_extend_scheduler.py  | 799 +++++++++++++++++++++
+ python/sglang/srt/managers/scheduler.py            |  30 +
+ .../scheduler_components/output_streamer.py        |  12 +
+ .../managers/scheduler_components/request_list.py  |   2 +
+ python/sglang/srt/managers/tokenizer_manager.py    |   9 +
+ 12 files changed, 1415 insertions(+)

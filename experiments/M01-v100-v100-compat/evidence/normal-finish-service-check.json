@@ -1,0 +1,10 @@
+{
+  "service_port": 31068,
+  "configuration": "default radix/mamba cache enabled; decode CUDA Graph bs=1 captured/replayed; max_total_tokens=16384; max_mamba_cache_size=256; max_running_requests=1",
+  "post_abort_requests": [
+    {"prompt": "What is 2+2? Answer with one short sentence.", "elapsed_seconds": 0.41909441200550646, "completion_tokens": 56, "finish_reason": "stop"},
+    {"prompt": "State your answer in one sentence: the capital of France is", "elapsed_seconds": 0.4879659619182348, "completion_tokens": 69, "finish_reason": "stop"}
+  ],
+  "scheduler_logs": "both requests logged #running-req=0 at prefill and cuda graph=True during decode; no error or invariant violation observed in available server log",
+  "limitations": "No direct Req/KV/Mamba idle-row telemetry or full cache reclaim conservation was captured."
+}

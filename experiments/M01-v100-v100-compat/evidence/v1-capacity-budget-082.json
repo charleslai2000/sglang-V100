@@ -1,0 +1,148 @@
+{
+ "label": "v1-capacity-budget-082",
+ "args": {
+  "label": "v1-capacity-budget-082",
+  "port": 31416,
+  "ctx": 8192,
+  "shared_frac": 0.5,
+  "batch": 1,
+  "workloads": "decode",
+  "decode_tokens": 1,
+  "decode_fresh": 1,
+  "new_min": 256,
+  "new_max": 1024,
+  "tokens_per_turn": 64,
+  "turns": 4,
+  "warm_concurrency": 8,
+  "page": 256,
+  "prefix_groups": 1,
+  "seed": 7,
+  "first_turn_tokens": 8,
+  "max_mamba_cache_size": 2048,
+  "out": "experiments/M01-v100-v100-compat/evidence/v1-capacity-budget-082.json",
+  "interleave": false,
+  "new_tokens": null,
+  "logprobs": false
+ },
+ "boot": {
+  "ok": true,
+  "pid": 1258094,
+  "port": 31416,
+  "ready_s": 73.1,
+  "peak_mib": 15185.0,
+  "log": "/var/tmp/m01_e064b_v1_v1-capacity-budget-082.log",
+  "command": [
+   "/data/workspace/3rdparty/sglang-V100/experiments/M01-v100-v100-compat/tools/run_isolated.sh",
+   "-m",
+   "sglang.launch_server",
+   "--port",
+   "31416",
+   "--model-path",
+   "/var/tmp/lfm3",
+   "--trust-remote-code",
+   "--dtype",
+   "float16",
+   "--attention-backend",
+   "triton",
+   "--sampling-backend",
+   "pytorch",
+   "--host",
+   "127.0.0.1",
+   "--mem-fraction-static",
+   "0.82",
+   "--max-running-requests",
+   "32",
+   "--page-size",
+   "256",
+   "--context-length",
+   "36864",
+   "--swa-full-tokens-ratio",
+   "0.2",
+   "--cuda-graph-max-bs-decode",
+   "32",
+   "--enable-metrics",
+   "--mamba-radix-cache-strategy",
+   "extra_buffer",
+   "--hybrid-cache-checkpoints-level",
+   "2",
+   "--mamba-track-interval",
+   "256",
+   "--enable-streaming-session",
+   "--enable-forward-pass-metrics",
+   "--forward-pass-metrics-ipc-name",
+   "ipc:///tmp/m01-e064b-31416",
+   "--max-mamba-cache-size",
+   "2048"
+  ]
+ },
+ "context": {
+  "shared_tokens": 4096,
+  "unique_tokens": 4096,
+  "batch": 1
+ },
+ "cases": {
+  "decode": {
+   "wall_s": 0.33,
+   "tokens_per_s": 3.0,
+   "ledger": {
+    "requests": 1,
+    "generated_tokens": 1,
+    "prompt_tokens": 8193,
+    "cached_tokens": 8192,
+    "cached_fraction": 0.9999,
+    "sent_user_tokens": 8193,
+    "new_prefill_tokens": 1,
+    "history_recompute_tokens": 0,
+    "context_tokens": {
+     "n": 1,
+     "mean": 8193.0,
+     "p50": 8193,
+     "p90": 8193,
+     "max": 8193
+    },
+    "completion_tokens": {
+     "n": 1,
+     "mean": 1.0,
+     "p50": 1,
+     "p90": 1,
+     "max": 1
+    },
+    "wall_ms": {
+     "n": 1,
+     "mean": 326.3,
+     "p50": 326.3,
+     "p90": 326.3,
+     "max": 326.3
+    }
+   },
+   "rows": [
+    {
+     "wall_ms": 326.29,
+     "token_logprobs": null,
+     "prompt_tokens": 8193,
+     "completion_tokens": 1,
+     "cached_tokens": 8192,
+     "sent_tokens": 8193,
+     "row": 0
+    }
+   ],
+   "phase_spans": [
+    {
+     "t": 848354.202151025,
+     "counter_id": 19,
+     "gpu_ms": 290.173,
+     "prefill_reqs": 1,
+     "prefill_tokens": 1,
+     "decode_reqs": 0,
+     "decode_kv_tokens": 0,
+     "queued_prefill": 0,
+     "queued_decode": 0
+    }
+   ]
+  }
+ },
+ "cleanup": {
+  "alive_pids": [],
+  "gpu_memory_mib": 3.0
+ }
+}

@@ -1,0 +1,1247 @@
+{
+  "server": {
+    "model": "LFM3 FP16",
+    "page_size": 256,
+    "overlap": false,
+    "radix_cache": false,
+    "max_running_requests": 2,
+    "tp": 1,
+    "pp": 1
+  },
+  "records": 133,
+  "terminal_records": 66,
+  "decisions": {
+    "pending": 67,
+    "commit": 26,
+    "discard": 36,
+    "aborted": 4
+  },
+  "rid_count": 19,
+  "forward_latency_ms": {
+    "n": 66,
+    "min": 47.05804499099031,
+    "median": 51.341288490220904,
+    "max": 176.42248002812266
+  },
+  "decision_latency_ms": {
+    "n": 66,
+    "min": 1.5403470024466515,
+    "median": 5001.796107011614,
+    "max": 5074.590792995878
+  },
+  "all_repetition_state_matches": true,
+  "page_boundary_sdk_prompt_tokens": 4095,
+  "page_boundary_transaction": [
+    {
+      "rid": "e066-controller-cc108f1100014f95bb887cec8be52df6",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 153.8491029641591,
+      "decision_latency_ms": 5010.113274038304,
+      "forward_span": [
+        4096,
+        4099
+      ],
+      "req_kv_committed_len": 4099,
+      "req_output_ids_len": 5,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    }
+  ],
+  "abort_transactions": [
+    {
+      "rid": "e066-controller-7aba569dc14545ff8e06ebaa64024a53",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "aborted",
+      "forward_tokens": 3,
+      "forward_latency_ms": 49.78857300011441,
+      "decision_latency_ms": 146.08360995771363,
+      "forward_span": [
+        12,
+        15
+      ],
+      "req_kv_committed_len": 12,
+      "req_output_ids_len": 2,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-52acd447ffb54b7ba85906cd686cb4c1",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "aborted",
+      "forward_tokens": 3,
+      "forward_latency_ms": 50.528464023955166,
+      "decision_latency_ms": 157.11469697998837,
+      "forward_span": [
+        12,
+        15
+      ],
+      "req_kv_committed_len": 12,
+      "req_output_ids_len": 2,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-ec4a115a3cf14d8aaf5db2a2555e4eb9",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "aborted",
+      "forward_tokens": 3,
+      "forward_latency_ms": 48.41004102490842,
+      "decision_latency_ms": 162.13905299082398,
+      "forward_span": [
+        12,
+        15
+      ],
+      "req_kv_committed_len": 12,
+      "req_output_ids_len": 2,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-f294729cbf3d494fab2615cc1376fce9",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "aborted",
+      "forward_tokens": 3,
+      "forward_latency_ms": 47.485312970820814,
+      "decision_latency_ms": 145.25400602724403,
+      "forward_span": [
+        12,
+        15
+      ],
+      "req_kv_committed_len": 12,
+      "req_output_ids_len": 2,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    }
+  ],
+  "terminal_transactions": [
+    {
+      "rid": "e066-controller-7b0d00d0eae2438eaa6b38cba9591acb",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 61.8110159994103,
+      "decision_latency_ms": 98.67484401911497,
+      "forward_span": [
+        12,
+        15
+      ],
+      "req_kv_committed_len": 15,
+      "req_output_ids_len": 5,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-7b0d00d0eae2438eaa6b38cba9591acb",
+      "operation_id": "probe-page",
+      "mode": "transient_probe",
+      "decision": "discard",
+      "forward_tokens": 2,
+      "forward_latency_ms": 51.230604003649205,
+      "decision_latency_ms": 1.9718430121429265,
+      "forward_span": [
+        16,
+        18
+      ],
+      "req_kv_committed_len": 16,
+      "req_output_ids_len": 6,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-7b0d00d0eae2438eaa6b38cba9591acb",
+      "operation_id": "candidate-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 49.73335500108078,
+      "decision_latency_ms": 1.679009001236409,
+      "forward_span": [
+        17,
+        20
+      ],
+      "req_kv_committed_len": 17,
+      "req_output_ids_len": 7,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-7b0d00d0eae2438eaa6b38cba9591acb",
+      "operation_id": "sequence-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 50.48836604692042,
+      "decision_latency_ms": 1.5403470024466515,
+      "forward_span": [
+        18,
+        21
+      ],
+      "req_kv_committed_len": 18,
+      "req_output_ids_len": 8,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-7b0d00d0eae2438eaa6b38cba9591acb",
+      "operation_id": "append-repeat-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 50.602260045707226,
+      "decision_latency_ms": 3.7942019989714026,
+      "forward_span": [
+        20,
+        23
+      ],
+      "req_kv_committed_len": 23,
+      "req_output_ids_len": 13,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-256e050cbb2b449abf330de8630f0056",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 165.62266903929412,
+      "decision_latency_ms": 6.592265970539302,
+      "forward_span": [
+        4463,
+        4466
+      ],
+      "req_kv_committed_len": 4466,
+      "req_output_ids_len": 5,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-256e050cbb2b449abf330de8630f0056",
+      "operation_id": "probe-page",
+      "mode": "transient_probe",
+      "decision": "discard",
+      "forward_tokens": 2,
+      "forward_latency_ms": 164.74380798172206,
+      "decision_latency_ms": 4.3194739846512675,
+      "forward_span": [
+        4467,
+        4469
+      ],
+      "req_kv_committed_len": 4467,
+      "req_output_ids_len": 6,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-256e050cbb2b449abf330de8630f0056",
+      "operation_id": "candidate-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 165.46724998624995,
+      "decision_latency_ms": 5.137318978086114,
+      "forward_span": [
+        4468,
+        4471
+      ],
+      "req_kv_committed_len": 4468,
+      "req_output_ids_len": 7,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-256e050cbb2b449abf330de8630f0056",
+      "operation_id": "sequence-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 164.97731301933527,
+      "decision_latency_ms": 4.074692027643323,
+      "forward_span": [
+        4469,
+        4472
+      ],
+      "req_kv_committed_len": 4469,
+      "req_output_ids_len": 8,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-256e050cbb2b449abf330de8630f0056",
+      "operation_id": "append-repeat-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 165.04047700436786,
+      "decision_latency_ms": 6.907442992087454,
+      "forward_span": [
+        4471,
+        4474
+      ],
+      "req_kv_committed_len": 4474,
+      "req_output_ids_len": 13,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-f549b05abab2495cbd593fb26ba34477",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 51.02937499759719,
+      "decision_latency_ms": 4.02743904851377,
+      "forward_span": [
+        12,
+        15
+      ],
+      "req_kv_committed_len": 15,
+      "req_output_ids_len": 5,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-f549b05abab2495cbd593fb26ba34477",
+      "operation_id": "probe-page",
+      "mode": "transient_probe",
+      "decision": "discard",
+      "forward_tokens": 2,
+      "forward_latency_ms": 50.968334020581096,
+      "decision_latency_ms": 1.7938229721039534,
+      "forward_span": [
+        16,
+        18
+      ],
+      "req_kv_committed_len": 16,
+      "req_output_ids_len": 6,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-f549b05abab2495cbd593fb26ba34477",
+      "operation_id": "candidate-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 50.214695977047086,
+      "decision_latency_ms": 2.3741400218568742,
+      "forward_span": [
+        17,
+        20
+      ],
+      "req_kv_committed_len": 17,
+      "req_output_ids_len": 7,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-f549b05abab2495cbd593fb26ba34477",
+      "operation_id": "sequence-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 50.63235101988539,
+      "decision_latency_ms": 1.683336973655969,
+      "forward_span": [
+        18,
+        21
+      ],
+      "req_kv_committed_len": 18,
+      "req_output_ids_len": 8,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-f549b05abab2495cbd593fb26ba34477",
+      "operation_id": "append-repeat-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 49.49950199807063,
+      "decision_latency_ms": 3.912893997039646,
+      "forward_span": [
+        20,
+        23
+      ],
+      "req_kv_committed_len": 23,
+      "req_output_ids_len": 13,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-a19ee86fbb75434da5de83c28b4d8c00",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 59.56048599909991,
+      "decision_latency_ms": 5065.088051953353,
+      "forward_span": [
+        12,
+        15
+      ],
+      "req_kv_committed_len": 15,
+      "req_output_ids_len": 5,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-a19ee86fbb75434da5de83c28b4d8c00",
+      "operation_id": "probe-page",
+      "mode": "transient_probe",
+      "decision": "discard",
+      "forward_tokens": 2,
+      "forward_latency_ms": 49.01279503246769,
+      "decision_latency_ms": 5001.272365974728,
+      "forward_span": [
+        16,
+        18
+      ],
+      "req_kv_committed_len": 16,
+      "req_output_ids_len": 6,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-a19ee86fbb75434da5de83c28b4d8c00",
+      "operation_id": "candidate-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 47.52371698850766,
+      "decision_latency_ms": 5001.439415034838,
+      "forward_span": [
+        17,
+        20
+      ],
+      "req_kv_committed_len": 17,
+      "req_output_ids_len": 7,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-a19ee86fbb75434da5de83c28b4d8c00",
+      "operation_id": "sequence-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 49.852911033667624,
+      "decision_latency_ms": 5001.3721289578825,
+      "forward_span": [
+        18,
+        21
+      ],
+      "req_kv_committed_len": 18,
+      "req_output_ids_len": 8,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-a19ee86fbb75434da5de83c28b4d8c00",
+      "operation_id": "append-repeat-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 47.446829034015536,
+      "decision_latency_ms": 5004.304369969759,
+      "forward_span": [
+        20,
+        23
+      ],
+      "req_kv_committed_len": 23,
+      "req_output_ids_len": 13,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-a39db169ea134d6bbb31042164947f6f",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 164.8375000222586,
+      "decision_latency_ms": 5006.570847996045,
+      "forward_span": [
+        4463,
+        4466
+      ],
+      "req_kv_committed_len": 4466,
+      "req_output_ids_len": 5,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-a39db169ea134d6bbb31042164947f6f",
+      "operation_id": "probe-page",
+      "mode": "transient_probe",
+      "decision": "discard",
+      "forward_tokens": 2,
+      "forward_latency_ms": 164.521525031887,
+      "decision_latency_ms": 5003.747155948076,
+      "forward_span": [
+        4467,
+        4469
+      ],
+      "req_kv_committed_len": 4467,
+      "req_output_ids_len": 6,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-a39db169ea134d6bbb31042164947f6f",
+      "operation_id": "candidate-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 165.30218301340938,
+      "decision_latency_ms": 5003.776063967962,
+      "forward_span": [
+        4468,
+        4471
+      ],
+      "req_kv_committed_len": 4468,
+      "req_output_ids_len": 7,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-a39db169ea134d6bbb31042164947f6f",
+      "operation_id": "sequence-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 165.56373296771199,
+      "decision_latency_ms": 5004.463929042686,
+      "forward_span": [
+        4469,
+        4472
+      ],
+      "req_kv_committed_len": 4469,
+      "req_output_ids_len": 8,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-a39db169ea134d6bbb31042164947f6f",
+      "operation_id": "append-repeat-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 172.1611309912987,
+      "decision_latency_ms": 5006.937350030057,
+      "forward_span": [
+        4471,
+        4474
+      ],
+      "req_kv_committed_len": 4474,
+      "req_output_ids_len": 13,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-7aba569dc14545ff8e06ebaa64024a53",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "aborted",
+      "forward_tokens": 3,
+      "forward_latency_ms": 49.78857300011441,
+      "decision_latency_ms": 146.08360995771363,
+      "forward_span": [
+        12,
+        15
+      ],
+      "req_kv_committed_len": 12,
+      "req_output_ids_len": 2,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-c9aba6636c6b4df78b242a85a1c219d4",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 56.0688020195812,
+      "decision_latency_ms": 5067.5104149850085,
+      "forward_span": [
+        12,
+        15
+      ],
+      "req_kv_committed_len": 15,
+      "req_output_ids_len": 5,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-c9aba6636c6b4df78b242a85a1c219d4",
+      "operation_id": "probe-page",
+      "mode": "transient_probe",
+      "decision": "discard",
+      "forward_tokens": 2,
+      "forward_latency_ms": 50.34227698342875,
+      "decision_latency_ms": 5001.353509025648,
+      "forward_span": [
+        16,
+        18
+      ],
+      "req_kv_committed_len": 16,
+      "req_output_ids_len": 6,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-c9aba6636c6b4df78b242a85a1c219d4",
+      "operation_id": "candidate-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 48.652064986526966,
+      "decision_latency_ms": 5001.318538968917,
+      "forward_span": [
+        17,
+        20
+      ],
+      "req_kv_committed_len": 17,
+      "req_output_ids_len": 7,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-c9aba6636c6b4df78b242a85a1c219d4",
+      "operation_id": "sequence-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 48.91074198530987,
+      "decision_latency_ms": 5001.508112996817,
+      "forward_span": [
+        18,
+        21
+      ],
+      "req_kv_committed_len": 18,
+      "req_output_ids_len": 8,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-c9aba6636c6b4df78b242a85a1c219d4",
+      "operation_id": "append-repeat-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 50.3758960403502,
+      "decision_latency_ms": 5004.657826968469,
+      "forward_span": [
+        20,
+        23
+      ],
+      "req_kv_committed_len": 23,
+      "req_output_ids_len": 13,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-3a258aea12314d538e8fcc95f26f1006",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 165.33692501252517,
+      "decision_latency_ms": 5011.146140983328,
+      "forward_span": [
+        4463,
+        4466
+      ],
+      "req_kv_committed_len": 4466,
+      "req_output_ids_len": 5,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-3a258aea12314d538e8fcc95f26f1006",
+      "operation_id": "probe-page",
+      "mode": "transient_probe",
+      "decision": "discard",
+      "forward_tokens": 2,
+      "forward_latency_ms": 176.42248002812266,
+      "decision_latency_ms": 5003.6111070076,
+      "forward_span": [
+        4467,
+        4469
+      ],
+      "req_kv_committed_len": 4467,
+      "req_output_ids_len": 6,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-3a258aea12314d538e8fcc95f26f1006",
+      "operation_id": "candidate-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 165.16057000262663,
+      "decision_latency_ms": 5004.455975955352,
+      "forward_span": [
+        4468,
+        4471
+      ],
+      "req_kv_committed_len": 4468,
+      "req_output_ids_len": 7,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-3a258aea12314d538e8fcc95f26f1006",
+      "operation_id": "sequence-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 167.13257698575035,
+      "decision_latency_ms": 5003.703662019689,
+      "forward_span": [
+        4469,
+        4472
+      ],
+      "req_kv_committed_len": 4469,
+      "req_output_ids_len": 8,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-3a258aea12314d538e8fcc95f26f1006",
+      "operation_id": "append-repeat-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 164.89406902110204,
+      "decision_latency_ms": 5010.449471010361,
+      "forward_span": [
+        4471,
+        4474
+      ],
+      "req_kv_committed_len": 4474,
+      "req_output_ids_len": 13,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-52acd447ffb54b7ba85906cd686cb4c1",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "aborted",
+      "forward_tokens": 3,
+      "forward_latency_ms": 50.528464023955166,
+      "decision_latency_ms": 157.11469697998837,
+      "forward_span": [
+        12,
+        15
+      ],
+      "req_kv_committed_len": 12,
+      "req_output_ids_len": 2,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-b66a5fc38cbb4a50bfb17970957e5633",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 59.20672201318666,
+      "decision_latency_ms": 5072.516166954301,
+      "forward_span": [
+        12,
+        15
+      ],
+      "req_kv_committed_len": 15,
+      "req_output_ids_len": 5,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-b66a5fc38cbb4a50bfb17970957e5633",
+      "operation_id": "probe-page",
+      "mode": "transient_probe",
+      "decision": "discard",
+      "forward_tokens": 2,
+      "forward_latency_ms": 51.451972976792604,
+      "decision_latency_ms": 5001.633975014556,
+      "forward_span": [
+        16,
+        18
+      ],
+      "req_kv_committed_len": 16,
+      "req_output_ids_len": 6,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-b66a5fc38cbb4a50bfb17970957e5633",
+      "operation_id": "candidate-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 47.67248994903639,
+      "decision_latency_ms": 5001.9582390086725,
+      "forward_span": [
+        17,
+        20
+      ],
+      "req_kv_committed_len": 17,
+      "req_output_ids_len": 7,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-b66a5fc38cbb4a50bfb17970957e5633",
+      "operation_id": "sequence-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 50.19889201503247,
+      "decision_latency_ms": 5001.281488977838,
+      "forward_span": [
+        18,
+        21
+      ],
+      "req_kv_committed_len": 18,
+      "req_output_ids_len": 8,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-b66a5fc38cbb4a50bfb17970957e5633",
+      "operation_id": "append-repeat-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 47.57407202851027,
+      "decision_latency_ms": 5004.403413971886,
+      "forward_span": [
+        20,
+        23
+      ],
+      "req_kv_committed_len": 23,
+      "req_output_ids_len": 13,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-4f01884065904414b840fa1ca99fd810",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 155.36957001313567,
+      "decision_latency_ms": 5009.842870000284,
+      "forward_span": [
+        4151,
+        4154
+      ],
+      "req_kv_committed_len": 4154,
+      "req_output_ids_len": 5,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-5ae7f7e019b24e71b4fbce85ea682925",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 165.0607680203393,
+      "decision_latency_ms": 5009.470533987042,
+      "forward_span": [
+        4463,
+        4466
+      ],
+      "req_kv_committed_len": 4466,
+      "req_output_ids_len": 5,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-5ae7f7e019b24e71b4fbce85ea682925",
+      "operation_id": "probe-page",
+      "mode": "transient_probe",
+      "decision": "discard",
+      "forward_tokens": 2,
+      "forward_latency_ms": 165.48193397466093,
+      "decision_latency_ms": 5003.318912989926,
+      "forward_span": [
+        4467,
+        4469
+      ],
+      "req_kv_committed_len": 4467,
+      "req_output_ids_len": 6,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-5ae7f7e019b24e71b4fbce85ea682925",
+      "operation_id": "candidate-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 164.75176700623706,
+      "decision_latency_ms": 5003.461425018031,
+      "forward_span": [
+        4468,
+        4471
+      ],
+      "req_kv_committed_len": 4468,
+      "req_output_ids_len": 7,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-5ae7f7e019b24e71b4fbce85ea682925",
+      "operation_id": "sequence-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 164.24979001749307,
+      "decision_latency_ms": 5003.405964002013,
+      "forward_span": [
+        4469,
+        4472
+      ],
+      "req_kv_committed_len": 4469,
+      "req_output_ids_len": 8,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-5ae7f7e019b24e71b4fbce85ea682925",
+      "operation_id": "append-repeat-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 164.6428150124848,
+      "decision_latency_ms": 5010.28484897688,
+      "forward_span": [
+        4471,
+        4474
+      ],
+      "req_kv_committed_len": 4474,
+      "req_output_ids_len": 13,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-ec4a115a3cf14d8aaf5db2a2555e4eb9",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "aborted",
+      "forward_tokens": 3,
+      "forward_latency_ms": 48.41004102490842,
+      "decision_latency_ms": 162.13905299082398,
+      "forward_span": [
+        12,
+        15
+      ],
+      "req_kv_committed_len": 12,
+      "req_output_ids_len": 2,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-6565887f7fc1430c920ace1103bdb985",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 47.05804499099031,
+      "decision_latency_ms": 5004.71553299576,
+      "forward_span": [
+        12,
+        15
+      ],
+      "req_kv_committed_len": 15,
+      "req_output_ids_len": 5,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-6565887f7fc1430c920ace1103bdb985",
+      "operation_id": "probe-page",
+      "mode": "transient_probe",
+      "decision": "discard",
+      "forward_tokens": 2,
+      "forward_latency_ms": 49.14714698679745,
+      "decision_latency_ms": 5001.432380988263,
+      "forward_span": [
+        16,
+        18
+      ],
+      "req_kv_committed_len": 16,
+      "req_output_ids_len": 6,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-6565887f7fc1430c920ace1103bdb985",
+      "operation_id": "candidate-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 47.280099010095,
+      "decision_latency_ms": 5001.295142981689,
+      "forward_span": [
+        17,
+        20
+      ],
+      "req_kv_committed_len": 17,
+      "req_output_ids_len": 7,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-6565887f7fc1430c920ace1103bdb985",
+      "operation_id": "sequence-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 47.60706098750234,
+      "decision_latency_ms": 5001.271928020287,
+      "forward_span": [
+        18,
+        21
+      ],
+      "req_kv_committed_len": 18,
+      "req_output_ids_len": 8,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-6565887f7fc1430c920ace1103bdb985",
+      "operation_id": "append-repeat-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 47.82170004909858,
+      "decision_latency_ms": 5006.887946976349,
+      "forward_span": [
+        20,
+        23
+      ],
+      "req_kv_committed_len": 23,
+      "req_output_ids_len": 13,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-21afcc3bc47c49f999bca5c03886b159",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 59.513012995012105,
+      "decision_latency_ms": 5074.590792995878,
+      "forward_span": [
+        12,
+        15
+      ],
+      "req_kv_committed_len": 15,
+      "req_output_ids_len": 5,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-21afcc3bc47c49f999bca5c03886b159",
+      "operation_id": "probe-page",
+      "mode": "transient_probe",
+      "decision": "discard",
+      "forward_tokens": 2,
+      "forward_latency_ms": 49.60682900855318,
+      "decision_latency_ms": 5001.446607988328,
+      "forward_span": [
+        16,
+        18
+      ],
+      "req_kv_committed_len": 16,
+      "req_output_ids_len": 6,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-21afcc3bc47c49f999bca5c03886b159",
+      "operation_id": "candidate-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 48.70915901847184,
+      "decision_latency_ms": 5001.425234018825,
+      "forward_span": [
+        17,
+        20
+      ],
+      "req_kv_committed_len": 17,
+      "req_output_ids_len": 7,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-21afcc3bc47c49f999bca5c03886b159",
+      "operation_id": "sequence-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 49.28438097704202,
+      "decision_latency_ms": 5001.316714973655,
+      "forward_span": [
+        18,
+        21
+      ],
+      "req_kv_committed_len": 18,
+      "req_output_ids_len": 8,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-21afcc3bc47c49f999bca5c03886b159",
+      "operation_id": "append-repeat-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 50.21541903261095,
+      "decision_latency_ms": 5004.806020995602,
+      "forward_span": [
+        20,
+        23
+      ],
+      "req_kv_committed_len": 23,
+      "req_output_ids_len": 13,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-cc108f1100014f95bb887cec8be52df6",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 153.8491029641591,
+      "decision_latency_ms": 5010.113274038304,
+      "forward_span": [
+        4096,
+        4099
+      ],
+      "req_kv_committed_len": 4099,
+      "req_output_ids_len": 5,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-a6e7969b20fa452c964f9d5ffa5a99a2",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 164.8087109788321,
+      "decision_latency_ms": 5011.022270016838,
+      "forward_span": [
+        4463,
+        4466
+      ],
+      "req_kv_committed_len": 4466,
+      "req_output_ids_len": 5,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-a6e7969b20fa452c964f9d5ffa5a99a2",
+      "operation_id": "probe-page",
+      "mode": "transient_probe",
+      "decision": "discard",
+      "forward_tokens": 2,
+      "forward_latency_ms": 165.1182520436123,
+      "decision_latency_ms": 5003.788347996306,
+      "forward_span": [
+        4467,
+        4469
+      ],
+      "req_kv_committed_len": 4467,
+      "req_output_ids_len": 6,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-a6e7969b20fa452c964f9d5ffa5a99a2",
+      "operation_id": "candidate-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 164.14782498031855,
+      "decision_latency_ms": 5003.640688024461,
+      "forward_span": [
+        4468,
+        4471
+      ],
+      "req_kv_committed_len": 4468,
+      "req_output_ids_len": 7,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-a6e7969b20fa452c964f9d5ffa5a99a2",
+      "operation_id": "sequence-page",
+      "mode": "sequence_score",
+      "decision": "discard",
+      "forward_tokens": 3,
+      "forward_latency_ms": 165.46140500577167,
+      "decision_latency_ms": 5004.451956017874,
+      "forward_span": [
+        4469,
+        4472
+      ],
+      "req_kv_committed_len": 4469,
+      "req_output_ids_len": 8,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-a6e7969b20fa452c964f9d5ffa5a99a2",
+      "operation_id": "append-repeat-page",
+      "mode": "append",
+      "decision": "commit",
+      "forward_tokens": 3,
+      "forward_latency_ms": 166.50809202110395,
+      "decision_latency_ms": 5010.279057023581,
+      "forward_span": [
+        4471,
+        4474
+      ],
+      "req_kv_committed_len": 4474,
+      "req_output_ids_len": 13,
+      "temporary_reservation_owned": false,
+      "repetition_penalty_state_equals_formal_history": true
+    },
+    {
+      "rid": "e066-controller-f294729cbf3d494fab2615cc1376fce9",
+      "operation_id": "append-cross-page",
+      "mode": "append",
+      "decision": "aborted",
+      "forward_tokens": 3,
+      "forward_latency_ms": 47.485312970820814,
+      "decision_latency_ms": 145.25400602724403,
+      "forward_span": [
+        12,
+        15
+      ],
+      "req_kv_committed_len": 12,
+      "req_output_ids_len": 2,
+      "temporary_reservation_owned": true,
+      "repetition_penalty_state_equals_formal_history": true
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+ "model": "/var/tmp/lfm3",
+ "dtype": "float16",
+ "gpu": "Tesla V100-SXM2-16GB",
+ "server_args": [
+  "--disable-overlap-schedule",
+  "--disable-radix-cache",
+  "--page-size",
+  "1",
+  "--max-running-requests",
+  "8",
+  "--context-length",
+  "36864",
+  "--mem-fraction-static",
+  "0.82",
+  "--attention-backend",
+  "triton",
+  "--sampling-backend",
+  "pytorch",
+  "--return-output-ids",
+  "--return-input-ids"
+ ],
+ "poc_source": "experiments/M01-v100-v100-compat/source (branch e067-v1.0-v100-compat)",
+ "candidate_commit": "f2ec9bb2438a0921ddc9692b68cf265b01cb735e",
+ "freeze_tag": "e068-v1.0-v100-frozen",
+ "upstream_baseline": {
+  "annotated_tag": "v1.0.0",
+  "tag_object": "c7703591a5ac4b77e5d3b28ade902ee0458b2f71",
+  "commit": "168f85b3a1d85935da845cef2dd7fdd777329db1"
+ },
+ "incremental_baseline": "07a200fdb1",
+ "sampling": "greedy (temperature 0 normalized to top_k=1) with the model's repetition_penalty=1.1",
+ "oracle_environment": {
+  "mem_fraction_static": 0.82,
+  "context_length": 16384,
+  "max_running_requests": 16,
+  "page_size": 1,
+  "disable_radix_cache": true,
+  "disable_cuda_graph": true,
+  "swa_full_tokens_ratio": 1.0,
+  "SGLANG_ENABLE_LOGPROB_CHUNK": "1",
+  "SGLANG_LOGPROB_CHUNK_SIZE": "256",
+  "reference_chunk_sizes": [
+   256,
+   512,
+   2048
+  ]
+ },
+ "note": "logprob_start_len pinned per request; radix cache off; single request (c1)"
+}

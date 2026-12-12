@@ -1,0 +1,69 @@
+{
+  "candidate": {
+    "base": "f2ec9bb2438a0921ddc9692b68cf265b01cb735e",
+    "poc_commit": "2bf07b664842852883c39f9843b9ffb5642cedb3",
+    "rollback_tag_unchanged": "e068-v1.0-v100-frozen",
+    "new_freeze_tag_created": false
+  },
+  "score_oracle": {
+    "reference": "existing e068_score_oracle.py + e068_teacher_forcing.py, fixed 256-token chunks",
+    "tolerance": 0.02,
+    "standard_request": {
+      "rid": "e066-controller-4c4382f31c664166b867f6414ca9df10",
+      "prompt_tokens": 4462,
+      "sdk_result": "/var/tmp/e068-final2-standard-sdk.json",
+      "oracle_report": "/var/tmp/e068-final-score-oracle-standard.json",
+      "verdict": "PASS",
+      "max_abs_delta": {
+        "probe-1": 0.009103775024414062,
+        "candidate-score-1": 0.009525299072265625,
+        "sequence-score-1": 0.015096664428710938
+      }
+    },
+    "penalty_control": {
+      "rid": "e066-controller-b8f96500c06d4f4aa272413d6d818c3f",
+      "prompt_tokens": 4462,
+      "append_ids": [101, 102],
+      "probe_candidates": [101, 110, 2083],
+      "sdk_result": "/var/tmp/e068-final2-penalty-sdk.json",
+      "oracle_report": "/var/tmp/e068-final-score-oracle-penalty.json",
+      "verdict": "FAIL",
+      "abs_delta": [0.008474349975585938, 0.0022678375244140625, 0.020193099975585938],
+      "strict_threshold_excess": 0.0001930999755859375,
+      "tolerance_or_reference_changed": false
+    }
+  },
+  "runtime_resource_check": {
+    "server_log": "/var/tmp/e068-final2-server.log",
+    "server_pid": 358795,
+    "strict_env": {
+      "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_IDLE": "1",
+      "SGLANG_ENABLE_RUNNING_REQS_CHECK": "1",
+      "SGLANG_ENABLE_TREE_CACHE_SANITY_CHECK": "1",
+      "SGLANG_CHECK_KV_PAGE_INVARIANTS": "1"
+    },
+    "requests": [
+      "e066-controller-7f516150d8584915b7896586eb804bf0",
+      "e066-controller-73d0f57393274e67ac5182a034b50288"
+    ],
+    "idle_metrics_after_scrape_interval": {
+      "num_running_reqs": 0,
+      "num_queue_reqs": 0,
+      "full_token_usage": 0.0,
+      "swa_token_usage": 0.0,
+      "mamba_usage": 0.0,
+      "kv_available_tokens": 789626,
+      "kv_used_tokens": 0,
+      "swa_available_tokens": 5129,
+      "swa_used_tokens": 0,
+      "mamba_available_tokens": 8,
+      "mamba_used_tokens": 0
+    },
+    "native_scheduler_invariant_checker": "active; strict idle, request-list, tree-cache, and KV-page invariant flags enabled; zero StateCheckError, pool leak, byte leak, use-after-free, double-free, or scheduler exception log matches",
+    "pool_stats_observer_independent_final_read": "Prometheus metrics read after idle/scrape delay; full/SWA/Mamba all zero and their available/used counters reconcile",
+    "assessment": "No resource leak observed. The earlier nonzero usage sample was transient/stale relative to scheduler completion; subsequent settled metrics reconciled exactly.",
+    "same_service_run": true,
+    "service_exit_used_as_acceptance": false
+  },
+  "scope": "No lifecycle matrix rerun. No source changes in this closeout."
+}

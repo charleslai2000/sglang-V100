@@ -1,0 +1,32 @@
+{
+  "label": "m01-session-c1-short-warm-r2",
+  "classification": "completed-session-lifecycle-control-not-performance-acceptance",
+  "configuration": {
+    "batch": 1,
+    "context_tokens": 512,
+    "shared_fraction": 0.5,
+    "turns": 2,
+    "first_turn_extra_tokens": 8,
+    "turn_1_input_tokens": 0,
+    "hybrid_swa": true,
+    "cuda_graph_max_batch": 32
+  },
+  "observed": {
+    "sessions_opened": 1,
+    "turns_completed": 2,
+    "turn_0_prompt_tokens": 520,
+    "turn_0_cached_tokens": 0,
+    "turn_1_prompt_tokens": 522,
+    "turn_1_cached_tokens": 521,
+    "turn_1_completion_tokens": 2,
+    "workload": "0.24 seconds; 16.7 generated tokens/s across four output tokens",
+    "close_session_http": 200,
+    "server": "Session KV released; Session closed; normal cleanup; GPU 0 MiB"
+  },
+  "artifacts": [
+    "evidence/m01-session-c1-short-warm-r2.json",
+    "/var/tmp/m01-session-c1-short-warm.jsonl",
+    "/var/tmp/m01_e064b_v1_m01-session-c1-short-warm-r2.log"
+  ],
+  "interpretation": "The isolated v1.0 streaming Session contract works for a single short two-turn Warm session: the empty second-turn input is combined with the previous response, history is reused, and close releases the session KV. This does not establish concurrent c32 correctness."
+}

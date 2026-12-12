@@ -1,0 +1,19 @@
+# Retained failed run: strict BUSY memory check
+
+Observed on 2026-12-12 during the 4,095-token prompt / chunked-prefill boundary attempt, server configured with `SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY=1`.
+
+```text
+[2026-12-12 16:26:45 PID362343] Scheduler hit an exception: Traceback (most recent call last):
+  ... scheduler.event_loop_normal()
+  ... invariant_checker.run(CheckPhase.BUSY, batch)
+  ... invariant_checker._check_busy_pools
+  ... state_check.report
+sglang.srt.managers.scheduler_components.state_check.StateCheckError:
+Full Pool Mem Leak Detected! [full] total=790528, available=786176,
+evictable=0, protected=0, session_held=0, uncached=4096
+
+[2026-12-12 16:26:45] SIGQUIT received. signum=None, frame=None. It usually means one child failed.
+[2026-12-12 16:26:50] No live scheduler processes found; skipping py-spy and CUDA coredump.
+```
+
+The original `/var/tmp/e067-paged-server.log` was reused by subsequent runs; this excerpt preserves the decisive failure captured before overwrite. This run did not complete the SDK case and is not counted as a pass. Its failure mechanism is unresolved; do not label it a proven false positive or proven physical leak.

@@ -1,0 +1,334 @@
+[
+  {
+    "case": "success",
+    "scenario": "success",
+    "extra": [],
+    "returncode": 0,
+    "elapsed_s": 1.78,
+    "finish_reason": "length",
+    "n_tokens": 24,
+    "results": [
+      {
+        "operation_id": "append-1",
+        "mode": "append",
+        "result": null,
+        "score_positions": null
+      },
+      {
+        "operation_id": "probe-1",
+        "mode": "transient_probe",
+        "result": [
+          -11.986701965332031,
+          -12.078498840332031
+        ],
+        "score_positions": []
+      },
+      {
+        "operation_id": "candidate-score-1",
+        "mode": "sequence_score",
+        "result": [
+          -13.149593353271484,
+          -13.457210540771484
+        ],
+        "score_positions": []
+      },
+      {
+        "operation_id": "sequence-score-1",
+        "mode": "sequence_score",
+        "result": [
+          -26.563936233520508,
+          -14.009586334228516
+        ],
+        "score_positions": [
+          19,
+          20
+        ]
+      },
+      {
+        "operation_id": "append-2",
+        "mode": "append",
+        "result": null,
+        "score_positions": null
+      }
+    ],
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "stream",
+    "scenario": "stream",
+    "extra": [],
+    "returncode": 0,
+    "elapsed_s": 1.802,
+    "finish_reason": "length",
+    "n_tokens": 0,
+    "results": [
+      {
+        "operation_id": "append-1",
+        "mode": "append",
+        "result": null,
+        "score_positions": null
+      },
+      {
+        "operation_id": "probe-1",
+        "mode": "transient_probe",
+        "result": [
+          -11.986701965332031,
+          -12.078498840332031
+        ],
+        "score_positions": []
+      },
+      {
+        "operation_id": "candidate-score-1",
+        "mode": "sequence_score",
+        "result": [
+          -13.149593353271484,
+          -13.457210540771484
+        ],
+        "score_positions": []
+      },
+      {
+        "operation_id": "sequence-score-1",
+        "mode": "sequence_score",
+        "result": [
+          -26.563936233520508,
+          -14.009586334228516
+        ],
+        "score_positions": [
+          19,
+          20
+        ]
+      },
+      {
+        "operation_id": "append-2",
+        "mode": "append",
+        "result": null,
+        "score_positions": null
+      }
+    ],
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "error",
+    "scenario": "error",
+    "extra": [],
+    "returncode": 0,
+    "elapsed_s": 1.348,
+    "finish_reason": "abort",
+    "n_tokens": 0,
+    "results": null,
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "failure-prepare",
+    "scenario": "failure",
+    "extra": [
+      "--failure-point",
+      "prepare"
+    ],
+    "returncode": 0,
+    "elapsed_s": 1.238,
+    "finish_reason": "abort",
+    "n_tokens": 0,
+    "results": null,
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "failure-forward",
+    "scenario": "failure",
+    "extra": [
+      "--failure-point",
+      "forward"
+    ],
+    "returncode": 0,
+    "elapsed_s": 1.322,
+    "finish_reason": "abort",
+    "n_tokens": 0,
+    "results": null,
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "failure-score_readout",
+    "scenario": "failure",
+    "extra": [
+      "--failure-point",
+      "score_readout"
+    ],
+    "returncode": 0,
+    "elapsed_s": 1.358,
+    "finish_reason": "abort",
+    "n_tokens": 0,
+    "results": null,
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "failure-append_commit",
+    "scenario": "failure",
+    "extra": [
+      "--failure-point",
+      "append_commit"
+    ],
+    "returncode": 0,
+    "elapsed_s": 1.917,
+    "finish_reason": "abort",
+    "n_tokens": 0,
+    "results": null,
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "failure-probe_discard",
+    "scenario": "failure",
+    "extra": [
+      "--failure-point",
+      "probe_discard"
+    ],
+    "returncode": 0,
+    "elapsed_s": 1.472,
+    "finish_reason": "abort",
+    "n_tokens": 0,
+    "results": null,
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "failure-decode_resume",
+    "scenario": "failure",
+    "extra": [
+      "--failure-point",
+      "decode_resume"
+    ],
+    "returncode": 0,
+    "elapsed_s": 1.366,
+    "finish_reason": "abort",
+    "n_tokens": 0,
+    "results": null,
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "cancel_phase-decode",
+    "scenario": "cancel_phase",
+    "extra": [
+      "--cancel-at",
+      "decode"
+    ],
+    "returncode": 0,
+    "elapsed_s": 1.268,
+    "finish_reason": "abort",
+    "n_tokens": 0,
+    "results": null,
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "cancel_phase-paused",
+    "scenario": "cancel_phase",
+    "extra": [
+      "--cancel-at",
+      "paused"
+    ],
+    "returncode": 0,
+    "elapsed_s": 1.343,
+    "finish_reason": "abort",
+    "n_tokens": 0,
+    "results": null,
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "cancel_phase-prepare",
+    "scenario": "cancel_phase",
+    "extra": [
+      "--cancel-at",
+      "prepare"
+    ],
+    "returncode": 0,
+    "elapsed_s": 1.325,
+    "finish_reason": "abort",
+    "n_tokens": 0,
+    "results": null,
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "cancel_phase-forward_in_flight",
+    "scenario": "cancel_phase",
+    "extra": [
+      "--cancel-at",
+      "forward_in_flight"
+    ],
+    "returncode": 0,
+    "elapsed_s": 1.387,
+    "finish_reason": "abort",
+    "n_tokens": 0,
+    "results": null,
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "cancel_phase-readout",
+    "scenario": "cancel_phase",
+    "extra": [
+      "--cancel-at",
+      "readout"
+    ],
+    "returncode": 0,
+    "elapsed_s": 1.336,
+    "finish_reason": "abort",
+    "n_tokens": 0,
+    "results": null,
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "cancel_phase-commit",
+    "scenario": "cancel_phase",
+    "extra": [
+      "--cancel-at",
+      "commit"
+    ],
+    "returncode": 0,
+    "elapsed_s": 1.39,
+    "finish_reason": "abort",
+    "n_tokens": 0,
+    "results": null,
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "cancel_phase-discard",
+    "scenario": "cancel_phase",
+    "extra": [
+      "--cancel-at",
+      "discard"
+    ],
+    "returncode": 0,
+    "elapsed_s": 1.46,
+    "finish_reason": "abort",
+    "n_tokens": 0,
+    "results": null,
+    "stderr_tail": "",
+    "healthy_after": true
+  },
+  {
+    "case": "cancel_phase-resume",
+    "scenario": "cancel_phase",
+    "extra": [
+      "--cancel-at",
+      "resume"
+    ],
+    "returncode": 0,
+    "elapsed_s": 1.437,
+    "finish_reason": "abort",
+    "n_tokens": 0,
+    "results": null,
+    "stderr_tail": "",
+    "healthy_after": true
+  }
+]

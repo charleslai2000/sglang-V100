@@ -1,0 +1,44 @@
+{
+  "divergences": [
+    {
+      "first_diff_offset": 9,
+      "native_token": 16976,
+      "row": 22,
+      "tilelang_token": 48760
+    }
+  ],
+  "divergent_rows": 1,
+  "matched_positions": 0,
+  "max_abs_logprob_delta": null,
+  "mean_abs_logprob_delta": null,
+  "native": {
+    "file": "experiments/M01-v100-v100-compat/evidence/m01-native-16k75-r96.json",
+    "full_batch_steps": 255,
+    "label": "m01-native-16k75-r96",
+    "ledger": {
+      "cached_tokens": 524288,
+      "generated_tokens": 8192,
+      "history_recompute_tokens": 0,
+      "new_prefill_tokens": 32,
+      "prompt_tokens": 524320
+    },
+    "mean_full_batch_gpu_ms": 43.88826274509804,
+    "tokens_per_s": 412.9
+  },
+  "per_step_speedup": 1.8328440402431148,
+  "service_speedup": 2.55025429886171,
+  "tilelang": {
+    "file": "experiments/M01-v100-v100-compat/evidence/m01-tl-16k75-r95.json",
+    "full_batch_steps": 255,
+    "label": "m01-tl-16k75-r95",
+    "ledger": {
+      "cached_tokens": 524288,
+      "generated_tokens": 8192,
+      "history_recompute_tokens": 0,
+      "new_prefill_tokens": 32,
+      "prompt_tokens": 524320
+    },
+    "mean_full_batch_gpu_ms": 23.9454431372549,
+    "tokens_per_s": 1053.0
+  }
+}

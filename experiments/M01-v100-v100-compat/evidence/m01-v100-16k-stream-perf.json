@@ -1,0 +1,32 @@
+[
+  {
+    "i": 3,
+    "prompt_tokens": 16385,
+    "stream_events": 128,
+    "last_output_count": 128,
+    "wall_s": 29.963,
+    "ttft_s": 28.771,
+    "tpot_ms_median": 9.395,
+    "tpot_ms_mean": 9.385
+  },
+  {
+    "i": 4,
+    "prompt_tokens": 16385,
+    "stream_events": 128,
+    "last_output_count": 128,
+    "wall_s": 29.965,
+    "ttft_s": 28.773,
+    "tpot_ms_median": 9.398,
+    "tpot_ms_mean": 9.382
+  },
+  {
+    "i": 5,
+    "prompt_tokens": 16385,
+    "stream_events": 128,
+    "last_output_count": 128,
+    "wall_s": 29.958,
+    "ttft_s": 28.766,
+    "tpot_ms_median": 9.387,
+    "tpot_ms_mean": 9.386
+  }
+]

@@ -1,0 +1,9 @@
+{
+  "arm": "native",
+  "capture_dir": "/data/workspace/3rdparty/sglang-V100/experiments/M01-v100-v100-compat/evidence/attention-captures/m01-e061-targeted-native-r46",
+  "files": [
+    "row23-offset6.pt"
+  ],
+  "evidence": "/data/workspace/3rdparty/sglang-V100/experiments/M01-v100-v100-compat/evidence/m01-e061-targeted-native-r46.json",
+  "returncode": 0
+}

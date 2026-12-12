@@ -1,0 +1,219 @@
+{
+  "rid": "e066-controller-e6fcb7a74de74dc2894a7191bd77f335",
+  "run_ids": [
+    2083,
+    1094,
+    101,
+    102,
+    6134,
+    589,
+    22415,
+    278,
+    4695,
+    5635,
+    110,
+    111,
+    22,
+    440,
+    4695,
+    6015,
+    267,
+    2110,
+    3908,
+    302,
+    2803,
+    19235,
+    1196,
+    23887,
+    15535,
+    20,
+    5405,
+    4222,
+    1348,
+    309,
+    1256,
+    462
+  ],
+  "origin_len": 4462,
+  "span_checks": [
+    {
+      "operation_id": "append-1",
+      "mode": "append",
+      "span": [
+        4463,
+        4466
+      ],
+      "tokens": [
+        {
+          "token_id": 101,
+          "position": 4464,
+          "transaction_logprob": -25.781532287597656,
+          "native_logprob": -25.779090881347656,
+          "delta": 0.00244140625
+        },
+        {
+          "token_id": 102,
+          "position": 4465,
+          "transaction_logprob": -12.738184928894043,
+          "native_logprob": -12.741209030151367,
+          "delta": 0.0030241012573242188
+        }
+      ],
+      "max_abs_delta": 0.0030241012573242188,
+      "mean_abs_delta": 0.0027327537536621094,
+      "pass": true
+    },
+    {
+      "operation_id": "probe-1",
+      "mode": "transient_probe",
+      "span": [
+        4467,
+        4469
+      ],
+      "tokens": [
+        {
+          "token_id": 103,
+          "position": 4468,
+          "transaction_logprob": -26.647680282592773,
+          "native_logprob": -26.649917602539062,
+          "delta": 0.0022373199462890625
+        }
+      ],
+      "max_abs_delta": 0.0022373199462890625,
+      "mean_abs_delta": 0.0022373199462890625,
+      "pass": true
+    },
+    {
+      "operation_id": "candidate-score-1",
+      "mode": "sequence_score",
+      "span": [
+        4468,
+        4471
+      ],
+      "tokens": [
+        {
+          "token_id": 108,
+          "position": 4469,
+          "transaction_logprob": -26.66072654724121,
+          "native_logprob": -26.650190353393555,
+          "delta": 0.01053619384765625
+        },
+        {
+          "token_id": 109,
+          "position": 4470,
+          "transaction_logprob": -12.047892570495605,
+          "native_logprob": -12.038604736328125,
+          "delta": 0.009287834167480469
+        }
+      ],
+      "max_abs_delta": 0.01053619384765625,
+      "mean_abs_delta": 0.00991201400756836,
+      "pass": true
+    },
+    {
+      "operation_id": "sequence-score-1",
+      "mode": "sequence_score",
+      "span": [
+        4469,
+        4472
+      ],
+      "tokens": [
+        {
+          "token_id": 106,
+          "position": 4470,
+          "transaction_logprob": -24.63475799560547,
+          "native_logprob": -24.632944107055664,
+          "delta": 0.0018138885498046875
+        },
+        {
+          "token_id": 107,
+          "position": 4471,
+          "transaction_logprob": -12.423213958740234,
+          "native_logprob": -12.42603588104248,
+          "delta": 0.0028219223022460938
+        }
+      ],
+      "max_abs_delta": 0.0028219223022460938,
+      "mean_abs_delta": 0.0023179054260253906,
+      "pass": true
+    },
+    {
+      "operation_id": "append-2",
+      "mode": "append",
+      "span": [
+        4471,
+        4474
+      ],
+      "tokens": [
+        {
+          "token_id": 110,
+          "position": 4472,
+          "transaction_logprob": -27.24444580078125,
+          "native_logprob": -27.234691619873047,
+          "delta": 0.009754180908203125
+        },
+        {
+          "token_id": 111,
+          "position": 4473,
+          "transaction_logprob": -13.999448776245117,
+          "native_logprob": -13.999043464660645,
+          "delta": 0.00040531158447265625
+        }
+      ],
+      "max_abs_delta": 0.009754180908203125,
+      "mean_abs_delta": 0.005079746246337891,
+      "pass": true
+    }
+  ],
+  "continuation_checks": [
+    {
+      "operation_id": "append-1",
+      "decision": "commit",
+      "committed_len": 4466,
+      "segment_end": 4468,
+      "n": 2,
+      "match": true,
+      "details": null
+    },
+    {
+      "operation_id": "probe-1",
+      "decision": "discard",
+      "committed_len": 4467,
+      "segment_end": 4469,
+      "n": 2,
+      "match": true,
+      "details": null
+    },
+    {
+      "operation_id": "candidate-score-1",
+      "decision": "discard",
+      "committed_len": 4468,
+      "segment_end": 4470,
+      "n": 2,
+      "match": true,
+      "details": null
+    },
+    {
+      "operation_id": "sequence-score-1",
+      "decision": "discard",
+      "committed_len": 4469,
+      "segment_end": 4472,
+      "n": 3,
+      "match": true,
+      "details": null
+    },
+    {
+      "operation_id": "append-2",
+      "decision": "commit",
+      "committed_len": 4474,
+      "segment_end": 4494,
+      "n": 20,
+      "match": true,
+      "details": null
+    }
+  ],
+  "errors": [],
+  "span_ok": true,
+  "continuation_ok": true,
+  "verdict": "PASS"
+}

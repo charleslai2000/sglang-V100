@@ -1,0 +1,485 @@
+{
+  "trace": "experiments/M01-v100-v100-compat/evidence/profiles/e064b-b32-decode-r1/e064b-m01-e064b-b32-decode-profile-r1-decode-TP-0.trace.json.gz",
+  "envelope_us": 172099.85,
+  "kernel_duration_sum_us": 156841.629,
+  "activity_union_us": 156350.688,
+  "gpu_busy_pct": 90.85,
+  "gpu_idle_us": 15749.161,
+  "idle_gap_count": 6294,
+  "largest_gaps_us": [
+    1023.117,
+    735.698,
+    710.292,
+    709.363,
+    607.51
+  ],
+  "host_op_ms_total": 0.0,
+  "unattributed_kernel_ms": 0.0,
+  "steps": [
+    {
+      "step": "step[DECODE bs=32]",
+      "kernels": 780,
+      "kernel_ms": 19.441,
+      "host_dispatch_ms": 10.172,
+      "gpu_window_ms": 26.622,
+      "gpu_busy_ms": 19.441,
+      "gpu_idle_ms": 7.181,
+      "gpu_busy_pct_of_window": 73.03,
+      "kernels_per_ms": 29.3,
+      "window_start_us": 5965511346722.334
+    },
+    {
+      "step": "step[DECODE bs=32]",
+      "kernels": 780,
+      "kernel_ms": 19.475,
+      "host_dispatch_ms": 9.328,
+      "gpu_window_ms": 19.871,
+      "gpu_busy_ms": 19.475,
+      "gpu_idle_ms": 0.396,
+      "gpu_busy_pct_of_window": 98.01,
+      "kernels_per_ms": 39.25,
+      "window_start_us": 5965511373421.731
+    },
+    {
+      "step": "step[DECODE bs=32]",
+      "kernels": 780,
+      "kernel_ms": 19.421,
+      "host_dispatch_ms": 8.712,
+      "gpu_window_ms": 19.823,
+      "gpu_busy_ms": 19.421,
+      "gpu_idle_ms": 0.403,
+      "gpu_busy_pct_of_window": 97.97,
+      "kernels_per_ms": 39.35,
+      "window_start_us": 5965511393368.832
+    },
+    {
+      "step": "step[DECODE bs=32]",
+      "kernels": 780,
+      "kernel_ms": 19.451,
+      "host_dispatch_ms": 9.071,
+      "gpu_window_ms": 19.86,
+      "gpu_busy_ms": 19.451,
+      "gpu_idle_ms": 0.409,
+      "gpu_busy_pct_of_window": 97.94,
+      "kernels_per_ms": 39.27,
+      "window_start_us": 5965511413269.47
+    },
+    {
+      "step": "step[DECODE bs=32]",
+      "kernels": 780,
+      "kernel_ms": 19.465,
+      "host_dispatch_ms": 9.331,
+      "gpu_window_ms": 19.88,
+      "gpu_busy_ms": 19.465,
+      "gpu_idle_ms": 0.415,
+      "gpu_busy_pct_of_window": 97.91,
+      "kernels_per_ms": 39.24,
+      "window_start_us": 5965511433207.163
+    },
+    {
+      "step": "step[DECODE bs=32]",
+      "kernels": 780,
+      "kernel_ms": 19.513,
+      "host_dispatch_ms": 9.41,
+      "gpu_window_ms": 19.907,
+      "gpu_busy_ms": 19.505,
+      "gpu_idle_ms": 0.402,
+      "gpu_busy_pct_of_window": 97.98,
+      "kernels_per_ms": 39.18,
+      "window_start_us": 5965511453163.544
+    },
+    {
+      "step": "step[DECODE bs=32]",
+      "kernels": 780,
+      "kernel_ms": 19.49,
+      "host_dispatch_ms": 8.936,
+      "gpu_window_ms": 19.895,
+      "gpu_busy_ms": 19.49,
+      "gpu_idle_ms": 0.405,
+      "gpu_busy_pct_of_window": 97.97,
+      "kernels_per_ms": 39.21,
+      "window_start_us": 5965511473148.661
+    },
+    {
+      "step": "step[DECODE bs=32]",
+      "kernels": 780,
+      "kernel_ms": 19.51,
+      "host_dispatch_ms": 8.966,
+      "gpu_window_ms": 19.91,
+      "gpu_busy_ms": 19.51,
+      "gpu_idle_ms": 0.4,
+      "gpu_busy_pct_of_window": 97.99,
+      "kernels_per_ms": 39.18,
+      "window_start_us": 5965511493120.433
+    }
+  ],
+  "step_summary": {
+    "step[DECODE bs=32]": {
+      "n": 8,
+      "kernel_ms_mean": 19.471,
+      "gpu_window_ms_mean": 20.721,
+      "gpu_busy_ms_mean": 19.47,
+      "host_dispatch_ms_mean": 9.241,
+      "gpu_busy_pct_mean": 94.85,
+      "gpu_window_ms_min": 19.823,
+      "gpu_window_ms_max": 26.622
+    }
+  },
+  "forward_window_us": 165768.0,
+  "forward_kernel_ms": 155.766,
+  "between_step_gap_us": 540.099,
+  "largest_between_step_gaps_us": [
+    78.1171875,
+    77.693359375,
+    77.6376953125,
+    77.3974609375,
+    76.771484375
+  ],
+  "idle_inside_steps_us": 10011.0,
+  "owners": [
+    {
+      "owner": "attn.tl_kernel",
+      "kernels": 48,
+      "kernel_ms": 75.666,
+      "kernel_share_pct": 48.24,
+      "envelope_share_pct": 43.97,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "attn.tl_kernel",
+          75.666
+        ]
+      ]
+    },
+    {
+      "owner": "gemm.cutlass",
+      "kernels": 776,
+      "kernel_ms": 47.103,
+      "kernel_share_pct": 30.03,
+      "envelope_share_pct": 27.37,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "gemm.cutlass",
+          47.103
+        ]
+      ]
+    },
+    {
+      "owner": "elementwise",
+      "kernels": 2907,
+      "kernel_ms": 9.886,
+      "kernel_share_pct": 6.3,
+      "envelope_share_pct": 5.74,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "elementwise",
+          9.886
+        ]
+      ]
+    },
+    {
+      "owner": "attn.tl_shared_prefix",
+      "kernels": 48,
+      "kernel_ms": 8.743,
+      "kernel_share_pct": 5.57,
+      "envelope_share_pct": 5.08,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "attn.tl_shared_prefix",
+          8.743
+        ]
+      ]
+    },
+    {
+      "owner": "attn.decode_kernel",
+      "kernels": 40,
+      "kernel_ms": 4.842,
+      "kernel_share_pct": 3.09,
+      "envelope_share_pct": 2.81,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "attn.decode_kernel",
+          4.842
+        ]
+      ]
+    },
+    {
+      "owner": "norm",
+      "kernels": 952,
+      "kernel_ms": 3.607,
+      "kernel_share_pct": 2.3,
+      "envelope_share_pct": 2.1,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "norm",
+          3.607
+        ]
+      ]
+    },
+    {
+      "owner": "other",
+      "kernels": 749,
+      "kernel_ms": 1.865,
+      "kernel_share_pct": 1.19,
+      "envelope_share_pct": 1.08,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "other",
+          1.865
+        ]
+      ]
+    },
+    {
+      "owner": "gemm.volta",
+      "kernels": 88,
+      "kernel_ms": 0.884,
+      "kernel_share_pct": 0.56,
+      "envelope_share_pct": 0.51,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "gemm.volta",
+          0.884
+        ]
+      ]
+    },
+    {
+      "owner": "conv.cat",
+      "kernels": 176,
+      "kernel_ms": 0.851,
+      "kernel_share_pct": 0.54,
+      "envelope_share_pct": 0.49,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "conv.cat",
+          0.851
+        ]
+      ]
+    },
+    {
+      "owner": "conv.kernel",
+      "kernels": 104,
+      "kernel_ms": 0.784,
+      "kernel_share_pct": 0.5,
+      "envelope_share_pct": 0.46,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "conv.kernel",
+          0.784
+        ]
+      ]
+    },
+    {
+      "owner": "mlp.act",
+      "kernels": 192,
+      "kernel_ms": 0.751,
+      "kernel_share_pct": 0.48,
+      "envelope_share_pct": 0.44,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "mlp.act",
+          0.751
+        ]
+      ]
+    },
+    {
+      "owner": "reduce",
+      "kernels": 40,
+      "kernel_ms": 0.646,
+      "kernel_share_pct": 0.41,
+      "envelope_share_pct": 0.38,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "reduce",
+          0.646
+        ]
+      ]
+    },
+    {
+      "owner": "gemm.splitk_reduce",
+      "kernels": 88,
+      "kernel_ms": 0.369,
+      "kernel_share_pct": 0.24,
+      "envelope_share_pct": 0.21,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "gemm.splitk_reduce",
+          0.369
+        ]
+      ]
+    },
+    {
+      "owner": "attn.tl_shared_merge",
+      "kernels": 48,
+      "kernel_ms": 0.267,
+      "kernel_share_pct": 0.17,
+      "envelope_share_pct": 0.16,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "attn.tl_shared_merge",
+          0.267
+        ]
+      ]
+    },
+    {
+      "owner": "attn.kv_store",
+      "kernels": 88,
+      "kernel_ms": 0.222,
+      "kernel_share_pct": 0.14,
+      "envelope_share_pct": 0.13,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "attn.kv_store",
+          0.222
+        ]
+      ]
+    },
+    {
+      "owner": "attn.decode_reduce",
+      "kernels": 40,
+      "kernel_ms": 0.221,
+      "kernel_share_pct": 0.14,
+      "envelope_share_pct": 0.13,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "attn.decode_reduce",
+          0.221
+        ]
+      ]
+    },
+    {
+      "owner": "memcpy",
+      "kernels": 48,
+      "kernel_ms": 0.107,
+      "kernel_share_pct": 0.07,
+      "envelope_share_pct": 0.06,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "memcpy",
+          0.107
+        ]
+      ]
+    },
+    {
+      "owner": "conv.index",
+      "kernels": 8,
+      "kernel_ms": 0.028,
+      "kernel_share_pct": 0.02,
+      "envelope_share_pct": 0.02,
+      "host_ms": 0.0,
+      "top_ops": [
+        [
+          "conv.index",
+          0.028
+        ]
+      ]
+    }
+  ],
+  "top_ops": [
+    {
+      "op": "attn.tl_kernel",
+      "kernels": 48,
+      "kernel_ms": 75.666
+    },
+    {
+      "op": "gemm.cutlass",
+      "kernels": 776,
+      "kernel_ms": 47.103
+    },
+    {
+      "op": "elementwise",
+      "kernels": 2907,
+      "kernel_ms": 9.886
+    },
+    {
+      "op": "attn.tl_shared_prefix",
+      "kernels": 48,
+      "kernel_ms": 8.743
+    },
+    {
+      "op": "attn.decode_kernel",
+      "kernels": 40,
+      "kernel_ms": 4.842
+    },
+    {
+      "op": "norm",
+      "kernels": 952,
+      "kernel_ms": 3.607
+    },
+    {
+      "op": "other",
+      "kernels": 749,
+      "kernel_ms": 1.865
+    },
+    {
+      "op": "gemm.volta",
+      "kernels": 88,
+      "kernel_ms": 0.884
+    },
+    {
+      "op": "conv.cat",
+      "kernels": 176,
+      "kernel_ms": 0.851
+    },
+    {
+      "op": "conv.kernel",
+      "kernels": 104,
+      "kernel_ms": 0.784
+    },
+    {
+      "op": "mlp.act",
+      "kernels": 192,
+      "kernel_ms": 0.751
+    },
+    {
+      "op": "reduce",
+      "kernels": 40,
+      "kernel_ms": 0.646
+    },
+    {
+      "op": "gemm.splitk_reduce",
+      "kernels": 88,
+      "kernel_ms": 0.369
+    },
+    {
+      "op": "attn.tl_shared_merge",
+      "kernels": 48,
+      "kernel_ms": 0.267
+    },
+    {
+      "op": "attn.kv_store",
+      "kernels": 88,
+      "kernel_ms": 0.222
+    },
+    {
+      "op": "attn.decode_reduce",
+      "kernels": 40,
+      "kernel_ms": 0.221
+    },
+    {
+      "op": "memcpy",
+      "kernels": 48,
+      "kernel_ms": 0.107
+    },
+    {
+      "op": "conv.index",
+      "kernels": 8,
+      "kernel_ms": 0.028
+    }
+  ]
+}

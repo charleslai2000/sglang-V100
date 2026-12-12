@@ -1,0 +1,142 @@
+{
+ "rid": "e068-smoke-ae7ac0d2b8714f85bb06f867212fd749",
+ "finish_reason": "length",
+ "ids": [
+  2083,
+  1094,
+  101,
+  102,
+  6134,
+  589,
+  22415,
+  278,
+  4695,
+  5635,
+  22,
+  440,
+  4695,
+  6015,
+  267,
+  2110
+ ],
+ "results": [
+  {
+   "operation_id": "append-1",
+   "mode": "append",
+   "result": null,
+   "score_positions": null
+  }
+ ],
+ "evidence": [
+  {
+   "decision": "pending",
+   "req_output_ids_len": 2,
+   "req_kv_committed_len": 4463,
+   "pending_token_id": 1094,
+   "decision_latency_ms": 0.29535999055951834,
+   "forward_latency_ms": 225.16002401243895,
+   "temporary_reservation_owned": true
+  },
+  {
+   "decision": "commit",
+   "req_output_ids_len": 5,
+   "req_kv_committed_len": 4466,
+   "pending_token_id": 6134,
+   "decision_latency_ms": 3003.214183001546,
+   "forward_latency_ms": 225.16002401243895,
+   "temporary_reservation_owned": false
+  }
+ ],
+ "token_usage_series": [
+  [
+   0.0,
+   0.12,
+   0.0
+  ],
+  [
+   0.48,
+   0.12,
+   0.0
+  ],
+  [
+   0.92,
+   0.12,
+   0.0
+  ],
+  [
+   1.35,
+   0.12,
+   0.0
+  ],
+  [
+   1.79,
+   0.12,
+   0.0
+  ],
+  [
+   2.22,
+   0.4,
+   0.0
+  ],
+  [
+   2.65,
+   0.4,
+   0.0
+  ],
+  [
+   3.09,
+   0.4,
+   0.0
+  ],
+  [
+   3.53,
+   0.45,
+   0.0
+  ],
+  [
+   3.96,
+   0.45,
+   0.0
+  ],
+  [
+   4.4,
+   0.12,
+   0.0
+  ],
+  [
+   4.83,
+   0.12,
+   0.0
+  ],
+  [
+   5.27,
+   0.12,
+   0.0
+  ],
+  [
+   5.7,
+   0.12,
+   0.0
+  ],
+  [
+   6.14,
+   0.12,
+   0.0
+  ],
+  [
+   6.57,
+   0.12,
+   0.0
+  ],
+  [
+   7.01,
+   0.12,
+   0.0
+  ],
+  [
+   7.44,
+   0.12,
+   0.0
+  ]
+ ]
+}

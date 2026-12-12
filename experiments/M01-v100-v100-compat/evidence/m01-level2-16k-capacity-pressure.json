@@ -1,0 +1,37 @@
+[
+  {
+    "i": 0,
+    "prompt_tokens": 16385,
+    "cached_tokens": 0,
+    "completion": 1,
+    "wall_s": 29.12
+  },
+  {
+    "i": 1,
+    "prompt_tokens": 16385,
+    "cached_tokens": 0,
+    "completion": 1,
+    "wall_s": 28.72
+  },
+  {
+    "i": 2,
+    "prompt_tokens": 16385,
+    "cached_tokens": 0,
+    "completion": 1,
+    "wall_s": 28.74
+  },
+  {
+    "i": 3,
+    "prompt_tokens": 16385,
+    "cached_tokens": 0,
+    "completion": 1,
+    "wall_s": 28.73
+  },
+  {
+    "i": 4,
+    "prompt_tokens": 16385,
+    "cached_tokens": 0,
+    "completion": 1,
+    "wall_s": 28.73
+  }
+]

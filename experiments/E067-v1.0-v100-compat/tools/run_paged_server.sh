@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+M01="$ROOT/experiments/M01-v100-v100-compat"
+PORT="${E067_PORT:-31767}"
+EVIDENCE="${SGLANG_E066_TX_EVIDENCE_FILE:-/var/tmp/e067-paged-tx-evidence.jsonl}"
+export SGLANG_E066_TX_EVIDENCE_FILE="$EVIDENCE"
+export SGLANG_E066_HOLD_PENDING_MS="${SGLANG_E066_HOLD_PENDING_MS:-5000}"
+export SGLANG_E068_SCORE_INPUTS_FILE="${SGLANG_E068_SCORE_INPUTS_FILE:-/var/tmp/e067-paged-score-inputs.jsonl}"
+export SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK=1
+export SGLANG_SKIP_FLASHINFER_VERSION_CHECK=1
+export SGLANG_ENABLE_RUNNING_REQS_CHECK=1
+export SGLANG_ENABLE_TREE_CACHE_SANITY_CHECK=1
+export SGLANG_CHECK_KV_PAGE_INVARIANTS=1
+export SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY="${SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY:-1}"
+exec "$M01/tools/run_isolated.sh" -m sglang.launch_server \
+  --model-path /var/tmp/lfm3 --trust-remote-code \
+  --dtype float16 --attention-backend triton --sampling-backend pytorch \
+  --host 127.0.0.1 --port "$PORT" \
+  --mem-fraction-static 0.82 --max-running-requests 2 \
+  --page-size 256 --context-length 36864 \
+  --disable-overlap-schedule --disable-radix-cache \
+  --enable-metrics --return-output-ids --return-input-ids \
+  --admin-api-key m01-local-profiler

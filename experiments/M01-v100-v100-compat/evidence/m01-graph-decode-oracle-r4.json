@@ -1,0 +1,29 @@
+{
+  "shape": {
+    "batch": 32,
+    "ctx": 16384,
+    "shared_prefix": 8192,
+    "page_size": 256,
+    "pool_tokens": 403968,
+    "pool_pages": 1578,
+    "used_pages": 1056,
+    "shared_prefix_pages": 32,
+    "private_pages_per_row": 32
+  },
+  "native_graph": {
+    "replay_ms": 0.24358400702476501,
+    "repeats": 8,
+    "max_abs_diff_fp32": NaN,
+    "mean_abs_diff_fp32": NaN,
+    "rel_to_reference_absmax": NaN,
+    "finite": false
+  },
+  "tilelang_graph": {
+    "replay_ms": 0.009855999611318111,
+    "repeats": 8,
+    "max_abs_diff_fp32": NaN,
+    "mean_abs_diff_fp32": NaN,
+    "rel_to_reference_absmax": NaN,
+    "finite": true
+  }
+}

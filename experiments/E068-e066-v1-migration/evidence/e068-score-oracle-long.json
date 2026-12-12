@@ -1,0 +1,224 @@
+{
+  "rid": "e066-controller-e6fcb7a74de74dc2894a7191bd77f335",
+  "chunk_sizes": [
+    256,
+    512,
+    2048
+  ],
+  "score_tolerance": 0.02,
+  "sampling_params": {
+    "temperature": 1.0,
+    "top_p": 1.0,
+    "top_k": 1,
+    "min_p": 0.0,
+    "repetition_penalty": 1.1,
+    "frequency_penalty": 0.0,
+    "presence_penalty": 0.0,
+    "max_new_tokens": 32,
+    "min_new_tokens": 0,
+    "ignore_eos": false,
+    "sampling_seed": null,
+    "logit_bias": null
+  },
+  "operations": {
+    "probe-1": {
+      "mode": "transient_probe",
+      "supplied_len": 4469,
+      "span": [
+        4467,
+        4469
+      ],
+      "candidate_token_ids": [
+        104,
+        105
+      ],
+      "score_positions": [],
+      "oracle_scores": [
+        -12.53271198272705,
+        -10.75536823272705
+      ],
+      "oracle_topk": [
+        {
+          "token_id": 22415,
+          "logprob": -2.4155242443084717
+        },
+        {
+          "token_id": 2345,
+          "logprob": -3.5717742443084717
+        },
+        {
+          "token_id": 22,
+          "logprob": -3.8139617443084717
+        },
+        {
+          "token_id": 8,
+          "logprob": -3.9702117443084717
+        },
+        {
+          "token_id": 1561,
+          "logprob": -4.032711982727051
+        }
+      ],
+      "oracle_scores_by_chunk": {
+        "256": [
+          -12.53271198272705,
+          -10.75536823272705
+        ],
+        "512": [
+          -12.537088394165039,
+          -10.750955581665039
+        ],
+        "2048": [
+          -12.539066314697266,
+          -10.748050689697266
+        ]
+      },
+      "reference_spread": 0.007317543029785156,
+      "reference_chunk_sizes": [
+        256,
+        512,
+        2048
+      ],
+      "sdk_scores": [
+        -12.53756332397461,
+        -10.75240707397461
+      ],
+      "abs_delta": [
+        0.004851341247558594,
+        0.0029611587524414062
+      ],
+      "max_abs_delta": 0.004851341247558594,
+      "mean_abs_delta": 0.00390625,
+      "pass": true
+    },
+    "candidate-score-1": {
+      "mode": "sequence_score",
+      "supplied_len": 4471,
+      "span": [
+        4468,
+        4471
+      ],
+      "candidate_token_ids": [
+        104,
+        105
+      ],
+      "score_positions": [],
+      "oracle_scores": [
+        -12.73736572265625,
+        -12.73052978515625
+      ],
+      "oracle_topk": [
+        {
+          "token_id": 440,
+          "logprob": -1.3916629552841187
+        },
+        {
+          "token_id": 22,
+          "logprob": -2.040100574493408
+        },
+        {
+          "token_id": 8,
+          "logprob": -2.336975574493408
+        },
+        {
+          "token_id": 278,
+          "logprob": -3.204163074493408
+        },
+        {
+          "token_id": 39,
+          "logprob": -3.508850574493408
+        }
+      ],
+      "oracle_scores_by_chunk": {
+        "256": [
+          -12.73736572265625,
+          -12.73052978515625
+        ],
+        "512": [
+          -12.736388206481934,
+          -12.730528831481934
+        ],
+        "2048": [
+          -12.73773193359375,
+          -12.73089599609375
+        ]
+      },
+      "reference_spread": 0.0009775161743164062,
+      "reference_chunk_sizes": [
+        256,
+        512,
+        2048
+      ],
+      "sdk_scores": [
+        -12.748581886291504,
+        -12.739792823791504
+      ],
+      "abs_delta": [
+        0.011216163635253906,
+        0.009263038635253906
+      ],
+      "max_abs_delta": 0.011216163635253906,
+      "mean_abs_delta": 0.010239601135253906,
+      "pass": true
+    },
+    "sequence-score-1": {
+      "mode": "sequence_score",
+      "supplied_len": 4472,
+      "span": [
+        4469,
+        4472
+      ],
+      "candidate_token_ids": [],
+      "score_positions": [
+        4470,
+        4471
+      ],
+      "target_token_ids": [
+        106,
+        107
+      ],
+      "oracle_scores": [
+        -24.621479034423828,
+        -12.435887336730957
+      ],
+      "oracle_scores_by_chunk": {
+        "256": [
+          -24.621479034423828,
+          -12.435887336730957
+        ],
+        "512": [
+          -24.6382999420166,
+          -12.425700187683105
+        ],
+        "2048": [
+          -24.632944107055664,
+          -12.42603588104248
+        ]
+      },
+      "reference_spread": 0.016820907592773438,
+      "reference_chunk_sizes": [
+        256,
+        512,
+        2048
+      ],
+      "sdk_scores": [
+        -24.63475799560547,
+        -12.423213958740234
+      ],
+      "abs_delta": [
+        0.013278961181640625,
+        0.012673377990722656
+      ],
+      "max_abs_delta": 0.013278961181640625,
+      "mean_abs_delta": 0.01297616958618164,
+      "pass": true
+    }
+  },
+  "errors": [],
+  "max_abs_error": {
+    "probe-1": 0.004851341247558594,
+    "candidate-score-1": 0.011216163635253906,
+    "sequence-score-1": 0.013278961181640625
+  },
+  "verdict": "PASS"
+}
