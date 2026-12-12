@@ -1,5 +1,23 @@
 # M01 — results
 
+## 2026-12-12 状态修订（现行结论）
+
+**M01 基础性能迁移 GO；生产替换尚未验收（NO-GO）。** 本文早期章节（`M01 Level 2 completion recheck`、`WIP: ShortConv ...`）中的性能失败结论已被后续真实 V100 实测取代，保留作历史记录，不再作为现行判断：
+
+| 早期结论 | 现行实测（详见“专项 Attention 迁移（2026-12-12）”） |
+|---|---|
+| b32 Graph Decode 2.85x 慢（433.9 vs 1,235.6 tok/s） | b32 Decode 18.90 ms/step（16K/50）vs E064b 19.64；16K/75 14.87 vs 15.50；32K/75 20.92 vs 23.17 |
+| c32 16K Warm 26.0 / Rotate 15.8 tok/s，有效负结果 | c32 Warm **1,284.0** / Rotate **688.4** tok/s（E064b 1,139–1,154 / 429），缓存 99.98% / 97.2%，0 重算 |
+| E062 共享 decode 内核缺失 | 已接入 v1.0 PoC；r116 trace 实测 122 step × 6 FULL 层 = 732 prefix + 732 suffix + 732 merge |
+| 增量 Extend 7.27 s、16K 冷 prefill 28.19 s | 增量 Extend **270.6 ms**（26.9x）；16K 冷 prefill **1.378 s**（20.5x） |
+
+**保留项（不因本次 GO 关闭）：**
+
+- 数值异常点：16K/75% row4 offset50 单点 `|Δlogprob|` 0.168（greedy 未变，内核差 ≤1 fp16 ulp）；所有 greedy 翻转只发生在精确/半 quantum 近平分点。无通用数值容差合同。
+- 容量限制：b32/32K/50% 不驻留（85.4% cached、153,344 重算），是驱逐/余量悬崖，不是内核缺陷；不改通用驱逐策略、不提高内存预算。长上下文正式证据为 b24/32K/50%（99.67%）与 b32/32K/75%（100%）。
+- 生产替换仍未验收：Scheduler/Cache 架构迁移、E066 认知执行链、全量回归不在基础性能专项内。
+- 不再开展 Attention 专项优化。
+
 ## Upstream First patch disposition (2026-12-07)
 
 | PoC patch | Class | Current disposition / evidence | M01 next validation |
@@ -534,13 +552,13 @@ TTFT/TPOT（32 并发、32 new token，含排队）：
 
 ## Final recommendation
 
-> 2026-12-12 更新：Attention 专项已按“专项 Attention 迁移（2026-12-12）”章节完成验收（专项 GO）；下列整体结论仍适用于 Scheduler/Cache 架构迁移与生产替换，二者不冲突。
+**基础性能迁移 GO；生产替换未验收（NO-GO）。** 2026-12-12 的真实 V100 验收表明，v1.0 PoC 的 Attention 基础性能（冷 Prefill、增量 Extend、b32 Decode、c32 Warm/Rotate、TTFT/TPOT）达到或超过 E064b，数值行为符合既有 E061 合同；缓存覆盖/驱逐重放、资源回收、容量压力与物理前缀共享均已分别验证。该 GO 仅覆盖“基础性能与 Attention 内核”范围。
 
-**Production replacement remains NO-GO pending acceptance.** The c32 stall root cause is confirmed as request-row budget starvation for waiting Session borrowers. PoC fix `beb163d650` resolves c32 short-context two-turn Warm and four-turn Rotate on a real V100 with all requests and closes completed. These controls are not E064b matched performance; long-context Warm/Rotate, b32 Graph Decode, cache residency/eviction, numerical and resource-conservation gates remain outstanding.
+保留的未验收项：b32/32K/50% 驻留缺口（容量/驱逐余量，需架构决策，不改策略）；16K/75% 单点 0.168 logprob 放大（greedy 不变、内核 ≤1 ulp）；无通用数值容差合同。生产替换仍需 Scheduler/Cache 架构迁移、E066 认知执行链与全量回归，本专项不涵盖、不提前实施。
 
 ## Bounded verdict
 
-**NO-GO for migration/production adoption.** The accepted 1,280-token Level 2 hit and scoped compatibility patches remain valid. The real V100 matched Decode workload shows substantially lower FULL KV capacity than E064b and either a 2.85x throughput regression even with a PoC-sized Mamba cap, or severe recomputation and ~19 tok/s under default Mamba sizing. The earlier four-turn c32 Warm/Rotate attempts stalled because the PoC row budget omitted Session borrowers. The later narrow fix passes short-context c32 two-turn Warm and four-turn Rotate; E064b-matched 16K Warm/Rotate still require rerun. Exact eviction/replay and attributable resource reclamation are still unverified, and hit/miss Logprobs have a small unexplained delta. Preserve upstream cache code and Upstream First patches; do not migrate Cognitive Runtime or legacy architecture. This decision does not claim the unrun eviction/session criteria passed.
+**Base performance migration: GO. Production replacement: NO-GO.** The accepted 1,280-token Level 2 hit and scoped compatibility patches remain valid. All previously reported performance failures (2.85x Decode regression, c32 26.0/15.8 tok/s, missing E062) are superseded by the 2026-12-12 measurements and are retained only as history. Preserve upstream cache code and Upstream First patches; do not infer production acceptance from the performance scope. Capacity limits at b32/32K/50% and the single 0.168 logprob amplification point remain recorded, not resolved by this GO.
 
 ## PoC commits
 
