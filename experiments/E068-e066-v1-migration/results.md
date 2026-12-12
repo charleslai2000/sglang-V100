@@ -2,17 +2,11 @@
 
 **Rollback baseline.** PoC `experiments/M01-v100-v100-compat/source`, branch
 `e067-v1.0-v100-compat`, frozen commit **`f2ec9bb2438a0921ddc9692b68cf265b01cb735e`**,
-annotated tag **`e068-v1.0-v100-frozen`** remains unchanged. The sampler-history WIP
-candidate is **`2bf07b664842852883c39f9843b9ffb5642cedb3`**, pushed on the same branch;
-its complete diff from `f2ec9bb243` is one file, `micro_extend_scheduler.py`
-(+212/−12). No new tag was created.
-
-The original execution-chain result remains GO only in its stated envelope;
-production replacement remains **NO-GO**. This bounded follow-up specifically
-fixes resume sampling-state history and isolates cognitive scoring from sampler
-preprocessing. The WIP runtime checks passed for repeated-token history and normal
-service operations; the preserved strict score-control exceedance remains a known
-qualification, not a pass.
+annotated tag **`e068-v1.0-v100-frozen`** remains unchanged. Follow-up candidate
+**`2bf07b664842852883c39f9843b9ffb5642cedb3`** is the proposed new freeze; its
+diff from the baseline is `micro_extend_scheduler.py` (+212/−12). The requested
+new frozen tag is NOT created because the fixed-tolerance score suite retains a
+FAIL (details below). Production replacement remains **NO-GO**.
 
 ## Contents
 
@@ -55,20 +49,37 @@ to returned output length. Exact SDK scores were captured in
 `/var/tmp/e068-whitebox-standard-committed.json`; this follow-up did not rerun the
 fixed 256-token teacher-forcing comparison, so no new numeric delta is claimed.
 
-The pre-existing strict penalty-control artifact
-`evidence/e068-score-oracle-penalty.json` remains unchanged: max delta
-`0.0201931` exceeds the fixed `0.02` threshold. It remains a failure against the
-256-token reference (within previously observed chunk-size spread), not an
-unqualified pass. No tolerance or oracle was changed. The targeted unit run
-reported 6 passed and 2 reservation tests deselected because the existing frozen
-`TemporaryKVReservation` API rejects `req_pool_index`; a broader collection was
-not used as acceptance evidence. Python compile and `git diff --check` passed.
+## Final score and resource closeout
 
-GPU resource check after the two SDK runs: `num_running_reqs=0`,
-`num_queue_reqs=0`, but `token_usage=0.12` (not zero); GPU memory was 15,223 MiB
-while the service was live. Service shutdown returned GPU usage to 0 MiB. Thus
-request work is idle and process cleanup is verified, but this follow-up does not
-claim a zero token-pool usage invariant.
+One V100 service process ran the exact 4,462-token penalty-control scenario and a
+standard 4,462-token plan containing Probe, CandidateScore, SequenceScore, and
+Append. The existing `e068_score_oracle.py` and native teacher-forcing reference
+were reused with **only 256-token chunks** and the unchanged `0.02` tolerance.
+Standard request: Probe max |Δ| `0.00910378`, CandidateScore `0.00952530`,
+SequenceScore `0.01509666` — all PASS. Penalty control `[101,110,2083]` after
+Append `[101,102]`: deltas `0.00847435 / 0.00226784 / 0.02019310`; the third
+exceeds tolerance by `0.00019310`, so this sample is **FAIL**, unchanged from the
+prior strict result. The reference path and tolerance were not changed. Exact
+SDK/oracle artifacts are referenced by
+`evidence/e068-final-score-resource-closeout.json` and retained under `/var/tmp`
+for review.
+
+The same service had strict `SchedulerInvariantChecker` idle/request/tree/KV-page
+checks enabled. Across both requests there were 14 transaction records; every
+captured pause/decision repetition-state comparison was true. No state-check,
+resource-leak, byte-leak, page use-after-free/double-free, or scheduler exception
+was logged. The post-scrape idle `SchedulerPoolStatsObserver`/Prometheus read
+reconciled FULL (`available 789626, used 0`), SWA (`available 5129, used 0`),
+Mamba (`available 8, used 0`); token, SWA and Mamba usage plus running/queue gauges
+were all zero. An earlier immediate scrape while requests were completing showed
+nonzero counters; the settled scrape returned to zero, consistent with metric
+sampling lag rather than a leak. Service exit/GPU memory release was not used as
+the resource acceptance criterion.
+
+Because the original penalty-control sample still fails the fixed acceptance
+tolerance, **no new frozen tag is created**. The original rollback tag remains
+unchanged. The earlier focused unit run was 6 passed / 2 reservation tests
+excluded for the frozen API mismatch; no lifecycle matrix was rerun.
 
 ## Environment
 
@@ -324,6 +335,7 @@ OpenAI entrypoint only.
   `e068-score-oracle-penalty.json`
 - `e068-oracle-long-prompt.json`, `e068-oracle-minimal-prompt.json`
 - `e068-divergence.json`, `e068-native-param-controls.json`
+- `e068-final-score-resource-closeout.json` (fixed 256-token score and same-run resource evidence)
 - `e068-native-regression.json`, `e068-determinism.json`
 - `e068-diff-v1.0.0-to-frozen.patch.gz` (+ `.stat.txt`),
   `e068-diff-07a200fdb1-to-frozen.patch.gz` (+ `.stat.txt`)
