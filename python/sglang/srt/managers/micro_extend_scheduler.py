@@ -32,6 +32,7 @@ from sglang.srt.managers.micro_extend import (
     TemporaryKVReservation,
     sequence_score_rows,
 )
+from sglang.srt.layers.logits_processor import LogitsProcessorOutput
 from sglang.srt.managers.scheduler_components.request_list import (
     KeyedReqList,
     ListKind,
@@ -65,6 +66,11 @@ class PendingCognitiveTransaction:
     # oracle rebuilds the exact teacher-forcing input from it.
     formal_token_ids: tuple[int, ...] = ()
     sampling_params: dict = field(default_factory=dict)
+    forward_batch: object = None
+    sampling_state_batch: object = None
+    pause_repetition_state: Optional[torch.Tensor] = None
+    committed_penalty_history: tuple[int, ...] = ()
+    committed_repetition_state: Optional[torch.Tensor] = None
 
 
 @dataclass
@@ -192,6 +198,8 @@ class SchedulerMicroExtendExecutor:
                     self._discard(transaction, "failure")
                 except BaseException:
                     logger.exception("Cognitive transaction cleanup failed")
+                if transaction.forward_batch is not None:
+                    transaction.forward_batch.sampling_info.penalizer_orchestrator = None
                 try:
                     self._abort(
                         req,
@@ -252,6 +260,9 @@ class SchedulerMicroExtendExecutor:
             formal_token_ids=tuple(int(t) for t in req.origin_input_ids)
             + tuple(int(t) for t in req.output_ids),
             sampling_params=self._sampling_snapshot(req),
+            forward_batch=prepared["forward_batch"],
+            sampling_state_batch=prepared["sampling_state_batch"],
+            pause_repetition_state=self._repetition_state(batch.sampling_info),
         )
         self.pending[req.rid] = transaction
         self._capture(transaction, "pending")
@@ -323,6 +334,7 @@ class SchedulerMicroExtendExecutor:
         temp_req = self._build_temp_req(req, tx, raw_scores)
         storage = kv_storage_of(pool, allocator)
         reservation = None
+        sampling_state_batch = None
         tx.own(lambda: None)
         try:
             reservation = TemporaryKVReservation.begin(
@@ -336,6 +348,11 @@ class SchedulerMicroExtendExecutor:
             )
             tx.own(reservation.release)
             batch = self._build_batch(temp_req)
+            sampling_state_batch = self._build_resume_batch(
+                req, stash_pending=False
+            )
+            self._release_sampling_state(batch)
+            batch.sampling_info = sampling_state_batch.sampling_info
             scheduler.resolve_forward_inputs(batch, scheduler.future_map)
             reservation.adopt_suffix(batch.out_cache_loc, span)
             if runtime.cancel_requested.is_set():
@@ -346,8 +363,17 @@ class SchedulerMicroExtendExecutor:
             if cancel_after_ms is not None:
                 self._inject_cancel_after(req, cancel_after_ms)
             started = time.monotonic()
+            from sglang.srt.model_executor.forward_batch_info import ForwardBatch
+
+            forward_batch = ForwardBatch.init_new(
+                batch, model_runner, return_hidden_states_before_norm=False
+            )
             with scheduler._forward_isolation(batch, overlap=False):
-                result = worker.forward_batch_generation(batch)
+                # Keep all cognitive forwards out of the formal sampler. Append
+                # samples only after Commit; Probe/Score consume raw logits.
+                result = worker.forward_batch_generation(
+                    batch=None, forward_batch=forward_batch, is_verify=True
+                )
             if result.copy_done is not None:
                 result.copy_done.synchronize()
             torch.cuda.synchronize(model_runner.device)
@@ -357,6 +383,8 @@ class SchedulerMicroExtendExecutor:
                 "tx": tx,
                 "reservation": reservation,
                 "result": result,
+                "forward_batch": forward_batch,
+                "sampling_state_batch": sampling_state_batch,
                 "span": span,
                 "prefix": prefix,
                 "created_at": started,
@@ -366,6 +394,8 @@ class SchedulerMicroExtendExecutor:
         except BaseException:
             if reservation is not None:
                 reservation.release()
+            if sampling_state_batch is not None:
+                self._release_sampling_state(sampling_state_batch)
             raise
 
     def _claimed_window_cursors(self, req, stop: int) -> dict[str, int]:
@@ -472,6 +502,8 @@ class SchedulerMicroExtendExecutor:
         if operation.get("cancel_at") == "readout":
             runtime.request_cancel("injected cancellation at Readout")
         runtime.raise_if_cancelled()
+        expected_repetition_state = transaction.pause_repetition_state
+        pending_token = int(req.output_ids[-1]) if req.output_ids else None
         if operation["mode"] == MicroExtendMode.APPEND.value:
             if step.failure_point == "append_commit":
                 raise RuntimeError("injected failure at Append Commit")
@@ -481,9 +513,6 @@ class SchedulerMicroExtendExecutor:
                 self._discard(transaction, "cancelled")
                 return
             result = transaction.result
-            if result.next_token_ids is None:
-                raise RuntimeError("normal sampler returned no Append token")
-            token_id = int(result.next_token_ids[0].item())
             transaction.tx.commit(
                 lambda candidate, span: self._promote(req, transaction, candidate, span)
             )
@@ -491,6 +520,43 @@ class SchedulerMicroExtendExecutor:
             req.output_ids.extend(additions)
             req.refresh_fill_ids()
             req.already_computed = req.extend_end = transaction.span.stop
+            # The append forward computed the previous pending token, but the
+            # committed input ids become formal penalty history here, after
+            # the transaction commits. The native decode batch has already
+            # accumulated all but its trailing pending token; incorporate that
+            # token once before the append's terminal logits are sampled.
+            committed_for_sampling = (
+                (() if pending_token is None else (pending_token,)) + additions
+            )
+            sampling_info = transaction.forward_batch.sampling_info
+            self._cumulate_penalty_tokens(
+                sampling_info,
+                committed_for_sampling,
+                float(req.sampling_params.repetition_penalty),
+            )
+            existing_outputs = (
+                tuple(int(token) for token in req.output_ids[: -len(additions)])
+                if additions
+                else tuple(int(token) for token in req.output_ids)
+            )
+            expected_history = existing_outputs + additions
+            self._assert_repetition_state(
+                sampling_info,
+                expected_history,
+                req.sampling_params.repetition_penalty,
+            )
+            transaction.committed_penalty_history = expected_history
+            transaction.committed_repetition_state = self._repetition_state(sampling_info)
+            expected_repetition_state = transaction.committed_repetition_state
+            try:
+                next_tokens = self.scheduler.tp_worker.model_runner.sample(
+                    transaction.result.logits_output, transaction.forward_batch
+                )
+            finally:
+                self._release_sampling_state(transaction.sampling_state_batch)
+            token_id = int(next_tokens[0].item())
+            pending_token = token_id
+            transaction.pending_token_after_commit = token_id
             req.output_ids.append(token_id)
             req.refresh_fill_ids()
             runtime.appended_tokens.extend(additions)
@@ -518,6 +584,9 @@ class SchedulerMicroExtendExecutor:
                 return
             scores = self._read_scores(transaction)
             self._discard(transaction, "discard")
+            self._release_sampling_state(transaction.sampling_state_batch)
+            if transaction.forward_batch is not None:
+                transaction.forward_batch.sampling_info.penalizer_orchestrator = None
             runtime.operation_seq += 1
             self._publish_result(
                 transaction,
@@ -539,7 +608,11 @@ class SchedulerMicroExtendExecutor:
         if step.failure_point == "decode_resume":
             raise RuntimeError("injected failure at decode_resume")
         runtime.phase = CognitiveReqPhase.DECODE
-        self._resume(req)
+        self._resume(
+            req,
+            expected_repetition_state=expected_repetition_state,
+            pending_token=pending_token,
+        )
 
     def _promote(self, req, transaction, candidate, span) -> None:
         transaction.reservation.commit(req=req, span=span)
@@ -579,6 +652,9 @@ class SchedulerMicroExtendExecutor:
         self._capture(transaction, decision)
         if transaction.reservation is not None:
             transaction.reservation.release()
+        self._release_sampling_state(transaction.sampling_state_batch)
+        if transaction.forward_batch is not None:
+            transaction.forward_batch.sampling_info.penalizer_orchestrator = None
         if transaction.tx.state.name == "OPEN":
             transaction.tx.discard()
         self.pending.pop(transaction.req.rid, None)
@@ -619,9 +695,18 @@ class SchedulerMicroExtendExecutor:
                 target.filter_batch(reqs_to_exclude=[req])
         move([req], self.paused)
 
-    def _resume(self, req) -> None:
+    def _resume(self, req, expected_repetition_state=None, pending_token=None) -> None:
         scheduler = self.scheduler
-        batch = self._build_resume_batch(req)
+        batch = self._build_resume_batch(req, pending_token=pending_token)
+        if expected_repetition_state is not None:
+            actual = self._repetition_state(batch.sampling_info)
+            # The just-produced Decode token is pending and is not yet part of
+            # the cumulative penalty state; native prepare_for_decode will add
+            # it exactly once on the next ordinary decode.
+            if actual is None or not torch.equal(actual, expected_repetition_state):
+                raise RuntimeError(
+                    "native repetition-penalty state changed across Micro-Extend discard/resume"
+                )
         move([req], scheduler.running_reqs)
         if scheduler.running_batch.is_empty():
             scheduler.running_batch = batch
@@ -633,7 +718,7 @@ class SchedulerMicroExtendExecutor:
             batch.multimodal_inputs = [req.multimodal_inputs]
             scheduler.running_batch.merge_batch(batch)
 
-    def _build_resume_batch(self, req):
+    def _build_resume_batch(self, req, *, stash_pending=True, pending_token=None):
         from sglang.srt.managers.schedule_batch import ScheduleBatch
         from sglang.srt.managers.overlap_utils import RelayPayload
         from sglang.srt.sampling.sampling_batch_info import SamplingBatchInfo
@@ -667,15 +752,106 @@ class SchedulerMicroExtendExecutor:
         batch.sampling_info = SamplingBatchInfo.from_schedule_batch(
             batch, scheduler.model_config.vocab_size
         )
-        last_token = torch.tensor(
-            [int(req.output_ids[-1])], dtype=torch.int64, device=device
+        # Native Decode has cumulated every formal output except its trailing
+        # pending token. Rebuild that exact history through the native
+        # orchestrator; prepare_for_decode will add the pending token once.
+        consumed_history = tuple(int(t) for t in req.output_ids[:-1])
+        self._cumulate_penalty_tokens(
+            batch.sampling_info,
+            consumed_history,
+            float(req.sampling_params.repetition_penalty),
         )
-        scheduler.future_map.stash(row, RelayPayload(bonus_tokens=last_token))
+        if stash_pending:
+            token = req.output_ids[-1] if pending_token is None else pending_token
+            last_token = torch.tensor([int(token)], dtype=torch.int64, device=device)
+            scheduler.future_map.stash(row, RelayPayload(bonus_tokens=last_token))
         return batch
+
+    @staticmethod
+    def _repetition_state(sampling_info):
+        if sampling_info is None or sampling_info.penalizer_orchestrator is None:
+            return None
+        for penalizer_type, penalizer in sampling_info.penalizer_orchestrator.penalizers.items():
+            if (
+                penalizer_type.__name__ == "BatchedRepetitionPenalizer"
+                and penalizer._is_prepared
+            ):
+                return penalizer.cumulated_repetition_penalties.detach().clone()
+        return None
+
+    @staticmethod
+    def _penalized_token_ids(state):
+        if state is None:
+            return None
+        return torch.nonzero(state[0] > 1.0, as_tuple=False).flatten().cpu().tolist()
+
+    @staticmethod
+    def _release_sampling_state(batch) -> None:
+        if batch is None:
+            return
+        sampling_info = batch.sampling_info
+        orchestrator = (
+            None if sampling_info is None else sampling_info.penalizer_orchestrator
+        )
+        if orchestrator is not None:
+            orchestrator.release()
+
+    @staticmethod
+    def _cumulate_penalty_tokens(
+        sampling_info, token_ids, repetition_penalty
+    ) -> None:
+        orchestrator = sampling_info.penalizer_orchestrator
+        if orchestrator is None or not orchestrator.is_required:
+            return
+        repetition = next(
+            (
+                penalizer
+                for penalizer_type, penalizer in orchestrator.penalizers.items()
+                if penalizer_type.__name__ == "BatchedRepetitionPenalizer"
+            ),
+            None,
+        )
+        if repetition is not None:
+            repetition.repetition_penalties = torch.full_like(
+                repetition.repetition_penalties, float(repetition_penalty)
+            )
+        history = set()
+        for token_id in token_ids:
+            token = torch.tensor(
+                [int(token_id)],
+                dtype=torch.int64,
+                device=sampling_info.temperatures.device,
+            )
+            orchestrator.cumulate_output_tokens(token)
+            history.add(int(token_id))
+            # Decode feeds generated tokens through the native API. Prompt
+            # history is seeded in the same native penalizer accumulator.
+            if repetition is not None:
+                repetition.cumulated_repetition_penalties[:, int(token_id)] = (
+                    repetition.repetition_penalties[:, 0]
+                )
+        if repetition is not None:
+            repetition._micro_extend_history_tokens = history
+
+    @classmethod
+    def _assert_repetition_state(cls, sampling_info, token_ids, penalty) -> None:
+        state = cls._repetition_state(sampling_info)
+        if state is None or float(penalty) == 1.0:
+            return
+        expected = torch.ones_like(state)
+        unique_ids = sorted({int(token_id) for token_id in token_ids})
+        if unique_ids:
+            expected[:, unique_ids] = float(penalty)
+        if not torch.equal(state, expected):
+            raise RuntimeError(
+                "native repetition-penalty state does not match formal output history"
+            )
 
     # -- evidence --
 
-    def _capture(self, transaction: PendingCognitiveTransaction, decision: str) -> None:
+    def _capture(
+        self, transaction: PendingCognitiveTransaction, decision: str
+    ) -> None:
         if not self._evidence_path:
             return
         req = transaction.req
@@ -714,6 +890,30 @@ class SchedulerMicroExtendExecutor:
                 int(p) for p in transaction.operation.get("score_positions", ())
             ],
             "span_input_logprobs": transaction.input_logprobs,
+            "formal_penalty_history_ids": list(
+                transaction.committed_penalty_history
+                if decision == "commit"
+                else tuple(int(t) for t in req.output_ids[:-1])
+            ),
+            "repetition_penalty_state_ids": self._penalized_token_ids(
+                transaction.committed_repetition_state
+                if decision == "commit"
+                else transaction.pause_repetition_state
+            ),
+            "repetition_penalty_state_equals_formal_history": (
+                self._penalized_token_ids(
+                    transaction.committed_repetition_state
+                    if decision == "commit"
+                    else transaction.pause_repetition_state
+                )
+                == sorted(
+                    set(
+                        transaction.committed_penalty_history
+                        if decision == "commit"
+                        else tuple(int(t) for t in req.output_ids[:-1])
+                    )
+                )
+            ),
         }
         try:
             with open(self._evidence_path, "a", encoding="utf-8") as handle:
