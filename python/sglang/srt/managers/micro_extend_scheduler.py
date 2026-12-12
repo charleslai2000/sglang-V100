@@ -90,8 +90,10 @@ class MicroExtendReqList(KeyedReqList):
 
     def abort(self, recv_req) -> None:
         for req in [r for r in self if recv_req.matches(r.rid)]:
-            self._scheduler.request_retirer.abort(
-                req, finished_reason=recv_req.finished_reason
+            self._scheduler.micro_extend_executor.abort_request(
+                req,
+                finished_reason=recv_req.finished_reason,
+                decision="aborted",
             )
 
 
@@ -185,10 +187,15 @@ class SchedulerMicroExtendExecutor:
             try:
                 if req.finished() or not req.kv.holds_kv:
                     self._discard(transaction, "aborted")
+                    if not req.finished():
+                        self.scheduler.request_retirer.abort(req)
                     continue
                 if runtime.cancel_requested.is_set():
-                    self._abort(req, runtime.cancel_reason or "request cancelled")
-                    self._discard(transaction, "cancelled")
+                    self._abort_transaction(
+                        transaction,
+                        runtime.cancel_reason or "request cancelled",
+                        decision="cancelled",
+                    )
                     continue
                 if time.monotonic() < transaction.decision_not_before:
                     continue
@@ -197,19 +204,13 @@ class SchedulerMicroExtendExecutor:
                 import traceback
 
                 logger.exception("Cognitive runtime decision failed")
-                self.pending.pop(req.rid, None)
                 try:
-                    self._discard(transaction, "failure")
-                except BaseException:
-                    logger.exception("Cognitive transaction cleanup failed")
-                if transaction.forward_batch is not None:
-                    transaction.forward_batch.sampling_info.penalizer_orchestrator = None
-                try:
-                    self._abort(
-                        req,
+                    self._abort_transaction(
+                        transaction,
                         f"Cognitive runtime operation "
                         f"{transaction.step.operation_id} failed: "
                         f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}",
+                        decision="failure",
                     )
                 except BaseException:
                     logger.exception("Cognitive abort failed")
@@ -398,10 +399,21 @@ class SchedulerMicroExtendExecutor:
                 "input_logprobs": self._span_logprobs(result),
             }
         except BaseException:
+            cleanup_errors = []
             if reservation is not None:
-                reservation.release()
+                try:
+                    reservation.release()
+                except BaseException as exc:
+                    cleanup_errors.append(exc)
             if sampling_state_batch is not None:
-                self._release_sampling_state(sampling_state_batch)
+                try:
+                    self._release_sampling_state(sampling_state_batch)
+                except BaseException as exc:
+                    cleanup_errors.append(exc)
+            if cleanup_errors:
+                raise ExceptionGroup(
+                    "Micro-Extend prepare cleanup failed", cleanup_errors
+                )
             raise
 
     def _claimed_window_cursors(self, req, stop: int) -> dict[str, int]:
@@ -515,13 +527,13 @@ class SchedulerMicroExtendExecutor:
                 raise RuntimeError("injected failure at Append Commit")
             if operation.get("cancel_at") == "commit":
                 runtime.request_cancel("injected cancellation at Append Commit")
-                self._abort(req, runtime.cancel_reason or "request cancelled")
-                self._discard(transaction, "cancelled")
+                self._abort_transaction(
+                    transaction,
+                    runtime.cancel_reason or "request cancelled",
+                    decision="cancelled",
+                )
                 return
             result = transaction.result
-            transaction.tx.commit(
-                lambda candidate, span: self._promote(req, transaction, candidate, span)
-            )
             additions = tuple(operation.get("token_ids", ()))
             req.output_ids.extend(additions)
             req.refresh_fill_ids()
@@ -577,6 +589,12 @@ class SchedulerMicroExtendExecutor:
                 },
                 "commit",
             )
+            candidate = tuple(transaction.formal_token_ids) + additions
+            transaction.tx.commit(
+                lambda _candidate, span: self._promote(
+                    req, transaction, candidate, span
+                )
+            )
             self._capture(transaction, "commit")
             runtime.record(req, f"append_commit:{runtime.operation_seq}")
         else:
@@ -585,8 +603,11 @@ class SchedulerMicroExtendExecutor:
                 raise RuntimeError("injected failure at Probe Discard")
             if operation.get("cancel_at") == "discard":
                 runtime.request_cancel("injected cancellation at Probe Discard")
-                self._abort(req, runtime.cancel_reason or "request cancelled")
-                self._discard(transaction, "cancelled")
+                self._abort_transaction(
+                    transaction,
+                    runtime.cancel_reason or "request cancelled",
+                    decision="cancelled",
+                )
                 return
             scores = self._read_scores(transaction)
             self._discard(transaction, "discard")
@@ -655,17 +676,33 @@ class SchedulerMicroExtendExecutor:
         self._write_score_inputs(transaction)
 
     def _discard(self, transaction, decision: str) -> None:
-        self._capture(transaction, decision)
-        if transaction.reservation is not None:
-            transaction.reservation.release()
-        self._release_sampling_state(transaction.sampling_state_batch)
+        errors = []
+        try:
+            self._capture(transaction, decision)
+        except BaseException as exc:
+            errors.append(exc)
+        try:
+            if transaction.reservation is not None:
+                transaction.reservation.release()
+        except BaseException as exc:
+            errors.append(exc)
+        try:
+            self._release_sampling_state(transaction.sampling_state_batch)
+        except BaseException as exc:
+            errors.append(exc)
         if transaction.forward_batch is not None:
             transaction.forward_batch.sampling_info.penalizer_orchestrator = None
-        if transaction.tx.state.name == "OPEN":
-            transaction.tx.discard()
+        try:
+            if transaction.tx.state.name == "OPEN":
+                transaction.tx.discard()
+        except BaseException as exc:
+            errors.append(exc)
         self.pending.pop(transaction.req.rid, None)
-        transaction.req.cognitive_runtime.pending_operation = None
-        transaction.req.cognitive_runtime.safe_point_at = time.monotonic()
+        runtime = transaction.req.cognitive_runtime
+        runtime.pending_operation = None
+        runtime.safe_point_at = time.monotonic()
+        if errors:
+            raise ExceptionGroup("Micro-Extend Discard cleanup failed", errors)
 
     def _fail(self, req, exc: BaseException) -> None:
         runtime = getattr(req, "cognitive_runtime", None)
@@ -674,11 +711,72 @@ class SchedulerMicroExtendExecutor:
         logger.exception("Cognitive runtime operation failed")
         runtime.phase = CognitiveReqPhase.FINALIZING
         runtime.record(req, "operation_error")
-        self._abort(
-            req,
+        transaction = self.pending.get(req.rid)
+        message = (
             f"Cognitive runtime operation failed: {type(exc).__name__}: {exc}\n"
-            + traceback.format_exc(),
+            + traceback.format_exc()
         )
+        if transaction is not None:
+            self._abort_transaction(transaction, message, decision="failure")
+        else:
+            self._abort(req, message)
+
+    def _abort_transaction(
+        self,
+        transaction: PendingCognitiveTransaction,
+        message: str,
+        *,
+        decision: str,
+    ) -> None:
+        """Release reservation-owned resources before retiring the live req."""
+        req = transaction.req
+        try:
+            self._discard(transaction, decision)
+        except BaseException as cleanup_error:
+            self._abort(req, message)
+            raise cleanup_error
+        else:
+            self._abort(req, message)
+
+    def abort_request(
+        self,
+        req,
+        *,
+        message=None,
+        finished_reason=None,
+        checkpoint=False,
+        decision="aborted",
+    ) -> None:
+        """Clean a paused reservation before delegating to native request retire."""
+        transaction = self.pending.get(req.rid)
+        try:
+            if transaction is not None:
+                self._discard(transaction, decision)
+        except BaseException as cleanup_error:
+            self._retire_aborted_request(
+                req, message=message, finished_reason=finished_reason,
+                checkpoint=checkpoint,
+            )
+            raise cleanup_error
+        else:
+            self._retire_aborted_request(
+                req, message=message, finished_reason=finished_reason,
+                checkpoint=checkpoint,
+            )
+
+    def _retire_aborted_request(
+        self, req, *, message, finished_reason, checkpoint
+    ) -> None:
+        if finished_reason is not None:
+            self.scheduler.request_retirer.abort(
+                req,
+                finished_reason=finished_reason,
+                checkpoint=checkpoint,
+            )
+        elif message is not None:
+            self._abort(req, message)
+        else:
+            self.scheduler.request_retirer.abort(req, checkpoint=checkpoint)
 
     def _abort(self, req, message: str) -> None:
         """End a request outside a launched step through the native retirer."""
@@ -862,11 +960,20 @@ class SchedulerMicroExtendExecutor:
             return
         req = transaction.req
         now = time.monotonic()
+        full_page_ids, swa_page_mappings = (
+            transaction.reservation.physical_page_ownership()
+            if transaction.reservation is not None
+            else ((), ())
+        )
         record = {
             "rid": req.rid,
             "operation_id": transaction.step.operation_id,
             "mode": transaction.operation.get("mode"),
             "decision": decision,
+            "reservation_full_page_ids": list(full_page_ids),
+            "reservation_full_to_swa_page_ids": [
+                list(pair) for pair in swa_page_mappings
+            ],
             "forward_tokens": int(transaction.span.length),
             "forward_latency_ms": max(
                 0.0,

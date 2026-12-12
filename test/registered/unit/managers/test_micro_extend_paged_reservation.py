@@ -10,7 +10,12 @@ class _Allocator:
     page_size = 256
 
     def __init__(self):
-        self.full_to_swa_index_mapping = torch.zeros(8192, dtype=torch.int32)
+        self.full_to_swa_index_mapping = torch.zeros(9000, dtype=torch.int32)
+        self.free_pages = torch.tensor([], dtype=torch.int64)
+        self.staged_pages = []
+
+    def get_all_free_pages(self):
+        return self.free_pages
 
 
 class _Requests:
@@ -77,13 +82,34 @@ def _reservation(prefix=255, stop=257):
 
 def test_discard_frees_only_new_pages_and_restores_borrowed_window_page():
     storage, reservation, original_mapping = _reservation()
+    storage.requests.req_to_token[1, 256] = 5120
+    storage.allocator.full_to_swa_index_mapping[5120:5376] = torch.arange(8192, 8448)
+    assert reservation.physical_page_ownership() == ((5120,), ((5120, 32),))
     storage.allocator.full_to_swa_index_mapping[3840:4096].fill_(0)
     reservation.release()
     assert len(storage.freed) == 1
-    assert storage.freed[0].tolist() == list(range(5000, 5256))
+    assert storage.freed[0].tolist() == list(range(5120, 5376))
     assert torch.equal(storage.allocator.full_to_swa_index_mapping[3840:4096], original_mapping)
     assert storage.released_rows == [1]
     assert len(storage.released_states) == 1
+
+
+def test_discard_does_not_restore_mapping_into_a_released_borrowed_page():
+    storage, reservation, original_mapping = _reservation()
+    storage.allocator.full_to_swa_index_mapping[3840:4096].fill_(0)
+    storage.allocator.free_pages = torch.tensor([15], dtype=torch.int64)
+    reservation.release()
+    assert not torch.any(storage.allocator.full_to_swa_index_mapping[3840:4096])
+    assert torch.equal(original_mapping, torch.arange(7000, 7256))
+
+
+def test_discard_does_not_restore_mapping_into_a_staged_borrowed_page():
+    storage, reservation, original_mapping = _reservation()
+    storage.allocator.full_to_swa_index_mapping[3840:4096].fill_(0)
+    storage.allocator.staged_pages = [torch.tensor([15], dtype=torch.int64)]
+    reservation.release()
+    assert not torch.any(storage.allocator.full_to_swa_index_mapping[3840:4096])
+    assert torch.equal(original_mapping, torch.arange(7000, 7256))
 
 
 def test_discard_with_only_borrowed_tail_page_frees_no_kv_page():

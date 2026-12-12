@@ -79,6 +79,7 @@ class SchedulerInvariantChecker:
     get_running_batches: Callable = field(default=lambda: ())
     # Under PP, the micro-batches' launched steps.
     get_pp_mbs: Callable = field(default=lambda: ())
+    get_pending_reservations: Callable = field(default=lambda: ())
     # Whether the idle pool checks skip this idle iteration.
     get_skip_idle_pool_checks: Callable[[], bool] = field(default=lambda: False)
     reporter: FailureReporter = field(default_factory=FailureReporter)
@@ -403,6 +404,40 @@ class SchedulerInvariantChecker:
 
             if req.beam_group is not None:
                 full_uncached += req.beam_group.extra_uncached_tokens()
+
+        # A Micro-Extend reservation owns newly allocated pages while borrowing
+        # the request's shared history and optional partial tail page. The
+        # reservation reports only pages beginning at the next page boundary.
+        # Count FULL and mapped window pages under their actual sub-pool owners;
+        # do not round or relax the conservation equation.
+        allocator = self.token_to_kv_pool_allocator
+        page_size = int(allocator.page_size)
+        window_names = tuple(window_uncached)
+        for reservation in self.get_pending_reservations():
+            full_pages, window_pages = reservation.physical_page_ownership()
+            if len(full_pages) != len(set(full_pages)):
+                self.reporter.report(
+                    Severity.CORRUPTION,
+                    f"duplicate FULL reservation pages: {full_pages}",
+                )
+            full_uncached += len(full_pages) * page_size
+            if window_pages:
+                sub_pools = getattr(allocator, "window_pool_names", lambda: ())()
+                sub_pools = tuple(sub_pools)
+                if len(sub_pools) != 1 or sub_pools[0] not in window_uncached:
+                    self.reporter.report(
+                        Severity.CORRUPTION,
+                        "pending SWA reservation page accounting requires one "
+                        f"known window sub-pool, got {sub_pools}",
+                    )
+                else:
+                    swa_ids = [swa for _, swa in window_pages]
+                    if len(swa_ids) != len(set(swa_ids)):
+                        self.reporter.report(
+                            Severity.CORRUPTION,
+                            f"duplicate SWA reservation pages: {swa_ids}",
+                        )
+                    window_uncached[sub_pools[0]] += len(swa_ids) * page_size
 
         return full_uncached, window_uncached
 

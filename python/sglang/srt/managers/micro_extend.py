@@ -256,6 +256,47 @@ class TemporaryKVReservation:
         self._planned_stop = span.stop
         self._ids = out_cache_loc
 
+    def physical_page_ownership(self) -> tuple[tuple[int, ...], tuple[tuple[int, int], ...]]:
+        """Return reservation-owned FULL/SWA page IDs, excluding borrowed tail."""
+        allocator = _storage_allocator(self.storage)
+        page_size = int(allocator.page_size)
+        if page_size == 1:
+            return tuple(), tuple()
+        if getattr(allocator, "_swa_req_ring", False):
+            # FULL pages still require accounting; ring state is not page-backed.
+            pass
+        stop = max(
+            int(self.temp_req.kv.kv_allocated_len),
+            self._planned_stop or self._prefix,
+        )
+        first_new = ((self._prefix + page_size - 1) // page_size) * page_size
+        page_starts = list(range(first_new, stop, page_size))
+        if not page_starts:
+            return tuple(), tuple()
+        table = self.storage.requests.req_to_token
+        starts = torch.tensor(page_starts, dtype=torch.int64, device=table.device)
+        full_bases = table[self.row, starts].to(torch.int64)
+        full_ids = tuple(int(x) for x in full_bases.tolist())
+        if any(base <= 0 or base % page_size for base in full_ids):
+            raise RuntimeError(f"invalid reservation FULL page bases: {full_ids}")
+        mapping = getattr(allocator, "full_to_swa_index_mapping", None)
+        if mapping is None or getattr(allocator, "_swa_req_ring", False):
+            return full_ids, tuple()
+        swa_page_ids = []
+        for full in full_ids:
+            values = mapping[full : full + page_size].to(torch.int64)
+            positive = values[values > 0]
+            ids = torch.unique(positive // page_size)
+            if ids.numel() > 1:
+                raise RuntimeError(
+                    f"FULL page {full} maps to multiple SWA pages: {ids.tolist()}"
+                )
+            if ids.numel() == 1:
+                swa_page_ids.append((full, int(ids[0].item())))
+        if len({swa for _, swa in swa_page_ids}) != len(swa_page_ids):
+            raise RuntimeError(f"duplicate reservation SWA page IDs: {swa_page_ids}")
+        return full_ids, tuple(swa_page_ids)
+
     # -- ownership transfer --
 
     def commit(self, *, req, span: ExtendSpan) -> None:
@@ -268,6 +309,18 @@ class TemporaryKVReservation:
         live_row = req.kv.req_pool_idx
         suffix = table[self.row, span.start : span.stop].clone()
         table[live_row, span.start : span.stop].copy_(suffix)
+        allocator = _storage_allocator(self.storage)
+        page_size = int(allocator.page_size)
+        if page_size > 1 and self._borrowed_mapping_indices is not None:
+            first_new = ((self._prefix + page_size - 1) // page_size) * page_size
+            borrowed_stop = min(span.stop, first_new)
+            borrowed = table[self.row, self._prefix:borrowed_stop].to(torch.int64)
+            if borrowed.numel():
+                allocator.full_to_swa_index_mapping[borrowed] = (
+                    self._borrowed_mapping_values[
+                        borrowed - self._borrowed_mapping_indices[0]
+                    ]
+                )
         old_slot = req.kv.mamba_pool_idx
         new_slot = self.temp_req.kv.mamba_pool_idx
         if new_slot is not None:
@@ -333,10 +386,23 @@ class TemporaryKVReservation:
                     owned_page_slots = (page_bases[:, None] + offsets).reshape(-1)
                     self.storage.free_tokens(owned_page_slots)
             if self._borrowed_mapping_indices is not None:
-                mapping = _storage_allocator(
-                    self.storage
-                ).full_to_swa_index_mapping
-                mapping[self._borrowed_mapping_indices] = self._borrowed_mapping_values
+                allocator = _storage_allocator(self.storage)
+                full_allocator = getattr(allocator, "full_attn_allocator", allocator)
+                page_size = int(full_allocator.page_size)
+                borrowed_page = int(self._borrowed_mapping_indices[0].item()) // page_size
+                free_pages = full_allocator.get_all_free_pages()
+                page_already_released = bool(
+                    torch.any(free_pages == borrowed_page).item()
+                )
+                page_already_released = page_already_released or any(
+                    torch.any(staged == borrowed_page).item()
+                    for staged in getattr(full_allocator, "staged_pages", ())
+                )
+                if not page_already_released:
+                    mapping = allocator.full_to_swa_index_mapping
+                    mapping[self._borrowed_mapping_indices] = (
+                        self._borrowed_mapping_values
+                    )
         except BaseException as exc:
             errors.append(exc)
         try:

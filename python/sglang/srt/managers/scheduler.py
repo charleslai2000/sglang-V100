@@ -2860,6 +2860,11 @@ class Scheduler(
                 *(self.running_mbs if get_parallel().pp_size > 1 else ()),
             ),
             get_pp_mbs=lambda: self.mbs if get_parallel().pp_size > 1 else (),
+            get_pending_reservations=lambda: (
+                transaction.reservation
+                for transaction in self.micro_extend_executor.pending.values()
+                if transaction.reservation is not None
+            ),
             # Hisparse pool counters diverge during host backup (see the
             # _get_swa_token_info clamp), and pending deferred KV releases hold
             # pages out of the allocator by design.
