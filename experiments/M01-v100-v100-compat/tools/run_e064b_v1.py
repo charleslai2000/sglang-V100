@@ -136,7 +136,14 @@ def main():
     env.update(
         {
             "SGLANG_TL_DECODE": decode_enabled,
-            "SGLANG_TL_SHARED_DECODE": shared_enabled,
+            "SGLANG_TL_SHARED_DECODE": os.environ.get(
+                "SGLANG_TL_SHARED_DECODE", shared_enabled
+            ),
+            # Paged prefill follows the same ablation switch unless the caller
+            # pins it explicitly for an A/B run.
+            "SGLANG_TL_PREFILL": os.environ.get(
+                "SGLANG_TL_PREFILL", decode_enabled
+            ),
             "M01_TL_DISABLE_LEAN": "1" if args.tl_disable_lean_attention else "0",
             "SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK": "1",
             "SGLANG_SKIP_FLASHINFER_VERSION_CHECK": "1",
@@ -284,7 +291,13 @@ def main():
                 profile_thread.start()
             t0=time.monotonic()
             if name=="prefill":
-                row=bench.generate(args.port,contexts["history"][0],args.decode_tokens)
+                row=bench.generate(
+                    args.port,
+                    contexts["history"][0],
+                    args.decode_tokens,
+                    logprobs=args.decode_logprobs or bool(args.decode_top_logprobs),
+                    top_logprobs_num=args.decode_top_logprobs,
+                )
                 res={"wall_s":row["wall_ms"]/1000,"rows":[row]}; rows=res["rows"]
             elif name=="decode":
                 args.logprobs = (
