@@ -1604,7 +1604,7 @@ class KVCacheConfigurator:
             )
 
     def _micro_extend_reserved_rows(self, max_running_requests: int) -> int:
-        """Dedicated transaction rows without changing ordinary request capacity."""
+        """Concurrent transaction quota and physical row headroom (not a partition)."""
         from sglang.srt.configs.lfm3 import Lfm3Config
 
         if (
@@ -1617,7 +1617,7 @@ class KVCacheConfigurator:
         return 0
 
     def _req_pool_rows(self, max_running_requests: int) -> int:
-        """Physical request rows, including retained-window and transaction rows."""
+        """Physical rows include transaction headroom without partitioning the allocator."""
         rows = max_running_requests + self._micro_extend_reserved_rows(max_running_requests)
         if is_unlimited_ocr_v2(self.model_config.hf_config) and get_mm().uocr_doc_split:
             return 2 * max_running_requests + self._micro_extend_reserved_rows(
@@ -3430,14 +3430,11 @@ class KVCacheConfigurator:
         if self.mambaish_config is not None:
             ratio = self._calculate_mamba_ratio()
             transaction_rows = self._micro_extend_reserved_rows(max_num_reqs)
-            transaction_slots = transaction_rows * (
-                1
-                + get_mamba_tracking_slots(
-                    extra_buffer=get_exec().mamba.enable_mamba_extra_buffer,
-                    overlap=not get_schedule().disable_overlap_schedule,
-                    lazy=get_exec().mamba.enable_mamba_extra_buffer_lazy,
-                )
-            )
+            # resolve_max_num_reqs uses max_mamba_cache_size / ratio as the
+            # ordinary C bound. The T concurrent transactions additionally need
+            # T main-state slots from that same native slot allocator; tracking
+            # buffers are separately sized and fixed-accounted below.
+            transaction_slots = transaction_rows
             mamba_cap = max(
                 0, (get_schedule().max_mamba_cache_size - transaction_slots) // ratio
             )

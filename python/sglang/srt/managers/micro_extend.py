@@ -170,7 +170,6 @@ class TemporaryKVReservation:
     _released: bool = False
     _transaction_capacity_claimed: bool = False
     _transaction_row_acquired: bool = False
-    _transaction_state_slots: Optional[torch.Tensor] = None
 
     @classmethod
     def begin(
@@ -221,27 +220,18 @@ class TemporaryKVReservation:
             reservation.row = int(rows[0])
             pool.mark_transaction_row_acquired()
             reservation._transaction_row_acquired = True
-            if temp_req.kv.mamba_pool_idx is not None:
-                reservation._transaction_state_slots = (
-                    temp_req.kv.mamba_pool_idx.detach().clone()
-                )
-            if temp_req.kv.mamba_ping_pong_track_buffer is not None:
-                track = temp_req.kv.mamba_ping_pong_track_buffer
-                valid_track_slots = track[track >= 0]
-                if valid_track_slots.numel():
-                    reservation._transaction_state_slots = (
-                        valid_track_slots.clone()
-                        if reservation._transaction_state_slots is None
-                        else torch.cat(
-                            (
-                                reservation._transaction_state_slots.reshape(-1),
-                                valid_track_slots.reshape(-1),
-                            )
-                        )
-                    )
         except BaseException:
-            pool.release_transaction_capacity(row_acquired=False)
+            row_acquired = temp_req.kv.req_pool_idx is not None
+            if row_acquired:
+                try:
+                    storage.release_row(temp_req)
+                finally:
+                    reservation._transaction_row_acquired = True
+            if row_acquired:
+                pool.mark_transaction_row_acquired()
+            pool.release_transaction_capacity(row_acquired=row_acquired)
             reservation._transaction_capacity_claimed = False
+            reservation._transaction_row_acquired = False
             raise
         try:
             table = storage.requests.req_to_token

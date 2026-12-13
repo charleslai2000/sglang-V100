@@ -4508,7 +4508,6 @@ class Scheduler(
         # against C, while transaction rows are counted by the pool's owner ledger.
         # Then account for rows already held by continuations/session borrowers,
         # minus rows promised to beam members in both active and admitted batches.
-        # leaders already admitted to the prefill being built.
         active_batch = running_batch or self.running_batch
         schedulable_rows = getattr(
             self.req_to_token_pool,

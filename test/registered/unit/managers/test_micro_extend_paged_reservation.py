@@ -85,6 +85,40 @@ def _reservation(prefix=255, stop=257):
     return storage, reservation, original_mapping
 
 
+def test_transaction_capacity_shares_rows_and_preserves_ordinary_limit():
+    from sglang.srt.mem_cache.transaction_row_capacity import TransactionRowCapacity
+
+    pool = object.__new__(TransactionRowCapacity)
+    pool.size = 2
+    pool.transaction_reserved_rows = 2
+    pool.free_slots = [1, 2, 3, 4]
+    pool._transaction_capacity_in_use = 0
+    pool._transaction_rows_in_use = 0
+
+    assert pool.schedulable_available_size() == 2
+    assert pool.claim_transaction_capacity()
+    assert pool.claim_transaction_capacity()
+    assert not pool.claim_transaction_capacity()
+    pool.free_slots.remove(1)
+    pool.mark_transaction_row_acquired()
+    assert pool.schedulable_available_size() == 2
+    pool.free_slots.remove(2)
+    pool.mark_transaction_row_acquired()
+    assert pool.schedulable_available_size() == 2
+
+    # C ordinary rows may still be allocated from the same shared free sequence.
+    pool.free_slots.remove(3)
+    assert pool.schedulable_available_size() == 1
+    pool.free_slots.remove(4)
+    assert pool.schedulable_available_size() == 0
+    pool.free_slots.append(1)
+    pool.release_transaction_capacity(row_acquired=True)
+    assert pool.schedulable_available_size() == 0
+    pool.free_slots.append(2)
+    pool.release_transaction_capacity(row_acquired=True)
+    assert pool.schedulable_available_size() == 0
+
+
 def test_discard_frees_only_new_pages_and_restores_borrowed_window_page():
     storage, reservation, original_mapping = _reservation()
     storage.requests.req_to_token[1, 256] = 5120
