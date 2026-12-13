@@ -199,6 +199,8 @@ class TemporaryKVReservation:
         if window_evicted_seqlens:
             temp_req.kv.window_evicted_seqlens = dict(window_evicted_seqlens)
         temp_req.kv.window_evict_floor = window_evict_floor
+        # Transactional Micro-Extend owns the pool's reserved rows; row
+        # admission never borrows or rewrites a live Req's row.
         rows = storage.acquire([temp_req])
         if rows is None:
             raise RuntimeError("no spare ReqToTokenPool row for transactional EXTEND")

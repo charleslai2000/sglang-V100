@@ -4504,13 +4504,18 @@ class Scheduler(
         admitted_reqs: Sequence[Req] = (),
     ) -> int:
         pp_budget = get_parallel().pp_max_micro_batch_size - running_bs
-        # Rows the counted requests may occupy: the free rows, plus the rows that
-        # counted requests already hold (a continuing chunk, a session borrow),
+        # Rows available to ordinary requests: exclude the pre-reserved transaction
+        # rows, plus the rows counted requests already hold (a continuing chunk, a session borrow),
         # minus the rows promised to beam members, both of running groups and of
         # leaders already admitted to the prefill being built.
         active_batch = running_batch or self.running_batch
+        schedulable_rows = getattr(
+            self.req_to_token_pool,
+            "schedulable_available_size",
+            self.req_to_token_pool.available_size,
+        )
         row_budget = max(
-            self.req_to_token_pool.available_size()
+            schedulable_rows()
             + num_held_rows
             - self.beam_coordinator.pending_member_rows(active_batch)
             - self.beam_coordinator.pending_member_rows_of(admitted_reqs),

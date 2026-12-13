@@ -310,6 +310,33 @@ class DefaultPoolConfigurator(MemoryPoolConfigurator):
             kvc,
             include_mtp=not kvc.is_draft_worker and kvc.spec_algorithm.is_eagle(),
         )
+        # E067's private transaction row owns one recurrent-state slot in addition
+        # to the max-running live state slots. Price it before resolving KV tokens;
+        # keep the reservation out of ordinary request admission below.
+        transaction_rows = kvc._micro_extend_reserved_rows(
+            max(1, int(get_schedule().max_running_requests or 0) // kvc.attn_dp_size)
+        )
+        if transaction_rows:
+            transaction_entry_bytes = kvc.fused_entry_bytes("mamba")
+            if transaction_entry_bytes is None:
+                transaction_entry_bytes = int(
+                    kvc.mambaish_config.mamba2_cache_params.mamba_cache_per_req
+                )
+                if kvc.pp_size > 1:
+                    all_layers = kvc.mambaish_config.mamba2_cache_params.layers
+                    max_stage_layers = max(
+                        sum(1 for layer in all_layers if start <= layer < end)
+                        for start, end in (
+                            get_pp_indices(kvc.model_config.num_hidden_layers, rank, kvc.pp_size)
+                            for rank in range(kvc.pp_size)
+                        )
+                    )
+                    transaction_entry_bytes = int(
+                        transaction_entry_bytes
+                        * max_stage_layers
+                        / max(len(all_layers), 1)
+                    )
+            self._fixed_overhead_bytes += transaction_rows * transaction_entry_bytes
 
         # EAGLE/STANDALONE: assumes the draft shares the target's per-layer KV size,
         # which holds for EAGLE/MTP drafts that reuse the target's attention config.

@@ -389,6 +389,9 @@ class ReqToTokenPool:
     # 0 for a plain pool; the decode-flavored pool (DecodeReqToTokenPool) sets a
     # positive value. Declared here so callers can read it without getattr.
     pre_alloc_size: int = 0
+    # Rows kept out of ordinary Scheduler admission for synchronous transactional
+    # work. The transactions still allocate from this same native pool/allocator.
+    transaction_reserved_rows: int = 0
     # Class default: some decode pools borrow another __init__ (see
     # DecodeReqToTokenPool) but inherit alloc_rows.
     _on_alloc_rows: Optional[Callable[[List[int]], None]] = None
@@ -407,15 +410,19 @@ class ReqToTokenPool:
         max_context_len: int,
         device: str,
         enable_memory_saver: bool,
+        transaction_reserved_rows: int = 0,
     ):
         memory_saver_adapter = TorchMemorySaverAdapter.create(
             enable=enable_memory_saver
         )
 
         self.size = size
+        self.transaction_reserved_rows = int(transaction_reserved_rows)
+        if self.transaction_reserved_rows < 0:
+            raise ValueError("transaction_reserved_rows must be non-negative")
         # +1 padding row at index 0: cuda-graph padded batches default
         # req_pool_indices to 0, so dummy reads/writes land here harmlessly.
-        self._alloc_size = size + 1
+        self._alloc_size = size + self.transaction_reserved_rows + 1
         # The row width: the model context plus room for over-allocation and
         # drafts. A speculative step can read past the model context, so
         # attention tables indexed by KV position are sized to this width.
@@ -434,6 +441,10 @@ class ReqToTokenPool:
 
     def available_size(self):
         return len(self.free_slots)
+
+    def schedulable_available_size(self):
+        """Free rows ordinary requests may consume, excluding reserved work rows."""
+        return max(0, self.available_size() - self.transaction_reserved_rows)
 
     def alloc(self, reqs: list[Req]) -> Optional[List[int]]:
         # Indices of reqs that already have a req_pool_idx and will reuse
@@ -1455,12 +1466,14 @@ class HybridReqToTokenPool(ReqToTokenPool):
         ngram_context_len: int = 0,
         ngram_eos_token_id: int = 0,
         replayssm_request_ring: bool = False,
+        transaction_reserved_rows: int = 0,
     ):
         super().__init__(
             size=size,
             max_context_len=max_context_len,
             device=device,
             enable_memory_saver=enable_memory_saver,
+            transaction_reserved_rows=transaction_reserved_rows,
         )
 
         self.mamba_ping_pong_track_buffer_size = get_mamba_tracking_slots(

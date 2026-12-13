@@ -1603,11 +1603,27 @@ class KVCacheConfigurator:
                 "attention, no HiSparse, and --kv-cache-dtype not in {nvfp4, fp4_mx_block16}."
             )
 
+    def _micro_extend_reserved_rows(self, max_running_requests: int) -> int:
+        """Dedicated transaction rows without changing ordinary request capacity."""
+        from sglang.srt.configs.lfm3 import Lfm3Config
+
+        if (
+            isinstance(self.mambaish_config, Lfm3Config)
+            and self.is_hybrid_swa
+            and not get_memory().enable_unified_memory
+            and not self.is_draft_worker
+        ):
+            return max_running_requests
+        return 0
+
     def _req_pool_rows(self, max_running_requests: int) -> int:
-        """Request rows; v2 doc split keeps one more per request for a retained window."""
+        """Physical request rows, including retained-window and transaction rows."""
+        rows = max_running_requests + self._micro_extend_reserved_rows(max_running_requests)
         if is_unlimited_ocr_v2(self.model_config.hf_config) and get_mm().uocr_doc_split:
-            return 2 * max_running_requests
-        return max_running_requests
+            return 2 * max_running_requests + self._micro_extend_reserved_rows(
+                max_running_requests
+            )
+        return rows
 
     def _req_pool_pre_alloc_size(self) -> int:
         """Pre-alloc rows of a PD decode req pool (0 for any other pool)."""
@@ -1755,6 +1771,7 @@ class KVCacheConfigurator:
         max_num_reqs: int,
         req_to_token_headroom: int,
     ) -> ReqToTokenPool:
+        transaction_rows = self._micro_extend_reserved_rows(max_num_reqs)
         req_to_token_pool = HybridReqToTokenPool(
             size=max_num_reqs,
             mamba_size=get_schedule().max_mamba_cache_size,
@@ -1762,6 +1779,7 @@ class KVCacheConfigurator:
             max_context_len=self.model_config.context_len + req_to_token_headroom,
             device=self.device,
             enable_memory_saver=get_exec().features.enable_memory_saver,
+            transaction_reserved_rows=transaction_rows,
             cache_params=self.mambaish_config.mamba2_cache_params,
             mamba_layer_ids=self._get_mamba_layer_ids_for_req_pool(),
             enable_mamba_extra_buffer=get_exec().mamba.enable_mamba_extra_buffer,
@@ -3411,7 +3429,10 @@ class KVCacheConfigurator:
         capped_by_mamba = False
         if self.mambaish_config is not None:
             ratio = self._calculate_mamba_ratio()
-            mamba_cap = get_schedule().max_mamba_cache_size // ratio
+            transaction_rows = self._micro_extend_reserved_rows(max_num_reqs)
+            mamba_cap = max(
+                0, (get_schedule().max_mamba_cache_size - transaction_rows) // ratio
+            )
             if mamba_cap < max_num_reqs:
                 capped_by_mamba = True
                 logger.warning(
@@ -3716,9 +3737,12 @@ class KVCacheConfigurator:
         )
         fixed_state_bytes = replayssm_fixed_bytes
         if self.extra_mamba_cache_bytes_per_request_row:
-            # live requests, the padding row and a PD decode's pre-allocated rows
+            # Live requests, dedicated transaction rows, the padding row and PD
+            # decode's pre-allocated rows all have row-indexed auxiliary state.
             request_rows = (
-                max(1, get_schedule().max_running_requests // self.attn_dp_size)
+                self._req_pool_rows(
+                    max(1, get_schedule().max_running_requests // self.attn_dp_size)
+                )
                 + 1
                 + self._req_pool_pre_alloc_size()
             )
@@ -3763,7 +3787,11 @@ class KVCacheConfigurator:
             get_context().override(
                 "mamba_pool.from_max_running_requests",
                 max_mamba_cache_size=max(
-                    1, get_schedule().max_running_requests // self.attn_dp_size
+                    1,
+                    get_schedule().max_running_requests // self.attn_dp_size
+                    + self._micro_extend_reserved_rows(
+                        max(1, get_schedule().max_running_requests // self.attn_dp_size)
+                    ),
                 ),
             )
             # Reserve intermediate memory based on capped max_num_reqs (+1: the
