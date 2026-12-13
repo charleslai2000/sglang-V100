@@ -1,0 +1,118 @@
+{
+  "captured_at_monotonic": 353085.567219962,
+  "forward_mode": "1",
+  "can_run_graph": false,
+  "batch_size": 2,
+  "rids": [
+    "e066-controller-7905d2fc04664cb9b620594d217b90da",
+    "e066-controller-6ef3b8f1bb9f422192607643f60bd67a"
+  ],
+  "transaction_req_rows": [
+    5,
+    6
+  ],
+  "transaction_mamba_slots": [
+    3,
+    4
+  ],
+  "extend_start_loc": [
+    0,
+    3
+  ],
+  "extend_seq_lens": [
+    3,
+    3
+  ],
+  "input_token_ids": [
+    4695,
+    101,
+    102,
+    4695,
+    101,
+    102
+  ],
+  "positions": [
+    12,
+    13,
+    14,
+    12,
+    13,
+    14
+  ],
+  "out_cache_loc": [
+    268,
+    269,
+    270,
+    524,
+    525,
+    526
+  ],
+  "next_token_logits_shape": [
+    2,
+    128000
+  ],
+  "input_token_logprobs": [
+    -19.733055114746094,
+    -12.214069366455078,
+    -11.243858337402344,
+    -19.733055114746094,
+    -12.214069366455078,
+    -11.243858337402344
+  ],
+  "row_slices": [
+    {
+      "rid": "e066-controller-7905d2fc04664cb9b620594d217b90da",
+      "row": 5,
+      "start": 0,
+      "stop": 3,
+      "token_ids": [
+        4695,
+        101,
+        102
+      ],
+      "positions": [
+        12,
+        13,
+        14
+      ],
+      "out_cache_loc": [
+        268,
+        269,
+        270
+      ],
+      "input_token_logprobs": [
+        -19.733055114746094,
+        -12.214069366455078,
+        -11.243858337402344
+      ],
+      "next_token_logits": null
+    },
+    {
+      "rid": "e066-controller-6ef3b8f1bb9f422192607643f60bd67a",
+      "row": 6,
+      "start": 3,
+      "stop": 6,
+      "token_ids": [
+        4695,
+        101,
+        102
+      ],
+      "positions": [
+        12,
+        13,
+        14
+      ],
+      "out_cache_loc": [
+        524,
+        525,
+        526
+      ],
+      "input_token_logprobs": [
+        -19.733055114746094,
+        -12.214069366455078,
+        -11.243858337402344
+      ],
+      "next_token_logits": null
+    }
+  ]
+}

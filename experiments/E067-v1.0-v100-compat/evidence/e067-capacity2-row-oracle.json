@@ -1,0 +1,84 @@
+{
+  "forward_batch_size": 2,
+  "main_holders": [
+    {
+      "rid": "e066-controller-8ab1483b106843808caed1e60136792c",
+      "finish_reason": "length",
+      "usage_consistent": true
+    },
+    {
+      "rid": "e066-controller-1445598997944c75a290d92bdf00e28a",
+      "finish_reason": "length",
+      "usage_consistent": true
+    }
+  ],
+  "rows": [
+    {
+      "rid": "e066-controller-7905d2fc04664cb9b620594d217b90da",
+      "row": 5,
+      "formal_prefix_tokens": 13,
+      "row_token_ids": [
+        4695,
+        101,
+        102
+      ],
+      "positions": [
+        12,
+        13,
+        14
+      ],
+      "native_input_logprobs": [
+        -19.733055114746094,
+        -12.214069366455078,
+        -11.243858337402344
+      ],
+      "teacher_forced_input_logprobs": [
+        -19.74193000793457,
+        -12.209273338317871,
+        -11.24765682220459
+      ],
+      "absolute_deltas": [
+        0.008874893188476562,
+        0.004796028137207031,
+        0.0037984848022460938
+      ],
+      "max_absolute_delta": 0.008874893188476562,
+      "tolerance": 0.02,
+      "pass": true
+    },
+    {
+      "rid": "e066-controller-6ef3b8f1bb9f422192607643f60bd67a",
+      "row": 6,
+      "formal_prefix_tokens": 13,
+      "row_token_ids": [
+        4695,
+        101,
+        102
+      ],
+      "positions": [
+        12,
+        13,
+        14
+      ],
+      "native_input_logprobs": [
+        -19.733055114746094,
+        -12.214069366455078,
+        -11.243858337402344
+      ],
+      "teacher_forced_input_logprobs": [
+        -19.74193000793457,
+        -12.209273338317871,
+        -11.24765682220459
+      ],
+      "absolute_deltas": [
+        0.008874893188476562,
+        0.004796028137207031,
+        0.0037984848022460938
+      ],
+      "max_absolute_delta": 0.008874893188476562,
+      "tolerance": 0.02,
+      "pass": true
+    }
+  ],
+  "pass": true
+}

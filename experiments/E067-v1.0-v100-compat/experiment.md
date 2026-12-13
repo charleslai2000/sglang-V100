@@ -8,14 +8,14 @@
 
 - 对象：正式仓库 `/data/workspace/3rdparty/sglang-1.0`，候选分支 `e067-v1.0-v100-compat`；E068 accepted commit `2bf07b664842852883c39f9843b9ffb5642cedb3`。
 - 硬件/服务：V100 16 GiB，LFM3 FP16，TP=1、PP=1、page size 256、非 overlap、Radix disabled、max running requests=2。
-- 范围：当前单请求认知事务路径；不代表 Radix enabled、批量或生产替换支持。
+- 范围：验证当前候选的分页事务及独立 E067 C=2/T=2 批量路径；不代表 Radix enabled 或生产替换支持。
 
 ## 控制输入与步骤
 
 - 复用 E068 SDK、事务协议、服务调度和 E068 教师强制分数 Oracle；不改冻结 attention/kernel、生产 cache policy、driver 或 CUDA。
 - SDK 场景包括短提示与 4,462-token 长提示的 Append、Probe、CandidateScore、SequenceScore；额外用户文本场景产生 4,095 prompt token，首个 decode pending token 后 committed prefix=4,096，覆盖跨页 Append/Commit、Probe Discard 与真实 pending Abort。
 - SDK pending Abort 在 live reservation 证据出现后执行；服务启用 running-request、tree-cache sanity、KV page ownership/duplicate-free invariant，strict BUSY memory check 开启。早先开启 strict check 的 chunk-prefill 失败保留于 `evidence/e067-busy-mem-check-failure.txt`；本轮 page-256 服务矩阵须单独记录，不能抹去该失败。
-- 分数 Oracle 必须与服务分时独占 GPU；长提示输入的每个评分位置及两种参考 chunk size 均须完整。
+- 分数 Oracle 必须与服务分时独占 GPU；长提示输入的每个评分位置及两种参考 chunk size 均须完整。批量路径另要求真实两主 Req 持有者与两事务 holder 同时有效、ForwardObserver 行切片及逐行独立 Oracle。
 
 ## 测量与证据
 

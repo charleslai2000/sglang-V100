@@ -3,7 +3,7 @@
 ## Scope and identity
 
 - Formal development repository: `/data/workspace/3rdparty/sglang-1.0`, branch `e067-v1.0-v100-compat`; based on E068 accepted tag `e068-v1.0-v100-accepted`, peeled commit `2bf07b664842852883c39f9843b9ffb5642cedb3`.
-- Tested envelope: Tesla V100 16 GiB, LFM3 FP16, TP=1/PP=1, page size 256, non-overlap, Radix disabled, single-request cognitive transaction route. This is experimental validation only; it does not expand E068 acceptance or authorize batch Micro-Extend.
+- Tested envelope: Tesla V100 16 GiB, LFM3 FP16, TP=1/PP=1, page size 256, non-overlap, Radix disabled. Single-request transaction evidence and the later C=2/T=2 batch evidence are separate validation tracks. This is experimental validation only; it does not expand E068 acceptance or authorize production replacement.
 - V100 runtime was reused without rebuild: `/var/tmp/e067-venv/py312`, `/var/tmp/e067-v29-overlay`, CUDA toolkit `/data/t011/toolkit/cuda-12.8.1`, model `/var/tmp/lfm3`.
 
 ## Commit mapping fix
@@ -39,6 +39,14 @@ The earlier strict BUSY failure at `evidence/e067-busy-mem-check-failure.txt` re
 - Reservation unit tests: **5 passed**; changed modules and migrated scripts `py_compile` passed; `git diff --check` passed. The broad invariant-checker pytest still cannot collect in this isolated environment because optional dependency `datasets` is absent; strict BUSY was validated on the real service instead.
 - The old `/data/workspace/3rdparty/sglang-V100/experiments/M01-v100-v100-compat/` directory and gitlink are removed after migration verification. The old `sglang-V100` repository remains an archive/rollback baseline. No other experiment history was deleted.
 - Final source candidate before acceptance Tag: `edcc979048d40cf896a32482ad6bf8e21acbe88e`; the after_forward same-Req oracle passed on these exact source contents. Refreshed source diff against `e068-v1.0-v100-accepted` is `evidence/e067-acceptance-source-vs-e068-accepted.diff.gz` (SHA-256 `e37c56e93fb074286183b5c1701a234333fcad6cac79c97485c1806233acc6f5`), with `.stat.txt` companion. Historical strict BUSY failure artifact is retained unchanged.
+
+## E067 opportunistic batch progress — not accepted
+
+A C=2/T=2 V100 run on the same FP16/page-256/non-overlap/Radix-disabled server proved the intended capacity overlap: two main Req holders remained paused with Req rows 7 and 8 plus Mamba slots 2 and 6, while two transaction RIDs held distinct Req rows 5 and 6 and transaction Mamba slots 3 and 4. Both transaction requests ran together at one completed Decode boundary.
+
+The production `ForwardObserver.after_forward` capture (`evidence/e067-capacity2-grouped-forward.json`) records one EXTEND of batch size 2, with RIDs `e066-controller-7905d2fc04664cb9b620594d217b90da` / `e066-controller-6ef3b8f1bb9f422192607643f60bd67a`, Req rows 5/6, three tokens each, positions 12–14, and disjoint KV output locations 268–270 / 524–526. Per-row independent teacher forcing passed for all three input-token logprobs: maximum absolute delta `0.00887490`, below `0.02`; the artifact is `evidence/e067-capacity2-row-oracle.json`. Transaction ownership and result evidence is in `evidence/e067-capacity2-transactions.json` and `/data/tmp/e067-capacity2-run4/`.
+
+After all four SDK requests returned length results with response/usage consistency, service metrics showed token/FULL/window/SWA/Mamba usage all at zero. The capacity driver now enforces these Idle values. This is one synthetic Append-pair result, not the full operation/lifecycle matrix. The four SDK operation-result mappings for the transaction requests were not independently verified against unique operation IDs in this run; no Abort/Discard/cancellation isolation, same-RID Decode resume for the batch path, Strict BUSY lifecycle matrix, paired performance comparison, or natural-load batch-size distribution is established. Therefore C=2/T=2 batching remains **NOT ACCEPTED**; no candidate tag or final review Diff is created.
 
 ## Bounded conclusion
 
