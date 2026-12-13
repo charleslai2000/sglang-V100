@@ -38,6 +38,8 @@ def main():
     parser.add_argument("--minimal-prompt", action="store_true", help="Use short deterministic messages for SWA boundary tests")
     parser.add_argument("--user-text", help="Override user message for controlled prompt-length boundary cases")
     parser.add_argument("--rid-file", help="Write the scheduler RID early for an external abort controller")
+    parser.add_argument("--barrier-file", help="Wait for a test barrier before submitting concurrent requests")
+    parser.add_argument("--ready-file", help="Write this request's readiness marker after reaching the barrier")
     parser.add_argument("--hold-pending-ms", type=int, default=0, help="Keep a real transaction reservation pending for an external Abort")
     parser.add_argument("--admin-api-key", default="m01-local-profiler", help="v1.0 guards /abort_request as an admin control")
     parser.add_argument("--pending-double-abort", action="store_true", help="Abort twice only after this RID owns a live pending transaction")
@@ -103,6 +105,16 @@ def main():
     else:
         system = (ROOT / "experiments/prompts/system-01.md").read_text()
         user = (ROOT / "experiments/prompts/user-01.md").read_text()
+    if args.barrier_file:
+        barrier = Path(args.barrier_file)
+        ready = Path(args.ready_file) if args.ready_file else None
+        if ready:
+            ready.write_text(rid)
+        deadline = time.monotonic() + args.timeout
+        while time.monotonic() < deadline and not barrier.exists():
+            time.sleep(0.01)
+        if not barrier.exists():
+            raise TimeoutError(f"concurrent request barrier timed out for {rid}")
     client = OpenAI(base_url=args.base_url, api_key="not-required", timeout=args.timeout, max_retries=0)
     request_kwargs = dict(
         model="lfm3",
