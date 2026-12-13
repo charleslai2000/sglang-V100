@@ -39,7 +39,7 @@ def start(index: int, barrier: Path, operation_id: str):
                             stderr=subprocess.STDOUT, text=True)
 
 
-def wait_ready(indices, barrier, operation_id, timeout=120):
+def wait_ready(indices, barrier, operation_id, timeout=120, capture_forward=False):
     for index in indices:
         (OUTPUT / f"rid{index}-{OUTPUT.name}.ready").unlink(missing_ok=True)
     procs = [start(i, barrier, operation_id) for i in indices]
@@ -50,6 +50,11 @@ def wait_ready(indices, barrier, operation_id, timeout=120):
             break
         time.sleep(.05)
     ready = all(p.exists() for p in ready_files)
+    if ready and capture_forward:
+        observer_targets = Path(os.environ.get(
+            "E067_BATCH_FORWARD_TARGET_RIDS_FILE", "/var/tmp/e067-batch-target-rids.txt"
+        ))
+        observer_targets.write_text("\n".join(p.read_text().strip() for p in ready_files) + "\n")
     barrier.write_text("release")
     return procs, ready
 
@@ -85,7 +90,7 @@ if len({row.get("rid") for row in live_pending if row.get("decision") == "pendin
     raise RuntimeError("main Req holders did not both reach paused pending ownership")
 # Main RIDs remain paused, preserving their row and Mamba ownership. Admit the
 # two transaction RIDs only after both main rows are observably pending.
-procs_tx, ready_tx = wait_ready([3, 4], barrier_tx, tx_operation)
+procs_tx, ready_tx = wait_ready([3, 4], barrier_tx, tx_operation, capture_forward=True)
 if not ready_tx:
     raise RuntimeError("transaction RIDs did not reach the submission barrier")
 decision_rows = wait_decisions(tx_operation, 2)
