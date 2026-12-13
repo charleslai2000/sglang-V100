@@ -14,48 +14,97 @@ SDK = ROOT / "experiments/E068-e066-v1-migration/tools/run_e068_sdk.py"
 OUTPUT = Path(os.environ.get("E067_OUTPUT_DIR", "/data/tmp/e067-capacity-pair"))
 OUTPUT.mkdir(parents=True, exist_ok=True)
 PORT = int(os.environ.get("E067_PORT", "31777"))
-BARRIER = OUTPUT / "submit.barrier"
-BARRIER.unlink(missing_ok=True)
+TX_FILE = Path(os.environ.get("SGLANG_E066_TX_EVIDENCE_FILE", "/var/tmp/e067-capacity4-tx.jsonl"))
 
 
-def start(index: int):
+def start(index: int, barrier: Path, operation_id: str):
     name = f"rid{index}"
     plan = [{
         "after_output_tokens": 2,
         "mode": "append",
         "token_ids": [101, 102],
-        "operation_id": "append-capacity-pair",
+        "operation_id": operation_id,
     }]
+    if index <= 2:
+        plan.append({"after_output_tokens": 20, "mode": "append", "token_ids": [101, 102], "operation_id": "second-live-step"})
     command = [
         str(ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"),
         str(SDK), "--base-url", f"http://127.0.0.1:{PORT}/v1",
-        "--timeout", "300", "--output", str(OUTPUT / f"{name}.json"),
+        "--timeout", "300", "--output", str(OUTPUT / f"{name}-{OUTPUT.name}.json"),
         "--scenario", "success", "--plan-json", json.dumps(plan),
         "--max-tokens", "128", "--final-after-output-tokens", "128",
-        "--minimal-prompt", "--barrier-file", str(BARRIER),
-        "--ready-file", str(OUTPUT / f"{name}.ready"),
+        "--minimal-prompt", "--barrier-file", str(barrier),
+        "--ready-file", str(OUTPUT / f"{name}-{OUTPUT.name}.ready"),
     ]
     return subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True)
 
 
-procs = [start(i) for i in range(1, 5)]
-deadline = time.monotonic() + 120
-while time.monotonic() < deadline and not all((OUTPUT / f"rid{i}.ready").exists() for i in range(1, 5)):
-    if any(p.poll() is not None for p in procs):
-        break
-    time.sleep(.05)
-ready = all((OUTPUT / f"rid{i}.ready").exists() for i in range(1, 5))
-if ready:
-    time.sleep(.5)
-BARRIER.write_text("release")
+def wait_ready(indices, barrier, operation_id, timeout=120):
+    for index in indices:
+        (OUTPUT / f"rid{index}-{OUTPUT.name}.ready").unlink(missing_ok=True)
+    procs = [start(i, barrier, operation_id) for i in indices]
+    deadline = time.monotonic() + timeout
+    ready_files = [OUTPUT / f"rid{i}-{OUTPUT.name}.ready" for i in indices]
+    while time.monotonic() < deadline and not all(p.exists() for p in ready_files):
+        if any(p.poll() is not None for p in procs):
+            break
+        time.sleep(.05)
+    ready = all(p.exists() for p in ready_files)
+    barrier.write_text("release")
+    return procs, ready
+
+
+def wait_decisions(operation_id, count, timeout=180):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        rows = []
+        if TX_FILE.exists():
+            for line in TX_FILE.read_text().splitlines():
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if row.get("operation_id") == operation_id and row.get("decision") in {"commit", "pending"}:
+                    rows.append(row)
+        if len({row.get("rid") for row in rows}) >= count:
+            return rows
+        time.sleep(.05)
+    raise TimeoutError(f"timed out waiting for {count} {operation_id} decisions")
+
+
+barrier_live = OUTPUT / "live.barrier"
+barrier_tx = OUTPUT / "tx.barrier"
+run_id = OUTPUT.name
+live_operation = f"live-warmup-{run_id}"
+tx_operation = f"append-capacity-pair-{run_id}"
+procs_live, ready_live = wait_ready([1, 2], barrier_live, live_operation)
+if not ready_live:
+    raise RuntimeError("ordinary live RIDs did not reach the submission barrier")
+wait_decisions(live_operation, 2)
+# The first pair is admitted to ordinary decoding while the second pair waits at
+# the submission barrier. Their next operation is deliberately later than the
+# second pair's first operation so two ordinary rows remain owned at that edge.
+time.sleep(2)
+procs_tx, ready_tx = wait_ready([3, 4], barrier_tx, tx_operation)
+if not ready_tx:
+    raise RuntimeError("transaction RIDs did not reach the submission barrier")
+decision_rows = wait_decisions(tx_operation, 2)
+pending_rids = {
+    row.get("rid") for row in decision_rows
+    if row.get("decision") == "pending" and row.get("snapshot_stage") == "decision"
+}
+if len(pending_rids) != 2:
+    raise RuntimeError(f"expected two independent pending transaction RIDs, got {pending_rids}")
+procs = procs_live + procs_tx
 for p in procs:
     out, _ = p.communicate(timeout=360)
     print(out, flush=True)
-if not ready or any(p.returncode for p in procs):
+if any(p.returncode for p in procs):
     raise SystemExit(1)
+ready = ready_live and ready_tx
 
-results = [json.loads((OUTPUT / f"rid{i}.json").read_text()) for i in range(1, 5)]
+results = [json.loads((OUTPUT / f"rid{i}-{OUTPUT.name}.json").read_text()) for i in range(1, 5)]
 for item in results:
     if item.get("finish_reason") != "length" or not item.get("usage_consistent_with_response_token_ids"):
         raise RuntimeError(f"invalid SDK result: {item}")
