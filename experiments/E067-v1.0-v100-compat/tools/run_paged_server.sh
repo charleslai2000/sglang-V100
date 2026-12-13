@@ -20,5 +20,6 @@ exec "$M01/tools/run_isolated.sh" -m sglang.launch_server \
   --mem-fraction-static 0.82 --max-running-requests "${E067_MAX_RUNNING_REQUESTS:-2}" \
   --page-size 256 --context-length 36864 \
   --disable-overlap-schedule --disable-radix-cache \
+  --max-mamba-cache-size "${E067_MAX_MAMBA_CACHE_SIZE:-4}" \
   --enable-metrics --return-output-ids --return-input-ids \
   --admin-api-key m01-local-profiler

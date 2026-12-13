@@ -1440,6 +1440,18 @@ class SchedulerMicroExtendExecutor:
                 "reservation_released": bool(reservation is None or reservation._released),
             },
             "forward_tokens": int(transaction.span.length),
+            "transaction_req_row": int(reservation.row) if reservation is not None else None,
+            "main_req_row": int(req.kv.req_pool_idx) if req.kv.req_pool_idx is not None else None,
+            "main_mamba_slot": (
+                int(req.kv.mamba_pool_idx.item())
+                if req.kv.mamba_pool_idx is not None else None
+            ),
+            "transaction_mamba_slot": (
+                int(transaction.reservation.temp_req.kv.mamba_pool_idx.item())
+                if transaction.reservation is not None
+                and transaction.reservation.temp_req.kv.mamba_pool_idx is not None
+                else None
+            ),
             "forward_latency_ms": max(
                 0.0,
                 (transaction.forward_completed_at - transaction.created_at) * 1000.0,

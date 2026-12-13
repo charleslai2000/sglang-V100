@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a synchronized batch with two ordinary Live RIDs and two transaction RIDs."""
+"""Run two paused main Req holders with two simultaneous transaction holders."""
 from __future__ import annotations
 
 import json
@@ -14,7 +14,7 @@ SDK = ROOT / "experiments/E068-e066-v1-migration/tools/run_e068_sdk.py"
 OUTPUT = Path(os.environ.get("E067_OUTPUT_DIR", "/data/tmp/e067-capacity-pair"))
 OUTPUT.mkdir(parents=True, exist_ok=True)
 PORT = int(os.environ.get("E067_PORT", "31777"))
-TX_FILE = Path(os.environ.get("SGLANG_E066_TX_EVIDENCE_FILE", "/var/tmp/e067-capacity4-tx.jsonl"))
+TX_FILE = Path(os.environ.get("SGLANG_E066_TX_EVIDENCE_FILE", "/var/tmp/e067-capacity2-tx.jsonl"))
 
 
 def start(index: int, barrier: Path, operation_id: str):
@@ -25,14 +25,13 @@ def start(index: int, barrier: Path, operation_id: str):
         "token_ids": [101, 102],
         "operation_id": operation_id,
     }]
-    if index <= 2:
-        plan.append({"after_output_tokens": 20, "mode": "append", "token_ids": [101, 102], "operation_id": "second-live-step"})
     command = [
         str(ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"),
         str(SDK), "--base-url", f"http://127.0.0.1:{PORT}/v1",
         "--timeout", "300", "--output", str(OUTPUT / f"{name}-{OUTPUT.name}.json"),
         "--scenario", "success", "--plan-json", json.dumps(plan),
-        "--max-tokens", "128", "--final-after-output-tokens", "128",
+        "--max-tokens", "8", "--final-after-output-tokens", "8",
+        *( ["--hold-pending-ms", "15000"] if index <= 2 else []),
         "--minimal-prompt", "--barrier-file", str(barrier),
         "--ready-file", str(OUTPUT / f"{name}-{OUTPUT.name}.ready"),
     ]
@@ -80,12 +79,12 @@ live_operation = f"live-warmup-{run_id}"
 tx_operation = f"append-capacity-pair-{run_id}"
 procs_live, ready_live = wait_ready([1, 2], barrier_live, live_operation)
 if not ready_live:
-    raise RuntimeError("ordinary live RIDs did not reach the submission barrier")
-wait_decisions(live_operation, 2)
-# The first pair is admitted to ordinary decoding while the second pair waits at
-# the submission barrier. Their next operation is deliberately later than the
-# second pair's first operation so two ordinary rows remain owned at that edge.
-time.sleep(2)
+    raise RuntimeError("main Req RIDs did not reach the submission barrier")
+live_pending = wait_decisions(live_operation, 2)
+if len({row.get("rid") for row in live_pending if row.get("decision") == "pending" and row.get("snapshot_stage") == "decision"}) != 2:
+    raise RuntimeError("main Req holders did not both reach paused pending ownership")
+# Main RIDs remain paused, preserving their row and Mamba ownership. Admit the
+# two transaction RIDs only after both main rows are observably pending.
 procs_tx, ready_tx = wait_ready([3, 4], barrier_tx, tx_operation)
 if not ready_tx:
     raise RuntimeError("transaction RIDs did not reach the submission barrier")
