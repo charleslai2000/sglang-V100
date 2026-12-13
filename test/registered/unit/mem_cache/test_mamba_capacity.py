@@ -13,7 +13,10 @@ from sglang.srt.managers.scheduler_components.request_list import (
     move,
 )
 from sglang.srt.mem_cache.allocation import alloc_req_slots, ensure_mamba_capacity
-from sglang.srt.mem_cache.allocation_sizing import get_mamba_tracking_slots
+from sglang.srt.mem_cache.allocation_sizing import (
+    get_mamba_tracking_slots,
+    max_live_requests_with_equal_transaction_quota,
+)
 from sglang.srt.mem_cache.allocator.mamba import MambaSlotAllocator
 from sglang.srt.mem_cache.kv.state_storage import StateStorage
 from sglang.srt.mem_cache.memory_pool import HybridReqToTokenPool, ReqToTokenPool
@@ -75,6 +78,17 @@ def make_cache(pool, held, release):
 
 
 class TestMambaCapacity(unittest.TestCase):
+    def test_equal_live_and_transaction_state_slot_budget(self):
+        # no-buffer, non-overlap: one state slot per live/transaction row.
+        self.assertEqual(max_live_requests_with_equal_transaction_quota(8, 1), 4)
+        # non-lazy tracking: one main + two tracking slots for each.
+        self.assertEqual(max_live_requests_with_equal_transaction_quota(24, 3), 4)
+        # One independently budgeted state slot remains for another owner.
+        self.assertEqual(max_live_requests_with_equal_transaction_quota(25, 3, 1), 4)
+        self.assertEqual(max_live_requests_with_equal_transaction_quota(23, 3, 1), 3)
+        with self.assertRaises(ValueError):
+            max_live_requests_with_equal_transaction_quota(8, 0)
+
     def test_admission_matches_tracking_allocation(self):
         for extra_buffer, overlap, lazy, expected in [
             (False, False, False, 0),

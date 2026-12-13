@@ -3428,15 +3428,40 @@ class KVCacheConfigurator:
 
         capped_by_mamba = False
         if self.mambaish_config is not None:
+            from sglang.srt.mem_cache.allocation_sizing import (
+                max_live_requests_with_equal_transaction_quota,
+            )
+
             ratio = self._calculate_mamba_ratio()
             transaction_rows = self._micro_extend_reserved_rows(max_num_reqs)
-            # resolve_max_num_reqs uses max_mamba_cache_size / ratio as the
-            # ordinary C bound. The T concurrent transactions additionally need
-            # T main-state slots from that same native slot allocator; tracking
-            # buffers are separately sized and fixed-accounted below.
-            transaction_slots = transaction_rows
-            mamba_cap = max(
-                0, (get_schedule().max_mamba_cache_size - transaction_slots) // ratio
+            # A fresh live request and a transaction each acquire one working
+            # state slot plus the configured tracking slots. COW retains the
+            # source live slot as part of C; it does not add another transaction
+            # slot. Pending keeps the transaction slot until resolution.
+            slots_per_request = 1 + (
+                get_mamba_tracking_slots(
+                    extra_buffer=get_exec().mamba.enable_mamba_extra_buffer,
+                    overlap=not get_schedule().disable_overlap_schedule,
+                    lazy=get_exec().mamba.enable_mamba_extra_buffer_lazy,
+                )
+                if get_exec().mamba.enable_mamba_extra_buffer
+                else 0
+            )
+            state_capacity = get_schedule().max_mamba_cache_size
+            # Existing ratio sizing covers its original other/cache ownership;
+            # explicitly remove that share before reserving T complete temporary
+            # working+tracking sets in the same native slot allocator.
+            other_slots = max(0, state_capacity - max_num_reqs * ratio)
+            transaction_capacity_cap = max_live_requests_with_equal_transaction_quota(
+                state_capacity, slots_per_request, other_slots
+            )
+            mamba_cap = min(
+                transaction_capacity_cap,
+                max(
+                    0,
+                    (state_capacity - other_slots - transaction_rows * slots_per_request)
+                    // ratio,
+                ),
             )
             if mamba_cap < max_num_reqs:
                 capped_by_mamba = True

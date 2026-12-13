@@ -19,6 +19,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def max_live_requests_with_equal_transaction_quota(
+    total_slots: int, slots_per_live_request: int, other_slots: int = 0
+) -> int:
+    """Fit C live rows plus T=C fresh transaction rows in the state-slot budget."""
+    if total_slots < 0 or slots_per_live_request <= 0 or other_slots < 0:
+        raise ValueError("invalid Mamba state-slot capacity inputs")
+    return max(0, (total_slots - other_slots) // (2 * slots_per_live_request))
+
+
 def get_mamba_tracking_slots(
     *, extra_buffer: bool, overlap: bool, lazy: bool = False
 ) -> int:
