@@ -627,7 +627,7 @@ class SchedulerInvariantChecker:
         # pool always does; with runtime P<->D role switching a prefill instance
         # may also hold a decode-flavored (pre-alloc) pool, so key off the pool
         # itself rather than the current role.
-        req_total_size = pool.size + pool.pre_alloc_size
+        req_total_size = pool.size + getattr(pool, "transaction_reserved_rows", 0) + pool.pre_alloc_size
         if len(pool.free_slots) + session_req_count == req_total_size:
             return None
         return (
