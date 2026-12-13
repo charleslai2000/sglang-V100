@@ -25,12 +25,14 @@ PLAN = json.dumps([
 def start(index: int):
     name = f"rid{index}"
     command = [
-        sys.executable, str(SDK), "--base-url", f"http://127.0.0.1:{PORT}/v1",
+        str(SDK), "--base-url", f"http://127.0.0.1:{PORT}/v1",
         "--timeout", "300", "--output", str(OUTPUT / f"{name}.json"),
         "--scenario", "success", "--plan-json", PLAN, "--max-tokens", "12",
         "--final-after-output-tokens", "12", "--minimal-prompt",
         "--barrier-file", str(BARRIER), "--ready-file", str(OUTPUT / f"{name}.ready"),
     ]
+    runner = ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"
+    command.insert(0, str(runner))
     return subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 

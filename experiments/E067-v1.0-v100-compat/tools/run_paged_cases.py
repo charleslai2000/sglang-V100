@@ -12,6 +12,17 @@ SDK = ROOT / "experiments/E068-e066-v1-migration/tools/run_e068_sdk.py"
 OUT = Path(__import__("os").environ.get("E067_OUTPUT_DIR", "/data/tmp/e067-latest"))
 OUT.mkdir(parents=True, exist_ok=True)
 PORT = int(__import__("os").environ.get("E067_PORT", "31767"))
+# Abort drivers must poll the same append-only evidence file used by the already
+# running scheduler. A child-process environment override cannot retarget the
+# server's file descriptor and otherwise leaves pending-abort polling blind.
+TX_EVIDENCE = Path(
+    __import__("os").environ.get(
+        "E067_SERVER_TX_EVIDENCE_FILE",
+        __import__("os").environ.get(
+            "SGLANG_E066_TX_EVIDENCE_FILE", "/var/tmp/e067-paged-tx-evidence.jsonl"
+        ),
+    )
+)
 
 
 def wait_health():
@@ -27,7 +38,7 @@ def wait_health():
 
 
 def run(name, plan, *, minimal=False, user_text=None, hold_ms=0, abort=False):
-    tx = Path(__import__("os").environ.get("SGLANG_E066_TX_EVIDENCE_FILE", "/var/tmp/e067-paged-tx-evidence.jsonl"))
+    tx = TX_EVIDENCE
     result = OUT / f"{name}-sdk.json"
     cmd = [
         str(ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"),
