@@ -122,6 +122,22 @@ for item in results:
         raise RuntimeError(f"invalid SDK result: {item}")
 
 health = urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=5).status
+with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/metrics", timeout=10) as response:
+    metrics = response.read().decode()
+metric_names = (
+    "sglang:token_usage{", "sglang:full_token_usage{",
+    "sglang:window_token_usage{", "sglang:swa_token_usage{",
+    "sglang:mamba_usage{",
+)
+idle_metrics = [
+    line for line in metrics.splitlines()
+    if line.startswith(metric_names) and line.rsplit(" ", 1)[-1] == "0.0"
+]
+if len(idle_metrics) < len(metric_names):
+    raise RuntimeError(f"post-pair idle pool usage did not return to zero: {idle_metrics}")
+(OUTPUT / "idle-metrics.prom").write_text(metrics)
 print(json.dumps({"ready": ready, "health_status": health,
+                  "idle_pool_usage_zero": True,
+                  "idle_metrics": idle_metrics,
                   "rids": [x.get("rid") for x in results],
                   "finish_reasons": [x.get("finish_reason") for x in results]}, indent=2))
