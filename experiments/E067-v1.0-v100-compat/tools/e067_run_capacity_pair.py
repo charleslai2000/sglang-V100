@@ -31,7 +31,7 @@ def start(index: int, barrier: Path, operation_id: str):
         "--timeout", "300", "--output", str(OUTPUT / f"{name}-{OUTPUT.name}.json"),
         "--scenario", "success", "--plan-json", json.dumps(plan),
         "--max-tokens", "8", "--final-after-output-tokens", "8",
-        *( ["--hold-pending-ms", "15000"] if index <= 2 else []),
+        *( ["--hold-pending-ms", "30000"] if index <= 2 else []),
         "--minimal-prompt", "--barrier-file", str(barrier),
         "--ready-file", str(OUTPUT / f"{name}-{OUTPUT.name}.ready"),
     ]
@@ -59,7 +59,7 @@ def wait_ready(indices, barrier, operation_id, timeout=120, capture_forward=Fals
     return procs, ready
 
 
-def wait_decisions(operation_id, count, timeout=180):
+def wait_decisions(operation_id, count, timeout=180, hold_pending=False):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         rows = []
@@ -72,7 +72,15 @@ def wait_decisions(operation_id, count, timeout=180):
                 if row.get("operation_id") == operation_id and row.get("decision") in {"commit", "pending"}:
                     rows.append(row)
         if len({row.get("rid") for row in rows}) >= count:
-            return rows
+            if hold_pending:
+                pending = {
+                    row.get("rid") for row in rows
+                    if row.get("decision") == "pending" and row.get("snapshot_stage") == "decision"
+                }
+                if len(pending) >= count:
+                    return rows
+            else:
+                return rows
         time.sleep(.05)
     raise TimeoutError(f"timed out waiting for {count} {operation_id} decisions")
 
@@ -85,7 +93,7 @@ tx_operation = f"append-capacity-pair-{run_id}"
 procs_live, ready_live = wait_ready([1, 2], barrier_live, live_operation)
 if not ready_live:
     raise RuntimeError("main Req RIDs did not reach the submission barrier")
-live_pending = wait_decisions(live_operation, 2)
+live_pending = wait_decisions(live_operation, 2, hold_pending=True)
 if len({row.get("rid") for row in live_pending if row.get("decision") == "pending" and row.get("snapshot_stage") == "decision"}) != 2:
     raise RuntimeError("main Req holders did not both reach paused pending ownership")
 # Main RIDs remain paused, preserving their row and Mamba ownership. Admit the
