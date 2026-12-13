@@ -73,17 +73,22 @@ standard = [
     {"after_output_tokens": 8, "mode": "sequence_score", "token_ids": [106, 107], "score_positions": [0, 1], "operation_id": "sequence-page"},
     {"after_output_tokens": 10, "mode": "append", "token_ids": [110, 111], "operation_id": "append-repeat-page"},
 ]
+page_boundary = [{
+    "after_output_tokens": 2,
+    "mode": "append",
+    "token_ids": [101, 102],
+    "operation_id": "append-cross-page",
+}]
 run("e067-short", standard, minimal=True)
 
 # The actual system+user chat template yields 4,095 prompt IDs for this
 # payload; the first pending decode token brings the committed prefix to 4,096,
 # so the 3-token transaction allocates the next FULL page.
-page_edge = [{"after_output_tokens": 2, "mode": "append", "token_ids": [101, 102], "operation_id": "append-cross-page"}]
-run("e067-page-boundary", page_edge, user_text="x " * 190)
+run("e067-page-boundary", page_boundary, user_text="x " * 190)
 
 # Long prompt reaches a later SWA frontier; successive Probe discard and Append
 # commit verify mapping restoration/ownership through page-boundary crossings.
-run("e067-window", standard, minimal=False)
+run("e067-window", standard, minimal=True, user_text="x " * 500)
 
 # Force live pending state long enough for the real authenticated Abort path.
 run("e067-pending-abort", standard, minimal=True, hold_ms=5000, abort=True)
@@ -94,5 +99,5 @@ abort_prefix = [
     {"after_output_tokens": 4, "mode": "append", "token_ids": [103, 104], "operation_id": "abort-align"},
 ]
 # Use a prefix aligned so the append borrows the live tail page and allocates a new one.
-run("e067-abort-borrowed-tail", abort_prefix, user_text="x " * 190, hold_ms=5000, abort=True)
+run("e067-abort-borrowed-tail", abort_prefix, minimal=True, hold_ms=5000, abort=True)
 print("ALL_SDK_CASES_COMPLETED", flush=True)

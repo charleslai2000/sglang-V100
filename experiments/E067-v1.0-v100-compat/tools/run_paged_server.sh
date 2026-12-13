@@ -17,7 +17,7 @@ exec "$M01/tools/run_isolated.sh" -m sglang.launch_server \
   --model-path /var/tmp/lfm3 --trust-remote-code \
   --dtype float16 --attention-backend triton --sampling-backend pytorch \
   --host 127.0.0.1 --port "$PORT" \
-  --mem-fraction-static 0.82 --max-running-requests 2 \
+  --mem-fraction-static 0.82 --max-running-requests "${E067_MAX_RUNNING_REQUESTS:-2}" \
   --page-size 256 --context-length 36864 \
   --disable-overlap-schedule --disable-radix-cache \
   --enable-metrics --return-output-ids --return-input-ids \
