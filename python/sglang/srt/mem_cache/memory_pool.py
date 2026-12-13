@@ -389,8 +389,8 @@ class ReqToTokenPool:
     # 0 for a plain pool; the decode-flavored pool (DecodeReqToTokenPool) sets a
     # positive value. Declared here so callers can read it without getattr.
     pre_alloc_size: int = 0
-    # Rows kept out of ordinary Scheduler admission for synchronous transactional
-    # work. The transactions still allocate from this same native pool/allocator.
+    # Maximum concurrent synchronous transactions sharing this pool's ordinary
+    # free-row sequence. This is an ownership quota, not a physical row partition.
     transaction_reserved_rows: int = 0
     # Class default: some decode pools borrow another __init__ (see
     # DecodeReqToTokenPool) but inherit alloc_rows.
@@ -420,6 +420,8 @@ class ReqToTokenPool:
         self.transaction_reserved_rows = int(transaction_reserved_rows)
         if self.transaction_reserved_rows < 0:
             raise ValueError("transaction_reserved_rows must be non-negative")
+        self._transaction_capacity_in_use = 0
+        self._transaction_rows_in_use = 0
         # +1 padding row at index 0: cuda-graph padded batches default
         # req_pool_indices to 0, so dummy reads/writes land here harmlessly.
         self._alloc_size = size + self.transaction_reserved_rows + 1
@@ -442,9 +444,33 @@ class ReqToTokenPool:
     def available_size(self):
         return len(self.free_slots)
 
+    def claim_transaction_capacity(self) -> bool:
+        """Claim one of T concurrent transaction permits without a row partition."""
+        if self._transaction_capacity_in_use >= self.transaction_reserved_rows:
+            return False
+        self._transaction_capacity_in_use += 1
+        return True
+
+    def mark_transaction_row_acquired(self) -> None:
+        if self._transaction_rows_in_use >= self._transaction_capacity_in_use:
+            raise RuntimeError("transaction row acquired without a capacity claim")
+        self._transaction_rows_in_use += 1
+
+    def release_transaction_capacity(self, *, row_acquired: bool) -> None:
+        if self._transaction_capacity_in_use <= 0:
+            raise RuntimeError("transaction capacity released more than once")
+        if row_acquired:
+            if self._transaction_rows_in_use <= 0:
+                raise RuntimeError("transaction row ownership count underflow")
+            self._transaction_rows_in_use -= 1
+        self._transaction_capacity_in_use -= 1
+
     def schedulable_available_size(self):
-        """Free rows ordinary requests may consume, excluding reserved work rows."""
-        return max(0, self.available_size() - self.transaction_reserved_rows)
+        """Rows ordinary work may take, bounded by C and current row ownership."""
+        physical_used = self.size + self.transaction_reserved_rows - self.available_size()
+        ordinary_used = max(0, physical_used - self._transaction_rows_in_use)
+        ordinary_headroom = max(0, self.size - ordinary_used)
+        return min(self.available_size(), ordinary_headroom)
 
     def alloc(self, reqs: list[Req]) -> Optional[List[int]]:
         # Indices of reqs that already have a req_pool_idx and will reuse
@@ -495,6 +521,8 @@ class ReqToTokenPool:
         req.kv.req_pool_idx = None
 
     def clear(self):
+        if self._transaction_capacity_in_use or self._transaction_rows_in_use:
+            raise RuntimeError("cannot clear ReqToTokenPool with live Micro-Extend transactions")
         self.free_slots = list(range(1, self._alloc_size))
         # req_generation must stay monotonic: readers detect row reuse by
         # equality with a generation they stored, so zeroing it here can give a

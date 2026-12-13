@@ -168,6 +168,9 @@ class TemporaryKVReservation:
     _owned_mapping_snapshot: Optional[torch.Tensor] = None
     _owned_full_page_ids: Optional[tuple[int, ...]] = None
     _released: bool = False
+    _transaction_capacity_claimed: bool = False
+    _transaction_row_acquired: bool = False
+    _transaction_state_slots: Optional[torch.Tensor] = None
 
     @classmethod
     def begin(
@@ -199,19 +202,47 @@ class TemporaryKVReservation:
         if window_evicted_seqlens:
             temp_req.kv.window_evicted_seqlens = dict(window_evicted_seqlens)
         temp_req.kv.window_evict_floor = window_evict_floor
-        # Transactional Micro-Extend owns the pool's reserved rows; row
-        # admission never borrows or rewrites a live Req's row.
-        rows = storage.acquire([temp_req])
-        if rows is None:
-            raise RuntimeError("no spare ReqToTokenPool row for transactional EXTEND")
+        pool = storage.requests
+        if not pool.claim_transaction_capacity():
+            raise RuntimeError("Micro-Extend transaction capacity T is exhausted")
         reservation = cls(
             temp_req=temp_req,
-            row=int(rows[0]),
+            row=-1,
             storage=storage,
             state_sub_pool=state_sub_pool,
             _prefix=prefix_len,
             _planned_stop=planned_stop,
+            _transaction_capacity_claimed=True,
         )
+        try:
+            rows = storage.acquire([temp_req])
+            if rows is None:
+                raise RuntimeError("no free ReqToTokenPool row for transactional EXTEND")
+            reservation.row = int(rows[0])
+            pool.mark_transaction_row_acquired()
+            reservation._transaction_row_acquired = True
+            if temp_req.kv.mamba_pool_idx is not None:
+                reservation._transaction_state_slots = (
+                    temp_req.kv.mamba_pool_idx.detach().clone()
+                )
+            if temp_req.kv.mamba_ping_pong_track_buffer is not None:
+                track = temp_req.kv.mamba_ping_pong_track_buffer
+                valid_track_slots = track[track >= 0]
+                if valid_track_slots.numel():
+                    reservation._transaction_state_slots = (
+                        valid_track_slots.clone()
+                        if reservation._transaction_state_slots is None
+                        else torch.cat(
+                            (
+                                reservation._transaction_state_slots.reshape(-1),
+                                valid_track_slots.reshape(-1),
+                            )
+                        )
+                    )
+        except BaseException:
+            pool.release_transaction_capacity(row_acquired=False)
+            reservation._transaction_capacity_claimed = False
+            raise
         try:
             table = storage.requests.req_to_token
             allocator = _storage_allocator(storage)
@@ -366,6 +397,10 @@ class TemporaryKVReservation:
             self.storage.release_row(self.temp_req)
         except BaseException as exc:
             errors.append(exc)
+        try:
+            self._release_transaction_capacity()
+        except BaseException as exc:
+            errors.append(exc)
         if errors:
             raise ExceptionGroup("committed reservation cleanup failed", errors)
 
@@ -443,8 +478,21 @@ class TemporaryKVReservation:
                 self.storage.release_row(self.temp_req)
         except BaseException as exc:
             errors.append(exc)
+        try:
+            self._release_transaction_capacity()
+        except BaseException as exc:
+            errors.append(exc)
         if errors:
             raise ExceptionGroup("temporary KV reservation release failed", errors)
+
+    def _release_transaction_capacity(self) -> None:
+        if not self._transaction_capacity_claimed:
+            return
+        self.storage.requests.release_transaction_capacity(
+            row_acquired=self._transaction_row_acquired
+        )
+        self._transaction_capacity_claimed = False
+        self._transaction_row_acquired = False
 
     def _release_state(self, req) -> None:
         if req.kv.mamba_pool_idx is None:

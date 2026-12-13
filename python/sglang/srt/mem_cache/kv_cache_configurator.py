@@ -3430,8 +3430,16 @@ class KVCacheConfigurator:
         if self.mambaish_config is not None:
             ratio = self._calculate_mamba_ratio()
             transaction_rows = self._micro_extend_reserved_rows(max_num_reqs)
+            transaction_slots = transaction_rows * (
+                1
+                + get_mamba_tracking_slots(
+                    extra_buffer=get_exec().mamba.enable_mamba_extra_buffer,
+                    overlap=not get_schedule().disable_overlap_schedule,
+                    lazy=get_exec().mamba.enable_mamba_extra_buffer_lazy,
+                )
+            )
             mamba_cap = max(
-                0, (get_schedule().max_mamba_cache_size - transaction_rows) // ratio
+                0, (get_schedule().max_mamba_cache_size - transaction_slots) // ratio
             )
             if mamba_cap < max_num_reqs:
                 capped_by_mamba = True

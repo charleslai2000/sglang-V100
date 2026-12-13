@@ -4504,9 +4504,10 @@ class Scheduler(
         admitted_reqs: Sequence[Req] = (),
     ) -> int:
         pp_budget = get_parallel().pp_max_micro_batch_size - running_bs
-        # Rows available to ordinary requests: exclude the pre-reserved transaction
-        # rows, plus the rows counted requests already hold (a continuing chunk, a session borrow),
-        # minus the rows promised to beam members, both of running groups and of
+        # Count ordinary request occupancy (including paused requests holding rows)
+        # against C, while transaction rows are counted by the pool's owner ledger.
+        # Then account for rows already held by continuations/session borrowers,
+        # minus rows promised to beam members in both active and admitted batches.
         # leaders already admitted to the prefill being built.
         active_batch = running_batch or self.running_batch
         schedulable_rows = getattr(
@@ -4514,6 +4515,9 @@ class Scheduler(
             "schedulable_available_size",
             self.req_to_token_pool.available_size,
         )
+        # The pool's ownership ledger subtracts transaction-held rows from
+        # physical occupancy; paused/preparing/pending live requests remain in
+        # ordinary occupancy because only transaction reservations are tagged.
         row_budget = max(
             schedulable_rows()
             + num_held_rows
