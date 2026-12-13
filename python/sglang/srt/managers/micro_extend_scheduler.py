@@ -82,6 +82,24 @@ class MicroExtendResult:
     score_positions: Optional[list[int]] = None
 
 
+@dataclass
+class _PreparedMicroExtend:
+    req: object
+    step: object
+    operation: dict
+    tx: MicroExtendTransaction
+    temp_req: object
+    reservation: object
+    span: object
+    prefix: int
+    sampling_state_batch: object
+    pause_repetition_state: Optional[torch.Tensor]
+    formal_token_ids: tuple[int, ...]
+    sampling_params: dict
+    created_at: float
+    forward_completed_at: float = 0.0
+
+
 class MicroExtendReqList(KeyedReqList):
     """Paused requests: their AbortReq ends them through the normal retirer."""
 
@@ -161,11 +179,14 @@ class SchedulerMicroExtendExecutor:
     # -- scheduler hooks --
 
     def after_batch_result(self, batch) -> None:
-        """Run a request's due plan step after its Decode result is committed."""
-        if batch is None or not batch.reqs:
+        """Run due operations from one completed Decode boundary.
+
+        Requests are grouped only within this result; this hook never waits for
+        another scheduler iteration. Singletons retain the established path.
+        """
+        if batch is None or not batch.reqs or not batch.forward_mode.is_decode():
             return
-        if not batch.forward_mode.is_decode():
-            return
+        groups: dict[str, list[tuple[object, object]]] = {}
         for req in list(batch.reqs):
             runtime = getattr(req, "cognitive_runtime", None)
             if runtime is None or req.rid in self.pending:
@@ -173,12 +194,133 @@ class SchedulerMicroExtendExecutor:
             if req.finished() or not req.kv.holds_kv:
                 continue
             due = runtime.take_due_steps(len(req.output_ids))
-            if not due:
+            if due:
+                step = due[0]
+                groups.setdefault(self._operation_group(step), []).append((req, step))
+        for members in groups.values():
+            if len(members) == 1:
+                req, step = members[0]
+                try:
+                    self._run_step(req, step, batch)
+                except BaseException as exc:
+                    self._fail(req, exc)
+                continue
+            self._run_group(members, batch)
+
+    @staticmethod
+    def _operation_group(step) -> str:
+        if (
+            step.inject_error
+            or step.failure_point
+            or step.cancel_at
+            or step.cancel_after_ms is not None
+        ):
+            return f"isolated:{step.operation_id}"
+        if step.mode == MicroExtendMode.APPEND.value:
+            return "append"
+        if step.mode == MicroExtendMode.TRANSIENT_PROBE.value:
+            return "transient_probe"
+        if step.score_kind == "candidate":
+            return "candidate_score"
+        return "sequence_score"
+
+    def _operation_for_step(self, req, step) -> dict:
+        prefix = int(req.kv.kv_committed_len)
+        pending_count = len(req.origin_input_ids) + len(req.output_ids) - prefix
+        return {
+            "mode": (
+                MicroExtendMode.SEQUENCE_SCORE.value
+                if step.score_kind == "candidate"
+                else step.mode
+            ),
+            "step": step,
+            "token_ids": step.token_ids,
+            "score_positions": tuple(
+                prefix + pending_count + position for position in step.score_positions
+            ),
+            "candidate_token_ids": step.candidate_token_ids,
+            "operation_id": step.operation_id,
+            "failure_point": step.failure_point,
+            "cancel_at": step.cancel_at,
+            "cancel_after_ms": step.cancel_after_ms,
+        }
+
+    def _run_group(self, members, source_batch) -> None:
+        rows = []
+        for req, step in members:
+            runtime = req.cognitive_runtime
+            runtime.phase = CognitiveReqPhase.PAUSED_FOR_MICRO_EXTEND
+            runtime.pending_operation = step.operation_id
+            runtime.record(req, f"pause_decode:{step.operation_id}")
+            if step.cancel_at in {"paused", "prepare"}:
+                runtime.request_cancel(f"injected cancellation at {step.cancel_at}")
+            if step.cancel_at == "decode":
+                runtime.request_cancel("injected cancellation at decode")
+            runtime.phase = CognitiveReqPhase.MICRO_EXTEND_RUNNING
+            operation = self._operation_for_step(req, step)
+            if step.inject_error:
+                self._fail(req, RuntimeError("injected cognitive runtime operation failure"))
                 continue
             try:
-                self._run_step(req, due[0], batch)
+                operation["step"] = step
+                rows.append(self._begin_transaction(req, operation))
             except BaseException as exc:
                 self._fail(req, exc)
+        if not rows:
+            return
+        try:
+            outputs = self._prepare_group(rows)
+        except BaseException as exc:
+            for row in rows:
+                self._fail(row.req, exc)
+            return
+        for row, output in zip(rows, outputs):
+            if isinstance(output, BaseException):
+                try:
+                    self._release_prepared(row)
+                except BaseException as cleanup_error:
+                    output = ExceptionGroup(
+                        "Micro-Extend row readout and cleanup failed",
+                        [output, cleanup_error],
+                    )
+                self._fail(row.req, output)
+                continue
+            try:
+                if row.operation.get("failure_point") == "score_readout":
+                    raise RuntimeError("injected failure at Micro-Extend score readout")
+                if row.operation.get("cancel_at") == "readout":
+                    row.req.cognitive_runtime.request_cancel(
+                        "injected cancellation at Readout"
+                    )
+                    raise RuntimeError("injected cancellation at Readout")
+                transaction = PendingCognitiveTransaction(
+                    req=row.req,
+                    step=row.step,
+                    operation=row.operation,
+                    tx=row.tx,
+                    reservation=row.reservation,
+                    result=output["result"],
+                    span=row.span,
+                    prefix=row.prefix,
+                    created_at=output["created_at"],
+                    forward_completed_at=output["forward_completed_at"],
+                    input_logprobs=output["input_logprobs"],
+                    formal_token_ids=row.formal_token_ids,
+                    sampling_params=row.sampling_params,
+                    forward_batch=output["forward_batch"],
+                    sampling_state_batch=row.sampling_state_batch,
+                    pause_repetition_state=row.pause_repetition_state,
+                )
+                self._publish_pending(transaction, source_batch)
+            except BaseException as exc:
+                try:
+                    self._release_prepared(row)
+                except BaseException as cleanup_error:
+                    exc = ExceptionGroup(
+                        "Micro-Extend transaction setup and cleanup failed",
+                        [exc, cleanup_error],
+                    )
+                self._fail(row.req, exc)
 
     def resolve_pending(self) -> None:
         """Decide every pending transaction after AbortReq intake."""
@@ -229,27 +371,10 @@ class SchedulerMicroExtendExecutor:
             runtime.request_cancel("injected cancellation at decode")
         mode = MicroExtendMode(step.mode)
         runtime.phase = CognitiveReqPhase.MICRO_EXTEND_RUNNING
-        prefix = int(req.kv.kv_committed_len)
-        pending_count = len(req.origin_input_ids) + len(req.output_ids) - prefix
-        score_positions = tuple(
-            prefix + pending_count + position for position in step.score_positions
-        )
-        operation = {
-            "mode": (
-                MicroExtendMode.SEQUENCE_SCORE.value
-                if step.score_kind == "candidate"
-                else step.mode
-            ),
-            "token_ids": step.token_ids,
-            "score_positions": score_positions,
-            "candidate_token_ids": step.candidate_token_ids,
-            "operation_id": step.operation_id,
-            "failure_point": step.failure_point,
-            "cancel_at": step.cancel_at,
-            "cancel_after_ms": step.cancel_after_ms,
-        }
+        operation = self._operation_for_step(req, step)
         if step.inject_error:
             raise RuntimeError("injected cognitive runtime operation failure")
+        operation["step"] = step
         prepared = self._prepare(req, operation)
         transaction = PendingCognitiveTransaction(
             req=req,
@@ -262,14 +387,19 @@ class SchedulerMicroExtendExecutor:
             prefix=prepared["prefix"],
             created_at=prepared["created_at"],
             forward_completed_at=prepared["forward_completed_at"],
-            input_logprobs=prepared.get("input_logprobs"),
+            input_logprobs=prepared["input_logprobs"],
             formal_token_ids=tuple(int(t) for t in req.origin_input_ids)
             + tuple(int(t) for t in req.output_ids),
             sampling_params=self._sampling_snapshot(req),
             forward_batch=prepared["forward_batch"],
             sampling_state_batch=prepared["sampling_state_batch"],
-            pause_repetition_state=self._repetition_state(batch.sampling_info),
+            pause_repetition_state=prepared["pause_repetition_state"],
         )
+        self._publish_pending(transaction, batch)
+
+    def _publish_pending(self, transaction, source_batch) -> None:
+        req = transaction.req
+        runtime = req.cognitive_runtime
         self.pending[req.rid] = transaction
         self._capture(transaction, "pending")
         hold_ms = int(os.environ.get(_HOLD_ENV, "0"))
@@ -277,8 +407,8 @@ class SchedulerMicroExtendExecutor:
             time.monotonic() + hold_ms / 1000.0 if hold_ms else 0.0
         )
         runtime.phase = CognitiveReqPhase.PAUSED_FOR_MICRO_EXTEND
-        runtime.record(req, f"micro_extend_forward_complete:{step.operation_id}")
-        self._pause(req, batch)
+        runtime.record(req, f"micro_extend_forward_complete:{transaction.step.operation_id}")
+        self._pause(req, source_batch)
 
     def _prepare(self, req, operation: dict) -> dict:
         scheduler = self.scheduler
@@ -338,84 +468,326 @@ class SchedulerMicroExtendExecutor:
         if operation.get("failure_point") == "prepare":
             raise RuntimeError("injected failure at Micro-Extend prepare")
 
+        prepared = self._begin_transaction(req, operation)
+        try:
+            prepared.step = operation["step"]
+            prepared.sampling_state_batch = self._build_resume_batch(
+                req, stash_pending=False
+            )
+            prepared.pause_repetition_state = self._repetition_state(
+                prepared.sampling_state_batch.sampling_info
+            )
+            result = self._prepare_group([prepared])[0]
+            if isinstance(result, BaseException):
+                raise result
+            return {
+                "tx": prepared.tx,
+                "reservation": prepared.reservation,
+                "result": result["result"],
+                "forward_batch": result["forward_batch"],
+                "sampling_state_batch": prepared.sampling_state_batch,
+                "span": prepared.span,
+                "prefix": prepared.prefix,
+                "created_at": result["created_at"],
+                "forward_completed_at": result["forward_completed_at"],
+                "input_logprobs": result["input_logprobs"],
+                "pause_repetition_state": prepared.pause_repetition_state,
+            }
+        except BaseException:
+            self._release_prepared(prepared)
+            raise
+
+    def _begin_transaction(self, req, operation: dict) -> _PreparedMicroExtend:
+        """Acquire a per-Req reservation without preparing or forwarding a batch."""
+        scheduler = self.scheduler
+        allocator = scheduler.token_to_kv_pool_allocator
+        pool = scheduler.req_to_token_pool
+        runtime = req.cognitive_runtime
+        mode = MicroExtendMode(operation["mode"])
+        prefix = int(req.kv.kv_committed_len)
+        sampled = tuple(req.origin_input_ids) + tuple(req.output_ids)
+        if len(sampled) != prefix + 1:
+            raise RuntimeError(
+                f"request cursor mismatch: sampled={len(sampled)} committed={prefix}"
+            )
+        tx = MicroExtendTransaction.begin(
+            mode,
+            RequestTokenCursor(sampled, prefix),
+            append_token_ids=tuple(int(t) for t in operation.get("token_ids", ())),
+            score_positions=tuple(int(p) for p in operation.get("score_positions", ())),
+        )
+        raw_candidates = tuple(int(t) for t in operation.get("candidate_token_ids", ()))
+        if mode is MicroExtendMode.TRANSIENT_PROBE and (
+            not tx.forward_token_ids or not raw_candidates
+        ):
+            raise ValueError("Probe requires token_ids and candidate_token_ids")
+        if (
+            mode is MicroExtendMode.SEQUENCE_SCORE
+            and not raw_candidates
+            and not tx.score_positions
+        ):
+            raise ValueError("SequenceScore requires candidate_token_ids or score_positions")
+        span = tx.forward_span
+        if not span.length:
+            raise ValueError("Micro-Extend requires at least one uncached token")
+        runtime.raise_if_cancelled()
+        if operation.get("failure_point") == "prepare":
+            raise RuntimeError("injected failure at Micro-Extend prepare")
         raw_scores = mode is not MicroExtendMode.APPEND
         temp_req = self._build_temp_req(req, tx, raw_scores)
         storage = kv_storage_of(pool, allocator)
-        reservation = None
-        sampling_state_batch = None
-        tx.own(lambda: None)
+        reservation = TemporaryKVReservation.begin(
+            live_req=req,
+            temp_req=temp_req,
+            storage=storage,
+            state_sub_pool=pool.state_sub_pool,
+            prefix_len=span.start,
+            planned_stop=span.stop,
+            window_evicted_seqlens=self._claimed_window_cursors(req, span.stop),
+            window_evict_floor=req.kv.window_evict_floor,
+        )
+        tx.own(reservation.release)
+        return _PreparedMicroExtend(
+            req=req,
+            step=operation.get("step"),
+            operation=operation,
+            tx=tx,
+            temp_req=temp_req,
+            reservation=reservation,
+            span=span,
+            prefix=prefix,
+            sampling_state_batch=None,
+            pause_repetition_state=None,
+            formal_token_ids=sampled,
+            sampling_params=self._sampling_snapshot(req),
+            created_at=time.monotonic(),
+        )
+
+    def _release_prepared(self, prepared: _PreparedMicroExtend) -> None:
+        errors = []
         try:
-            reservation = TemporaryKVReservation.begin(
-                live_req=req,
-                temp_req=temp_req,
-                storage=storage,
-                state_sub_pool=pool.state_sub_pool,
-                prefix_len=span.start,
-                window_evicted_seqlens=self._claimed_window_cursors(req, span.stop),
-                window_evict_floor=req.kv.window_evict_floor,
-            )
-            tx.own(reservation.release)
-            batch = self._build_batch(temp_req)
-            sampling_state_batch = self._build_resume_batch(
-                req, stash_pending=False
-            )
+            if prepared.tx.state.name == "OPEN":
+                prepared.tx.discard()
+            else:
+                prepared.reservation.release()
+        except BaseException as exc:
+            errors.append(exc)
+        if prepared.sampling_state_batch is not None:
+            try:
+                self._release_sampling_state(prepared.sampling_state_batch)
+            except BaseException as exc:
+                errors.append(exc)
+            prepared.sampling_state_batch = None
+        if errors:
+            raise ExceptionGroup("Micro-Extend batch cleanup failed", errors)
+
+    def _prepare_group(self, prepared_rows: list[_PreparedMicroExtend]) -> list[dict]:
+        """Run one native ScheduleBatch Prepare and one GPU forward for rows."""
+        scheduler = self.scheduler
+        worker = scheduler.tp_worker
+        model_runner = worker.model_runner
+        batch = None
+        try:
+            batch = self._build_batch([row.temp_req for row in prepared_rows])
+            if batch.multimodal_inputs is None:
+                batch.multimodal_inputs = [None] * len(prepared_rows)
+            for row, req_pool_idx in zip(
+                prepared_rows, batch.req_pool_indices_cpu.tolist()
+            ):
+                if int(req_pool_idx) != row.reservation.row:
+                    raise RuntimeError(
+                        "prepared Req row changed: "
+                        f"{req_pool_idx} != {row.reservation.row}"
+                    )
+            for row in prepared_rows:
+                if row.sampling_state_batch is None:
+                    row.sampling_state_batch = self._build_resume_batch(
+                        row.req, stash_pending=False
+                    )
+                    row.pause_repetition_state = self._repetition_state(
+                        row.sampling_state_batch.sampling_info
+                    )
+            for temp_req, row in zip(batch.reqs, prepared_rows):
+                temp_req.tokenizer = row.req.tokenizer
+            batch.return_logprob = True
+            batch.top_logprobs_nums = [0] * len(prepared_rows)
+            batch.token_ids_logprobs = [None] * len(prepared_rows)
             self._release_sampling_state(batch)
-            batch.sampling_info = sampling_state_batch.sampling_info
+            batch.sampling_info = self._build_sampling_info(batch, prepared_rows)
             scheduler.resolve_forward_inputs(batch, scheduler.future_map)
-            reservation.adopt_suffix(batch.out_cache_loc, span)
-            if runtime.cancel_requested.is_set():
-                raise RuntimeError(runtime.cancel_reason or "request cancelled")
-            if operation.get("failure_point") == "forward":
-                raise RuntimeError("injected failure at Micro-Extend forward")
-            cancel_after_ms = operation.get("cancel_after_ms")
-            if cancel_after_ms is not None:
-                self._inject_cancel_after(req, cancel_after_ms)
-            started = time.monotonic()
+            row_starts = [0]
+            for extend_len in batch.extend_lens:
+                row_starts.append(row_starts[-1] + int(extend_len))
+            for index, row in enumerate(prepared_rows):
+                start = row_starts[index]
+                stop = row_starts[index + 1]
+                if stop - start != row.span.length:
+                    raise RuntimeError("native Extend row length differs from transaction span")
+                row.reservation.adopt_suffix(batch.out_cache_loc[start:stop], row.span)
+            for row in prepared_rows:
+                row.req.cognitive_runtime.raise_if_cancelled()
+                if row.operation.get("failure_point") in {"prepare", "forward"}:
+                    raise RuntimeError(
+                        f"injected cognitive runtime failure at {row.operation['failure_point']}"
+                    )
+                delay = row.operation.get("cancel_after_ms")
+                if delay is not None:
+                    self._inject_cancel_after(row.req, delay)
             from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 
             forward_batch = ForwardBatch.init_new(
                 batch, model_runner, return_hidden_states_before_norm=False
             )
+            started = time.monotonic()
             with scheduler._forward_isolation(batch, overlap=False):
-                # Keep all cognitive forwards out of the formal sampler. Append
-                # samples only after Commit; Probe/Score consume raw logits.
-                result = worker.forward_batch_generation(
-                    batch=None, forward_batch=forward_batch, is_verify=True
-                )
+                result = worker.forward_batch_generation(batch, is_verify=True)
             if result.copy_done is not None:
                 result.copy_done.synchronize()
             torch.cuda.synchronize(model_runner.device)
             completed = time.monotonic()
-            runtime.raise_if_cancelled()
-            return {
-                "tx": tx,
-                "reservation": reservation,
-                "result": result,
-                "forward_batch": forward_batch,
-                "sampling_state_batch": sampling_state_batch,
-                "span": span,
-                "prefix": prefix,
-                "created_at": started,
-                "forward_completed_at": completed,
-                "input_logprobs": self._span_logprobs(result),
-            }
+            for row in prepared_rows:
+                row.req.cognitive_runtime.raise_if_cancelled()
+            outputs = []
+            for index, row in enumerate(prepared_rows):
+                try:
+                    begin = int(forward_batch.extend_start_loc[index].item())
+                    end = begin + int(forward_batch.extend_seq_lens[index].item())
+                    row_result = self._slice_batch_result(result, begin, end, index)
+                    row_forward_batch = self._slice_forward_batch(
+                        forward_batch, batch, row, index
+                    )
+                    outputs.append({
+                        "tx": row.tx,
+                        "reservation": row.reservation,
+                        "result": row_result,
+                        "forward_batch": row_forward_batch,
+                        "sampling_state_batch": row.sampling_state_batch,
+                        "span": row.span,
+                        "prefix": row.prefix,
+                        "created_at": started,
+                        "forward_completed_at": completed,
+                        "input_logprobs": self._span_logprobs(row_result),
+                    })
+                except BaseException as exc:
+                    outputs.append(exc)
+            return outputs
         except BaseException:
-            cleanup_errors = []
-            if reservation is not None:
-                try:
-                    reservation.release()
-                except BaseException as exc:
-                    cleanup_errors.append(exc)
-            if sampling_state_batch is not None:
-                try:
-                    self._release_sampling_state(sampling_state_batch)
-                except BaseException as exc:
-                    cleanup_errors.append(exc)
-            if cleanup_errors:
-                raise ExceptionGroup(
-                    "Micro-Extend prepare cleanup failed", cleanup_errors
-                )
+            for row in prepared_rows:
+                self._release_prepared(row)
+                if row.sampling_state_batch is not None:
+                    row.sampling_state_batch.sampling_info.penalizer_orchestrator = None
+            self._release_sampling_state(batch)
+            if batch is not None:
+                for req in batch.reqs:
+                    if req.kv.mamba_cow_src_index is not None:
+                        req.kv.mamba_cow_src_index = None
+                    req.kv.mamba_needs_clear = False
             raise
+
+    @staticmethod
+    def _build_sampling_info(batch, prepared_rows):
+        """Build standard per-row sampler state from the final batch."""
+        from sglang.srt.sampling.sampling_batch_info import SamplingBatchInfo
+
+        info = SamplingBatchInfo.from_schedule_batch(batch, batch.model_config.vocab_size)
+        orchestrator = info.penalizer_orchestrator
+        for index, row in enumerate(prepared_rows):
+            history = tuple(int(token) for token in row.req.output_ids[:-1])
+            if orchestrator is None:
+                continue
+            for token_id in history:
+                token = int(token_id)
+                for kind, penalizer in orchestrator.penalizers.items():
+                    if not penalizer.is_prepared():
+                        continue
+                    name = kind.__name__
+                    if name == "BatchedRepetitionPenalizer":
+                        penalizer.cumulated_repetition_penalties[index, token] = (
+                            penalizer.repetition_penalties[index, 0]
+                        )
+                    elif name == "BatchedFrequencyPenalizer":
+                        penalizer.cumulated_frequency_penalties[index, token] += (
+                            penalizer.frequency_penalties[index, 0]
+                        )
+                    elif name == "BatchedPresencePenalizer":
+                        penalizer.cumulated_presence_penalties[index, token] = (
+                            penalizer.presence_penalties[index, 0]
+                        )
+                    elif name == "BatchedMinNewTokensPenalizer":
+                        penalizer.len_output_tokens[index] += 1
+        return info
+
+    @staticmethod
+    def _slice_forward_batch(forward_batch, batch, row, index):
+        import dataclasses
+
+        one = row.sampling_state_batch
+        updates = {
+            "sampling_info": one.sampling_info,
+            "batch_size": 1,
+            "req_pool_indices": batch.req_pool_indices[index : index + 1],
+            "req_pool_indices_cpu": batch.req_pool_indices_cpu[index : index + 1],
+            "seq_lens": batch.seq_lens[index : index + 1],
+            "seq_lens_cpu": batch.seq_lens_cpu[index : index + 1],
+            "orig_seq_lens": batch.orig_seq_lens[index : index + 1],
+            "positions": forward_batch.positions[
+                sum(batch.extend_lens[:index]) : sum(batch.extend_lens[: index + 1])
+            ],
+            "out_cache_loc": batch.out_cache_loc[
+                sum(batch.extend_lens[:index]) : sum(batch.extend_lens[: index + 1])
+            ],
+            "extend_seq_lens": forward_batch.extend_seq_lens[index : index + 1],
+            "extend_prefix_lens": forward_batch.extend_prefix_lens[index : index + 1],
+            "extend_start_loc": torch.zeros(
+                1,
+                dtype=forward_batch.extend_start_loc.dtype,
+                device=forward_batch.extend_start_loc.device,
+            ),
+            "extend_prefix_lens_cpu": [int(batch.prefix_lens[index])],
+            "extend_seq_lens_cpu": [int(batch.extend_lens[index])],
+            "extend_logprob_start_lens_cpu": [
+                int(forward_batch.extend_logprob_start_lens_cpu[index])
+            ],
+            "return_logprob": False,
+            "top_logprobs_nums": [0],
+            "token_ids_logprobs": [None],
+            "rids": [row.req.rid],
+        }
+        return dataclasses.replace(forward_batch, **updates)
+
+    @staticmethod
+    def _slice_batch_result(result, start: int, stop: int, row: int):
+        import dataclasses
+
+        from sglang.srt.layers.logits_processor import LogitsProcessorOutput
+
+        logits = result.logits_output
+        if not isinstance(logits, LogitsProcessorOutput):
+            raise RuntimeError("Micro-Extend expected LogitsProcessorOutput")
+        next_logits = logits.next_token_logits
+        if next_logits is not None and next_logits.shape[0] != 1:
+            next_logits = next_logits[row : row + 1]
+        input_values = logits.input_token_logprobs
+        if input_values is not None and input_values.numel() != stop - start:
+            input_values = input_values[start:stop]
+        values = {}
+        for field in dataclasses.fields(logits):
+            value = getattr(logits, field.name)
+            if field.name == "next_token_logits" and value is not None:
+                values[field.name] = next_logits
+            elif field.name == "next_token_logprobs" and value is not None:
+                values[field.name] = value[row : row + 1] if value.shape[0] != 1 else value
+            elif field.name == "input_token_logprobs" and value is not None:
+                values[field.name] = input_values
+            elif field.name in {
+                "input_top_logprobs_val",
+                "input_top_logprobs_idx",
+                "input_token_ids_logprobs_val",
+                "input_token_ids_logprobs_idx",
+            } and value is not None:
+                values[field.name] = value[row : row + 1]
+        sliced_logits = dataclasses.replace(logits, **values)
+        return dataclasses.replace(result, logits_output=sliced_logits)
 
     def _claimed_window_cursors(self, req, stop: int) -> dict[str, int]:
         """Window cursors that make the transaction's extend evict nothing.
@@ -468,6 +840,7 @@ class SchedulerMicroExtendExecutor:
             time_stats=None,
         )
         temp.refresh_fill_ids()
+        temp.tokenizer = req.tokenizer
         temp.prefix_len = tx.forward_span.start
         temp.extend_end = tx.forward_span.stop
         # Both modes request the span's causal token logprobs: Append needs
@@ -488,8 +861,14 @@ class SchedulerMicroExtendExecutor:
         from sglang.srt.managers.schedule_batch import ScheduleBatch
 
         scheduler = self.scheduler
+        reqs = temp_req if isinstance(temp_req, list) else [temp_req]
+        for req in reqs:
+            req.tokenizer = req.tokenizer or next(
+                (live.tokenizer for live in self.scheduler.running_reqs if live.rid == req.rid),
+                None,
+            )
         batch = ScheduleBatch.init_new(
-            reqs=[temp_req],
+            reqs=reqs,
             req_to_token_pool=scheduler.req_to_token_pool,
             token_to_kv_pool_allocator=scheduler.token_to_kv_pool_allocator,
             tree_cache=scheduler.tree_cache,
@@ -905,6 +1284,7 @@ class SchedulerMicroExtendExecutor:
         )
         if orchestrator is not None:
             orchestrator.release()
+            sampling_info.penalizer_orchestrator = None
 
     @staticmethod
     def _cumulate_penalty_tokens(
