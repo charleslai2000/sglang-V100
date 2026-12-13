@@ -193,7 +193,10 @@ class SchedulerMicroExtendExecutor:
                 continue
             if req.finished() or not req.kv.holds_kv:
                 continue
-            due = runtime.take_due_steps(len(req.output_ids))
+            # Do not consume the schedule step before any member of this boundary
+            # can hold its transaction row and state. A partial row-acquisition
+            # failure must not silently leave another RID's due operation behind.
+            due = runtime.due_steps(len(req.output_ids))
             if due:
                 step = due[0]
                 groups.setdefault(self._operation_group(step), []).append((req, step))
@@ -268,6 +271,14 @@ class SchedulerMicroExtendExecutor:
                 self._fail(req, exc)
         if not rows:
             return
+        # Advance only owners whose actual transaction row and state reservation
+        # succeeded. Failed RIDs are terminated by _fail and must not replay.
+        for row in rows:
+            claimed = row.req.cognitive_runtime.take_due_steps(len(row.req.output_ids))
+            if not claimed or claimed[0] is not row.step:
+                raise RuntimeError(
+                    f"due cognitive step changed while reserving {row.req.rid}"
+                )
         try:
             outputs = self._prepare_group(rows)
         except BaseException as exc:

@@ -123,6 +123,13 @@ class CognitiveRuntimeState:
             and output_token_count >= self.final_after_output_tokens
         )
 
+    def due_steps(self, output_token_count: int) -> list[CognitiveOperationStep]:
+        """Peek the one operation currently due; caller acknowledges on acquire."""
+        if self.next_step >= len(self.test_plan):
+            return []
+        step = self.test_plan[self.next_step]
+        return [step] if output_token_count >= step.after_output_tokens else []
+
     def take_due_steps(self, output_token_count: int) -> list[CognitiveOperationStep]:
         # A scheduler safe point may own exactly one in-flight temporary
         # reservation. Do not advance the plan past later operations before
