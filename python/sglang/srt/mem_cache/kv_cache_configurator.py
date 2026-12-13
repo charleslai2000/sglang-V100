@@ -3451,7 +3451,12 @@ class KVCacheConfigurator:
             # Existing ratio sizing covers its original other/cache ownership;
             # explicitly remove that share before reserving T complete temporary
             # working+tracking sets in the same native slot allocator.
-            other_slots = max(0, state_capacity - max_num_reqs * ratio)
+            other_slots = (
+                0
+                if get_memory().disable_radix_cache
+                or get_exec().mamba.decode_state_free_radix
+                else max(0, state_capacity - max_num_reqs * ratio)
+            )
             transaction_capacity_cap = max_live_requests_with_equal_transaction_quota(
                 state_capacity, slots_per_request, other_slots
             )
