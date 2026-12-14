@@ -30,7 +30,7 @@ if _ARM and _OUT and _TARGETS:
             except FileNotFoundError:
                 return None
             rids = [str(req.rid) for req in reqs]
-            if len(reqs) != 2 or set(rids) != targets:
+            if not set(rids).issubset(targets):
                 return None
             starts = [int(x) for x in forward_batch.extend_start_loc.detach().cpu().tolist()]
             lens = [int(x) for x in forward_batch.extend_seq_lens.detach().cpu().tolist()]
