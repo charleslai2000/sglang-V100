@@ -1,0 +1,122 @@
+{
+  "date": "2026-12-14",
+  "commit_under_test": "9082c591945dcb04e64203e205c7814753e94f24",
+  "host": "v100-svr1",
+  "model": "/var/tmp/lfm3",
+  "config": {
+    "dtype": "float16",
+    "page_size": 256,
+    "non_overlap": true,
+    "radix_disabled": true,
+    "pp_size": 1,
+    "static_memory_fraction": 0.82,
+    "max_running_requests": 2,
+    "max_mamba_cache_size": 4,
+    "strict_busy_mem_check": true
+  },
+  "operation_id_root_cause": "Singleton executor reserved and ran due step without consuming it; after Commit/Discard and Decode resume the same plan step remained due and executed again.",
+  "operation_id_fix": "After singleton reservation succeeds, consume and verify that exact due step once before running the single-row native prepare/forward path.",
+  "operation_id_fix_evidence": "evidence/e067-operation-id-fix-run1.json",
+  "same_req_decode": {
+    "evidence": "evidence/e067-commit-resumed-decode-fixrun3.json",
+    "forward_span": [4349, 4355],
+    "commit_length": 4355,
+    "decode_position": 4355,
+    "oracle_max_abs_delta": 0.0005095005035400391,
+    "oracle_tolerance": 0.02,
+    "pass": true
+  },
+  "lifecycle_smokes": {
+    "strict_busy": true,
+    "commit_then_decode": {
+      "rid": "e066-controller-de06baabae1c4e43bf6f08a079b96f12",
+      "result": "/data/tmp/e067-life-commit/result.json",
+      "finish_reason": "length",
+      "operation_id": "life-commit",
+      "pending_commit_release_snapshots": true
+    },
+    "discard_then_decode": {
+      "rid": "e066-controller-23cf379093c64b90b22f26aa218cf413",
+      "result": "/data/tmp/e067-life-discard/result.json",
+      "finish_reason": "length",
+      "operation_id": "life-discard",
+      "discard_cleanup_snapshots": true
+    },
+    "cancel_at_discard": {
+      "rid": "e066-controller-ea292035dde34ca99bc8f332848f360d",
+      "result": "/data/tmp/e067-life-cancel/result.json",
+      "finish_reason": "abort",
+      "operations": ["life-before-cancel", "life-cancel-probe"],
+      "cancel_cleanup_snapshots": true
+    },
+    "failure_at_append_commit": {
+      "rid": "e066-controller-47071a76b95e4eed82b16763e7bd6656",
+      "result": "/data/tmp/e067-life-failure/result.json",
+      "finish_reason": "abort",
+      "subsequent_operation_absent_from_result": true,
+      "failure_cleanup_snapshots": true
+    },
+    "rid_isolation": {
+      "discard_rid": "e066-controller-84323bf44ec640509f67e2013880ea04",
+      "commit_rid": "e066-controller-8da9c2a1189149d59619b66818c52a36",
+      "both_finished_length_with_their_own_operation_id": true
+    },
+    "abort_after_commit_attempt": {
+      "rid": "e066-controller-cf40f45c50bd463a9c15ea416bdd0d36",
+      "scenario": "abort_after_pending option configured but operation had already committed before abort was issued; this is not evidence of abort",
+      "finish_reason": "length"
+    }
+  },
+  "strict_idle_pool_metrics_after_smokes": {
+    "sglang:token_usage": 0.0,
+    "sglang:full_token_usage": 0.0,
+    "sglang:window_token_usage": 0.0,
+    "sglang:swa_token_usage": 0.0,
+    "sglang:mamba_usage": 0.0
+  },
+  "performance": {
+    "artifact": "/data/tmp/e067-perf-final1/perf-report.json",
+    "repeats": 3,
+    "completion_tokens_per_request": 32,
+    "per_mode_operation_counts": {
+      "pure_decode": 6,
+      "serial_micro_extend": 24,
+      "batched_micro_extend": 24
+    },
+    "measurements": {
+      "pure_decode": {
+        "pair_tps_each_repeat": [20.68, 19.8, 20.93],
+        "median_pair_tps": 20.683509183661965,
+        "median_request_tpot_ms": 50.25035854815806,
+        "request_latency_p95_s": 1.6497030099853873
+      },
+      "serial_micro_extend_all_four_operations": {
+        "pair_tps_each_repeat": [70.97, 73.14, 75.48],
+        "median_pair_tps": 73.13835817272343,
+        "median_request_tpot_ms": 54.75087643548426,
+        "request_latency_p95_s": 1.807450448977761
+      },
+      "opportunistic_batch_all_four_operations": {
+        "pair_tps_each_repeat": [141.99, 143.28, 144.86],
+        "median_pair_tps": 143.28476785086463,
+        "median_request_tpot_ms": 58.02832319468801,
+        "request_latency_p95_s": 2.037503252038732
+      }
+    },
+    "operation_forward_latency_ms_observed_from_transaction_telemetry": {
+      "count_includes_non_perf_lifecycle_smokes": 57,
+      "median": 47.226639988366514,
+      "p95": 58.70999995386228,
+      "warning": "not Probe-only P95 and not separated by mode; do not relabel as Probe P95"
+    },
+    "forced_plan_pairing": true,
+    "natural_trigger_batch_size_distribution": "not measured",
+    "forward_batch_size_distribution_during_perf": "not captured",
+    "performance_acceptance": "not complete; pair TPS and end-to-end TPOT are measured, but Probe-only P95 and actual batch-size histogram are missing"
+  },
+  "environment_limitations": {
+    "mamba_capacity_unit_collection": "FlashInfer SM70 module lacks trtllm_mxint4_block_scale_moe; dependency not upgraded",
+    "alternate_pytest_invocation": "pytest unavailable in runtime venv; system pytest collected incompatible installed modules; source-first test then hit same missing FlashInfer symbol"
+  },
+  "final_acceptance": "NOT ACCEPTED: natural workload batch-size distribution, Probe-only P95, complete lifecycle Abort isolation, and architecture white-box review/final candidate diffs remain outstanding"
+}
