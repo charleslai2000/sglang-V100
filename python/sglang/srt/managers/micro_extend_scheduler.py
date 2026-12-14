@@ -360,6 +360,7 @@ class SchedulerMicroExtendExecutor:
                 self.ready.pop(entry.req.rid, None)
                 self._ready_dispatch_metadata[(entry.req.rid, entry.step.operation_id)] = {
                     "_ready_wait_steps": entry.waited_decode_steps,
+                    "_ready_started_at": entry.ready_at_monotonic,
                     "_ready_wait_seconds": max(
                         0.0, time.monotonic() - entry.ready_at_monotonic
                     ),
@@ -2077,8 +2078,12 @@ class SchedulerMicroExtendExecutor:
                 "_ready_wait_seconds", 0.0
             ),
             "probe_end_to_end_ms": (
-                max(0.0, (now - transaction.created_at) * 1000.0)
-                + float(transaction.operation.get("_ready_wait_seconds", 0.0)) * 1000.0
+                max(
+                    0.0,
+                    (now - float(transaction.operation["_ready_started_at"])) * 1000.0,
+                )
+                if "_ready_started_at" in transaction.operation
+                else max(0.0, (now - transaction.created_at) * 1000.0)
             ),
             "execution_batch_size": transaction.operation.get(
                 "_execution_batch_size", 1

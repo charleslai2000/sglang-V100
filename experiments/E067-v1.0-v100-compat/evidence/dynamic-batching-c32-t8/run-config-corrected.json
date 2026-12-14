@@ -1,0 +1,16 @@
+{
+  "seed": 6732105,
+  "requests": 32,
+  "tokens_per_request": 256,
+  "probe_probability_per_output_token": 0.03125,
+  "expected_average_probe_interval_tokens": 32,
+  "transaction_capacity": 8,
+  "max_batch_size": 8,
+  "max_wait_decode_steps": 16,
+  "artificial_pending_hold_ms": 0,
+  "page_size": 256,
+  "overlap_schedule": false,
+  "radix_cache": false,
+  "model": "LFM3 local /var/tmp/lfm3",
+  "port": 31841
+}
