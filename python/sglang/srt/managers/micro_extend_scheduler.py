@@ -386,25 +386,38 @@ class SchedulerMicroExtendExecutor:
         if step.inject_error:
             raise RuntimeError("injected cognitive runtime operation failure")
         operation["step"] = step
-        prepared = self._prepare(req, operation)
+        prepared = self._begin_transaction(req, operation)
+        prepared.step = step
+        claimed = runtime.take_due_steps(len(req.output_ids))
+        if not claimed or claimed[0] is not step:
+            self._release_prepared(prepared)
+            raise RuntimeError(
+                f"due cognitive step changed while reserving {req.rid}"
+            )
+        try:
+            output = self._prepare_group([prepared])[0]
+            if isinstance(output, BaseException):
+                raise output
+        except BaseException:
+            self._release_prepared(prepared)
+            raise
         transaction = PendingCognitiveTransaction(
             req=req,
             step=step,
             operation=operation,
-            tx=prepared["tx"],
-            reservation=prepared["reservation"],
-            result=prepared["result"],
-            span=prepared["span"],
-            prefix=prepared["prefix"],
-            created_at=prepared["created_at"],
-            forward_completed_at=prepared["forward_completed_at"],
-            input_logprobs=prepared["input_logprobs"],
-            formal_token_ids=tuple(int(t) for t in req.origin_input_ids)
-            + tuple(int(t) for t in req.output_ids),
-            sampling_params=self._sampling_snapshot(req),
-            forward_batch=prepared["forward_batch"],
-            sampling_state_batch=prepared["sampling_state_batch"],
-            pause_repetition_state=prepared["pause_repetition_state"],
+            tx=prepared.tx,
+            reservation=prepared.reservation,
+            result=output["result"],
+            span=prepared.span,
+            prefix=prepared.prefix,
+            created_at=output["created_at"],
+            forward_completed_at=output["forward_completed_at"],
+            input_logprobs=output["input_logprobs"],
+            formal_token_ids=prepared.formal_token_ids,
+            sampling_params=prepared.sampling_params,
+            forward_batch=output["forward_batch"],
+            sampling_state_batch=prepared.sampling_state_batch,
+            pause_repetition_state=prepared.pause_repetition_state,
         )
         self._publish_pending(transaction, batch)
 
