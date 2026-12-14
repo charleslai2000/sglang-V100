@@ -63,13 +63,14 @@ for i in (1, 2):
              "candidate_token_ids": [104, 105], "operation_id": f"rid{i}-probe-{boundary}"}
             for boundary in range(phase, final_tokens, 32)
         ]
-    elif plan_mode == "batch_failure":
+    elif plan_mode in {"batch_failure", "batch_abort"}:
         rid_plan = [{"after_output_tokens": int(os.environ.get("E067_FAIL_TRIGGER", "2")), "mode": "transient_probe", "token_ids": [103],
                      "candidate_token_ids": [104, 105], "operation_id": f"rid{i}-probe",
-                     **({"failure_point": "score_readout"} if i == int(os.environ.get("E067_FAIL_RID", "1")) else {})}]
+                     **({"failure_point": "score_readout"} if plan_mode == "batch_failure" and i == int(os.environ.get("E067_FAIL_RID", "1")) else {})}]
     else:
         rid_plan = [dict(step, operation_id=step["operation_id"].replace("rid1-", f"rid{i}-")) for step in PLAN]
-    procs.append(start(i, plan=rid_plan, final_tokens=final_tokens, max_tokens=max_tokens))
+    abort_args = ("--abort-after-pending",) if plan_mode == "batch_abort" and i == int(os.environ.get("E067_FAIL_RID", "1")) else ()
+    procs.append(start(i, plan=rid_plan, final_tokens=final_tokens, max_tokens=max_tokens, extra_args=abort_args))
 deadline = time.monotonic() + 120
 ready_files = [OUTPUT / f"rid{i}.ready" for i in (1, 2)]
 while time.monotonic() < deadline and not all(p.exists() for p in ready_files):
@@ -98,7 +99,7 @@ for p in procs:
 if any(p.returncode for p in procs):
     raise SystemExit(1)
 plan_mode = os.environ.get("E067_PLAN_MODE", "four_ops")
-if plan_mode == "batch_failure":
+if plan_mode in {"batch_failure", "batch_abort"}:
     failure_index = int(os.environ.get("E067_FAIL_RID", "1"))
     results = [json.loads((OUTPUT / f"rid{i}.json").read_text()) for i in (1, 2)]
     failed = results[failure_index - 1]
