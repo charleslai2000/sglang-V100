@@ -32,7 +32,9 @@ if TARGET_RID_FILE and OUTPUT_FILE and ARM_FILE:
                 matches = [req for req in reqs if getattr(req, "rid", None) == wanted_rid]
                 if not matches or not forward_batch.forward_mode.is_decode():
                     return None
-                if len(matches[0].output_ids) < 260:
+                # The page-boundary append commits five tokens after the
+                # 255-token trigger. Require a subsequent normal Decode.
+                if len(matches[0].output_ids) < 261:
                     return None
                 if len(matches) != 1:
                     raise RuntimeError(f"expected one target Req, got {len(matches)}")

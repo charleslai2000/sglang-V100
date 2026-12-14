@@ -58,7 +58,7 @@ def main():
         str(RUN), str(SDK), "--base-url", f"http://127.0.0.1:{PORT}/v1",
         "--timeout", "1200", "--output", str(SDK_FILE), "--scenario", "success",
         "--rid-file", str(RID_FILE), "--plan-json", json.dumps(PLAN),
-        "--max-tokens", "256", "--final-after-output-tokens", "256",
+        "--max-tokens", "320", "--final-after-output-tokens", "320",
         "--user-text", PROMPT,
     ]
     RID_FILE.unlink(missing_ok=True)
