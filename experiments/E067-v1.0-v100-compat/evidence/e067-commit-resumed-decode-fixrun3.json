@@ -1,0 +1,78 @@
+{
+  "run": "e067-commit-resumed-decode-fixrun3",
+  "commit": "bbae28c02e1ceec4dab0571f5ed9db97df68d211",
+  "host": "v100-svr1",
+  "model": "/var/tmp/lfm3",
+  "dtype": "float16",
+  "page_size": 256,
+  "strict_busy_check": true,
+  "non_overlap": true,
+  "radix_disabled": true,
+  "pp_size": 1,
+  "rid": "e066-controller-86244c79c4414242bb81be73603a243b",
+  "operation_id": "e067-final-page-boundary-append",
+  "commit_forward_span": [
+    4349,
+    4355
+  ],
+  "committed_kv_len": 4355,
+  "normal_decode_same_rid": true,
+  "prompt_tokens": 4095,
+  "committed_output_tokens_at_decode": 261,
+  "decode_input_token": 39,
+  "decode_position": 4355,
+  "decode_seq_len": 4356,
+  "can_run_graph": true,
+  "teacher_forcing_oracle": {
+    "rid": "e066-controller-86244c79c4414242bb81be73603a243b",
+    "same_request_commit_then_decode": true,
+    "forward_observer": "ForwardObserver.after_forward",
+    "forward_mode": "2",
+    "can_run_graph": true,
+    "transaction_forward_span": [
+      4349,
+      4355
+    ],
+    "prompt_tokens": 4095,
+    "committed_output_tokens_at_observation": 261,
+    "exact_decode_history_tokens": 4356,
+    "decode_input_pending_token_id": 39,
+    "argmax_scored_next_token_id": 1275,
+    "decode_position": 4355,
+    "decode_seq_len": 4356,
+    "native_raw_logits_shape": [
+      1,
+      128000
+    ],
+    "teacher_forcing_chunk_size": 256,
+    "sampling_parameters": {
+      "temperature": 0,
+      "top_k": 1,
+      "top_p": 1,
+      "repetition_penalty": 1.0,
+      "logit_bias": {},
+      "grammar": null
+    },
+    "native_decode_argmax_token_logprob": -1.9798651933670044,
+    "teacher_forcing_argmax_token_logprob": -1.9793556928634644,
+    "absolute_logprob_delta": 0.0005095005035400391,
+    "native_decode_argmax_token_id": 1275,
+    "teacher_forcing_argmax_token_id": 1275,
+    "argmax_matches": true,
+    "tolerance": 0.02,
+    "pass": true,
+    "capture_file": "/data/tmp/e067-commit-resumed-decode-fixrun3/decode-capture.json"
+  },
+  "oracle_artifact": "/data/tmp/e067-commit-resumed-decode-fixrun3/decode-oracle.json",
+  "capture_artifact": "/data/tmp/e067-commit-resumed-decode-fixrun3/decode-capture.json",
+  "sdk_artifact": "/data/tmp/e067-commit-resumed-decode-fixrun3/sdk-result.json",
+  "idle_metrics": [
+    "sglang:token_usage{engine_type=\"unified\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"} 0.0",
+    "sglang:full_token_usage{engine_type=\"unified\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"} 0.0",
+    "sglang:window_token_usage{engine_type=\"unified\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\",window=\"window_255\"} 0.0",
+    "sglang:swa_token_usage{engine_type=\"unified\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"} 0.0",
+    "sglang:mamba_usage{engine_type=\"unified\",model_name=\"/var/tmp/lfm3\",moe_ep_rank=\"0\",pp_rank=\"0\",tp_rank=\"0\"} 0.0"
+  ],
+  "idle_pool_usage_zero": true,
+  "conclusion": "same RID Commit then real normal Decode and teacher-forcing parity passed; does not establish batch lifecycle matrix or performance acceptance"
+}
