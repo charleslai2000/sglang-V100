@@ -143,13 +143,14 @@ def run_case(args, root, mode, repeat, phases):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--capacity", type=int, choices=(8, 32), required=True)
+    p.add_argument("--capacity", type=int, choices=(2, 8, 32), required=True)
     p.add_argument("--pattern", choices=("sync", "stagger"), required=True)
     p.add_argument("--mode", choices=("A_decode", "B_batch1", "C_batch"), required=True)
     p.add_argument("--port", type=int, default=31777)
     p.add_argument("--tokens", type=int, default=64)
     p.add_argument("--repeats", type=int, default=3)
     p.add_argument("--max-batch-size", type=int, default=8)
+    p.add_argument("--max-mamba-cache-size", type=int, required=True)
     p.add_argument("--output", required=True)
     p.add_argument("--tx", required=True)
     p.add_argument("--capture", required=True)
@@ -217,8 +218,9 @@ def main():
         "workload": "synthetic controlled workload; not production traffic",
         "host": "v100-svr1", "capacity": args.capacity, "pattern": args.pattern,
         "tokens_per_request": args.tokens, "repeats": args.repeats,
-        "configuration": {"page_size": 256, "dtype": "float16", "non_overlap": True, "radix_disabled": True, "pp_size": 1, "strict_busy": True, "max_running_requests": args.capacity, "max_mamba_cache_size": 2 * args.capacity},
+        "configuration": {"page_size": 256, "dtype": "float16", "non_overlap": True, "radix_disabled": True, "pp_size": 1, "strict_busy": True, "max_running_requests": args.capacity, "max_mamba_cache_size": args.max_mamba_cache_size},
         "configured_micro_extend_max_batch_size": 0 if args.mode == "A_decode" else (1 if args.mode == "B_batch1" else args.max_batch_size),
+        "rid_identity_prefix": f"e067-cap{args.capacity}-{args.mode}-",
         "batch_size_control": "All requests launch concurrently. B and C require separate identical server runs with SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE=1 and the chosen max batch size, respectively; pass --mode B_batch1/C_batch and preserve the same capacity/pattern/repeats.",
         "timing_includes": "client wall time including prompt prefill, request submit/wait, decode, transaction orchestration and serialization",
         "probe_count": len(probes),
