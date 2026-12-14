@@ -3428,12 +3428,7 @@ class KVCacheConfigurator:
 
         capped_by_mamba = False
         if self.mambaish_config is not None:
-            from sglang.srt.mem_cache.allocation_sizing import (
-                max_live_requests_with_equal_transaction_quota,
-            )
-
             ratio = self._calculate_mamba_ratio()
-            transaction_rows = self._micro_extend_reserved_rows(max_num_reqs)
             # A fresh live request and a transaction each acquire one working
             # state slot plus the configured tracking slots. COW retains the
             # source live slot as part of C; it does not add another transaction
@@ -3457,17 +3452,27 @@ class KVCacheConfigurator:
                 or get_exec().mamba.decode_state_free_radix
                 else max(0, state_capacity - max_num_reqs * ratio)
             )
-            transaction_capacity_cap = max_live_requests_with_equal_transaction_quota(
-                state_capacity, slots_per_request, other_slots
+            transaction_reservation_enabled = (
+                self._micro_extend_reserved_rows(max_num_reqs) > 0
             )
-            mamba_cap = min(
-                transaction_capacity_cap,
-                max(
+            # Evaluate transaction headroom against each candidate concurrency.
+            # In particular, T=C must use the final feasible C, not the larger
+            # pre-Mamba estimate that is about to be clipped below. With T=0
+            # this reduces to the native live-request ratio calculation.
+            mamba_cap = 0
+            for candidate in range(max_num_reqs, 0, -1):
+                transaction_rows = (
+                    self._micro_extend_reserved_rows(candidate)
+                    if transaction_reservation_enabled
+                    else 0
+                )
+                if candidate <= max(
                     0,
                     (state_capacity - other_slots - transaction_rows * slots_per_request)
                     // ratio,
-                ),
-            )
+                ):
+                    mamba_cap = candidate
+                    break
             if mamba_cap < max_num_reqs:
                 capped_by_mamba = True
                 logger.warning(

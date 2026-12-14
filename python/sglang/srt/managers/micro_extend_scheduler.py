@@ -187,6 +187,14 @@ class SchedulerMicroExtendExecutor:
         if batch is None or not batch.reqs or not batch.forward_mode.is_decode():
             return
         groups: dict[str, list[tuple[object, object]]] = {}
+        from sglang.srt.environ import envs
+
+        configured_max_batch_size = envs.SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE.get()
+        max_batch_size = (
+            len(batch.reqs)
+            if configured_max_batch_size <= 0
+            else max(1, configured_max_batch_size)
+        )
         for req in list(batch.reqs):
             runtime = getattr(req, "cognitive_runtime", None)
             if runtime is None or req.rid in self.pending:
@@ -201,14 +209,16 @@ class SchedulerMicroExtendExecutor:
                 step = due[0]
                 groups.setdefault(self._operation_group(step), []).append((req, step))
         for members in groups.values():
-            if len(members) == 1:
-                req, step = members[0]
-                try:
-                    self._run_step(req, step, batch)
-                except BaseException as exc:
-                    self._fail(req, exc)
-                continue
-            self._run_group(members, batch)
+            for offset in range(0, len(members), max_batch_size):
+                group = members[offset : offset + max_batch_size]
+                if len(group) == 1:
+                    req, step = group[0]
+                    try:
+                        self._run_step(req, step, batch)
+                    except BaseException as exc:
+                        self._fail(req, exc)
+                    continue
+                self._run_group(group, batch)
 
     @staticmethod
     def _operation_group(step) -> str:
@@ -884,6 +894,7 @@ class SchedulerMicroExtendExecutor:
         # them for the teacher-forcing oracle, Probe/Score read them directly.
         temp.return_logprob = True
         temp.logprob_start_len = tx.forward_span.start
+        temp._micro_extend_transaction = True
         temp.multimodal_inputs = None
         temp.input_embeds = None
         temp.positional_embed_overrides = None

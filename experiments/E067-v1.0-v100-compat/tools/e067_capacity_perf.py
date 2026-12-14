@@ -53,13 +53,10 @@ def run_case(args, root, mode, repeat, phases):
     targets_path = Path(args.targets)
     arm_path = Path(args.arm)
     capture_path = Path(args.capture)
-    target_rids = [f"e067-cap{args.capacity}-C_{args.pattern}-r{repeat}-rid{i}" for i in range(1, args.capacity + 1)]
+    target_rids = [f"e067-cap{args.capacity}-{args.mode}-r{repeat}-rid{i}" for i in range(1, args.capacity + 1)]
     targets_path.write_text("\n".join(target_rids) + "\n")
     capture_path.unlink(missing_ok=True)
-    if mode == f"C_{args.pattern}":
-        arm_path.touch()
-    else:
-        arm_path.unlink(missing_ok=True)
+    arm_path.touch()
 
     procs = []
     start = time.perf_counter()
@@ -69,12 +66,6 @@ def run_case(args, root, mode, repeat, phases):
         cmd = request_command(args, mode, repeat, rid, phase, output)
         proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs.append((rid, phase, output, proc, time.perf_counter()))
-        if mode == "B_serial":
-            stdout, _ = proc.communicate(timeout=900)
-            if proc.returncode:
-                raise RuntimeError(f"{mode} RID {rid} failed: {stdout[-3000:]}")
-            procs[-1] = (rid, phase, output, None, procs[-1][4])
-
     requests = []
     for rid, phase, output, proc, request_start in procs:
         if proc is not None:
@@ -99,7 +90,7 @@ def run_case(args, root, mode, repeat, phases):
             "usage_consistent": data.get("usage_consistent_with_response_token_ids"),
         })
     forwards = []
-    if mode == f"C_{args.pattern}" and capture_path.exists():
+    if capture_path.exists():
         forwards = [json.loads(line) for line in capture_path.read_text().splitlines() if line.strip()]
     expected_targets = set(target_rids)
     if any(not set(row.get("rids", [])).issubset(expected_targets) for row in forwards):
@@ -115,7 +106,17 @@ def run_case(args, root, mode, repeat, phases):
         "wall_s": wall,
         "paired_output_tps": sum(x["output_tokens"] for x in requests) / wall,
         "observer_forward_count": len(forwards),
-        "forward_batch_sizes": {str(n): sum(int(x["batch_size"]) == n for x in forwards) for n in sorted({int(x["batch_size"]) for x in forwards})},
+        "forward_kind_counts": {
+            kind: sum(x.get("forward_kind") == kind for x in forwards)
+            for kind in sorted({x.get("forward_kind", "unknown") for x in forwards})
+        },
+        "forward_batch_sizes": {
+            kind: {
+                str(n): sum(x.get("forward_kind") == kind and int(x["batch_size"]) == n for x in forwards)
+                for n in sorted({int(x["batch_size"]) for x in forwards if x.get("forward_kind") == kind})
+            }
+            for kind in sorted({x.get("forward_kind", "unknown") for x in forwards})
+        },
         "forwards": forwards,
     }
 
@@ -124,9 +125,11 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--capacity", type=int, choices=(8, 32), required=True)
     p.add_argument("--pattern", choices=("sync", "stagger"), required=True)
+    p.add_argument("--mode", choices=("A_decode", "B_batch1", "C_batch"), required=True)
     p.add_argument("--port", type=int, default=31777)
     p.add_argument("--tokens", type=int, default=64)
     p.add_argument("--repeats", type=int, default=3)
+    p.add_argument("--max-batch-size", type=int, default=8)
     p.add_argument("--output", required=True)
     p.add_argument("--tx", required=True)
     p.add_argument("--capture", required=True)
@@ -142,8 +145,7 @@ def main():
         else:
             # Spread arrivals across the decode window; intentionally synthetic.
             phases = [4 + ((i * 7 + repeat * 3) % 28) for i in range(args.capacity)]
-        for mode in ("A_decode", "B_serial", f"C_{args.pattern}"):
-            rows.append(run_case(args, root / f"repeat{repeat}-{mode}", mode, repeat, phases))
+        rows.append(run_case(args, root / f"repeat{repeat}-{args.mode}", args.mode, repeat, phases))
     tx_path = Path(args.tx)
     tx_rows = [json.loads(line) for line in tx_path.read_text().splitlines() if line.strip()] if tx_path.exists() else []
     terminal = {}
@@ -151,8 +153,23 @@ def main():
         if event.get("decision") == "discard" and event.get("snapshot_stage") == "after_cleanup":
             terminal[(event.get("rid"), event.get("operation_id"))] = event
     probes = [x for x in terminal.values() if x.get("mode") == "transient_probe"]
+    probe_latency_by_mode = {}
+    for event in probes:
+        rid = str(event.get("rid", ""))
+        mode = "A_decode" if "A_decode" in rid else "B_batch1" if "B_batch1" in rid else f"C_{args.pattern}" if f"C_{args.pattern}" in rid else "unclassified"
+        bucket = probe_latency_by_mode.setdefault(mode, {"per_rid": {}, "operation_latency_ms": [], "forward_latency_ms": []})
+        rid_bucket = bucket["per_rid"].setdefault(rid, {"operation_latency_ms": [], "forward_latency_ms": []})
+        for key in ("operation_latency_ms", "forward_latency_ms"):
+            value = event.get(key)
+            if value is not None:
+                bucket[key].append(float(value))
+                rid_bucket[key].append(float(value))
+    for bucket in probe_latency_by_mode.values():
+        for values in bucket["per_rid"].values():
+            values["operation_latency_ms_median"] = statistics.median(values["operation_latency_ms"]) if values["operation_latency_ms"] else None
+            values["forward_latency_ms_median"] = statistics.median(values["forward_latency_ms"]) if values["forward_latency_ms"] else None
     summary = {}
-    for mode in ("A_decode", "B_serial", f"C_{args.pattern}"):
+    for mode in (args.mode,):
         group = [x for x in rows if x["mode"] == mode]
         reqs = [r for row in group for r in row["requests"]]
         summary[mode] = {
@@ -168,12 +185,13 @@ def main():
         "host": "v100-svr1", "capacity": args.capacity, "pattern": args.pattern,
         "tokens_per_request": args.tokens, "repeats": args.repeats,
         "configuration": {"page_size": 256, "dtype": "float16", "non_overlap": True, "radix_disabled": True, "pp_size": 1, "strict_busy": True, "max_running_requests": args.capacity, "max_mamba_cache_size": 2 * args.capacity},
-        "B_definition": "same request/operation plans submitted serially, transaction batch size naturally 1",
-        "C_definition": f"same plans submitted concurrently; {args.pattern} trigger schedule; opportunistic grouping at one Decode boundary",
+        "configured_micro_extend_max_batch_size": 0 if args.mode == "A_decode" else (1 if args.mode == "B_batch1" else args.max_batch_size),
+        "batch_size_control": "All requests launch concurrently. B and C require separate identical server runs with SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE=1 and the chosen max batch size, respectively; pass --mode B_batch1/C_batch and preserve the same capacity/pattern/repeats.",
         "timing_includes": "client wall time including prompt prefill, request submit/wait, decode, transaction orchestration and serialization",
         "probe_count": len(probes),
         "probe_forward_ms_median": statistics.median([x["forward_latency_ms"] for x in probes]) if probes else None,
         "probe_operation_ms_p95": sorted([x["operation_latency_ms"] for x in probes])[max(0, math.ceil(.95 * len(probes)) - 1)] if probes else None,
+        "probe_latency_by_mode_and_rid": probe_latency_by_mode,
         "summary": summary, "rows": rows,
         "raw_transaction_log": str(tx_path), "raw_forward_capture": args.capture,
     }

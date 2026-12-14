@@ -32,7 +32,18 @@ if _ARM and _OUT and _TARGETS:
                     decode_targets = set()
                 for req in reqs:
                     rid = str(req.rid)
-                    if rid not in decode_targets or rid in _decode_captured:
+                    runtime = getattr(req, "cognitive_runtime", None)
+                    # Capture only a resumed native Decode, after a transaction
+                    # reached its terminal decision. Initial Decode is not
+                    # recovery evidence; completed/aborted requests are excluded.
+                    if (
+                        rid not in decode_targets
+                        or rid in _decode_captured
+                        or runtime is None
+                        or runtime.operation_seq < 1
+                        or runtime.phase.name != "DECODE"
+                        or req.finished()
+                    ):
                         continue
                     logits = logits_output.next_token_logits
                     if logits is None:
@@ -81,6 +92,11 @@ if _ARM and _OUT and _TARGETS:
                 "forward_mode": str(forward_batch.forward_mode),
                 "can_run_graph": bool(can_run_graph),
                 "batch_size": len(reqs),
+                "forward_kind": (
+                    "transaction"
+                    if all(getattr(req, "_micro_extend_transaction", False) for req in reqs)
+                    else "ordinary_or_mixed"
+                ),
                 "rids": rids,
                 "transaction_req_rows": [int(x) for x in batch.req_pool_indices_cpu.tolist()],
                 "transaction_mamba_slots": [
