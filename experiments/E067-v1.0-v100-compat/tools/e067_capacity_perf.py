@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Capacity-scaled synthetic A/B/C Micro-Extend performance runs.
+
+A: ordinary Decode; B: same two Probe operations submitted serially; C: all
+RIDs submitted concurrently, with either synchronized or phase-staggered plans.
+This is a controlled synthetic workload, not production traffic.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import statistics
+import subprocess
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+RUNNER = ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"
+SDK = ROOT / "experiments/E068-e066-v1-migration/tools/run_e068_sdk.py"
+PLAIN = ROOT / "experiments/E067-v1.0-v100-compat/tools/e067_plain_decode_client.py"
+
+
+def operation_plan(rid: int, trigger: int, tokens: int) -> list[dict]:
+    return [
+        {
+            "after_output_tokens": at,
+            "mode": "transient_probe",
+            "token_ids": [103],
+            "candidate_token_ids": [104, 105],
+            "operation_id": f"cap{rid}-probe-{at}",
+        }
+        for at in range(trigger, tokens, 32)
+    ]
+
+
+def request_command(args, mode, repeat, rid, phase, output):
+    rid_name = f"e067-cap{args.capacity}-{mode}-r{repeat}-rid{rid}"
+    common = ["--base-url", f"http://127.0.0.1:{args.port}/v1", "--timeout", "600", "--output", str(output)]
+    if mode == "A_decode":
+        return [str(RUNNER), str(PLAIN), *common, "--tokens", str(args.tokens)]
+    plan = operation_plan(rid, phase, args.tokens)
+    return [
+        str(RUNNER), str(SDK), *common, "--scenario", "success", "--plan-json", json.dumps(plan),
+        "--max-tokens", str(args.tokens), "--final-after-output-tokens", str(args.tokens),
+        "--minimal-prompt", "--rid", rid_name,
+    ]
+
+
+def run_case(args, root, mode, repeat, phases):
+    root.mkdir(parents=True, exist_ok=True)
+    targets_path = Path(args.targets)
+    arm_path = Path(args.arm)
+    capture_path = Path(args.capture)
+    target_rids = [f"e067-cap{args.capacity}-C_{args.pattern}-r{repeat}-rid{i}" for i in range(1, args.capacity + 1)]
+    targets_path.write_text("\n".join(target_rids) + "\n")
+    capture_path.unlink(missing_ok=True)
+    if mode == f"C_{args.pattern}":
+        arm_path.touch()
+    else:
+        arm_path.unlink(missing_ok=True)
+
+    procs = []
+    start = time.perf_counter()
+    for rid in range(1, args.capacity + 1):
+        phase = phases[rid - 1]
+        output = root / f"rid{rid}.json"
+        cmd = request_command(args, mode, repeat, rid, phase, output)
+        proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        procs.append((rid, phase, output, proc, time.perf_counter()))
+        if mode == "B_serial":
+            stdout, _ = proc.communicate(timeout=900)
+            if proc.returncode:
+                raise RuntimeError(f"{mode} RID {rid} failed: {stdout[-3000:]}")
+            procs[-1] = (rid, phase, output, None, procs[-1][4])
+
+    requests = []
+    for rid, phase, output, proc, request_start in procs:
+        if proc is not None:
+            stdout, _ = proc.communicate(timeout=900)
+            if proc.returncode:
+                raise RuntimeError(f"{mode} RID {rid} failed: {stdout[-3000:]}")
+        data = json.loads(output.read_text())
+        tokens = data.get("response_token_ids") or []
+        if data.get("finish_reason") != "length" or len(tokens) != args.tokens:
+            raise RuntimeError(f"incomplete response {mode} RID {rid}: {data.get('finish_reason')} {len(tokens)}")
+        expected = [x["operation_id"] for x in operation_plan(rid, phase, args.tokens)]
+        actual = [x.get("operation_id") for x in (data.get("cognitive_operation_results") or [])]
+        if mode != "A_decode" and actual != expected:
+            raise RuntimeError(f"operation mapping mismatch RID {rid}: expected {expected}, got {actual}")
+        requests.append({
+            "rid_index": rid,
+            "elapsed_s": time.perf_counter() - request_start,
+            "output_tokens": len(tokens),
+            "finish_reason": data.get("finish_reason"),
+            "operation_ids": actual,
+            "operation_count": len(actual),
+            "usage_consistent": data.get("usage_consistent_with_response_token_ids"),
+        })
+    forwards = []
+    if mode == f"C_{args.pattern}" and capture_path.exists():
+        forwards = [json.loads(line) for line in capture_path.read_text().splitlines() if line.strip()]
+    expected_targets = set(target_rids)
+    if any(not set(row.get("rids", [])).issubset(expected_targets) for row in forwards):
+        raise RuntimeError("ForwardObserver captured unrelated RIDs")
+    wall = time.perf_counter() - start
+    return {
+        "repeat": repeat,
+        "mode": mode,
+        "phase_by_rid": phases if mode != "A_decode" else None,
+        "requests": requests,
+        "completed_operation_count": sum(x["operation_count"] for x in requests),
+        "completed_output_tokens": sum(x["output_tokens"] for x in requests),
+        "wall_s": wall,
+        "paired_output_tps": sum(x["output_tokens"] for x in requests) / wall,
+        "observer_forward_count": len(forwards),
+        "forward_batch_sizes": {str(n): sum(int(x["batch_size"]) == n for x in forwards) for n in sorted({int(x["batch_size"]) for x in forwards})},
+        "forwards": forwards,
+    }
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--capacity", type=int, choices=(8, 32), required=True)
+    p.add_argument("--pattern", choices=("sync", "stagger"), required=True)
+    p.add_argument("--port", type=int, default=31777)
+    p.add_argument("--tokens", type=int, default=64)
+    p.add_argument("--repeats", type=int, default=3)
+    p.add_argument("--output", required=True)
+    p.add_argument("--tx", required=True)
+    p.add_argument("--capture", required=True)
+    p.add_argument("--targets", required=True)
+    p.add_argument("--arm", required=True)
+    args = p.parse_args()
+    root = Path(args.output)
+    root.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for repeat in range(args.repeats):
+        if args.pattern == "sync":
+            phases = [8] * args.capacity
+        else:
+            # Spread arrivals across the decode window; intentionally synthetic.
+            phases = [4 + ((i * 7 + repeat * 3) % 28) for i in range(args.capacity)]
+        for mode in ("A_decode", "B_serial", f"C_{args.pattern}"):
+            rows.append(run_case(args, root / f"repeat{repeat}-{mode}", mode, repeat, phases))
+    tx_path = Path(args.tx)
+    tx_rows = [json.loads(line) for line in tx_path.read_text().splitlines() if line.strip()] if tx_path.exists() else []
+    terminal = {}
+    for event in tx_rows:
+        if event.get("decision") == "discard" and event.get("snapshot_stage") == "after_cleanup":
+            terminal[(event.get("rid"), event.get("operation_id"))] = event
+    probes = [x for x in terminal.values() if x.get("mode") == "transient_probe"]
+    summary = {}
+    for mode in ("A_decode", "B_serial", f"C_{args.pattern}"):
+        group = [x for x in rows if x["mode"] == mode]
+        reqs = [r for row in group for r in row["requests"]]
+        summary[mode] = {
+            "median_paired_output_tps": statistics.median(x["paired_output_tps"] for x in group),
+            "median_request_tpot_ms": statistics.median(r["elapsed_s"] * 1000 / max(r["output_tokens"] - 1, 1) for r in reqs),
+            "completed_operation_count": sum(x["completed_operation_count"] for x in group),
+            "completed_output_tokens": sum(x["completed_output_tokens"] for x in group),
+            "observer_forwards": sum(x["observer_forward_count"] for x in group),
+            "batch_size_histogram": {str(n): sum(int(k) == n for row in group for k, v in row["forward_batch_sizes"].items() for _ in range(v)) for n in sorted({int(k) for row in group for k in row["forward_batch_sizes"]})},
+        }
+    report = {
+        "workload": "synthetic controlled workload; not production traffic",
+        "host": "v100-svr1", "capacity": args.capacity, "pattern": args.pattern,
+        "tokens_per_request": args.tokens, "repeats": args.repeats,
+        "configuration": {"page_size": 256, "dtype": "float16", "non_overlap": True, "radix_disabled": True, "pp_size": 1, "strict_busy": True, "max_running_requests": args.capacity, "max_mamba_cache_size": 2 * args.capacity},
+        "B_definition": "same request/operation plans submitted serially, transaction batch size naturally 1",
+        "C_definition": f"same plans submitted concurrently; {args.pattern} trigger schedule; opportunistic grouping at one Decode boundary",
+        "timing_includes": "client wall time including prompt prefill, request submit/wait, decode, transaction orchestration and serialization",
+        "probe_count": len(probes),
+        "probe_forward_ms_median": statistics.median([x["forward_latency_ms"] for x in probes]) if probes else None,
+        "probe_operation_ms_p95": sorted([x["operation_latency_ms"] for x in probes])[max(0, math.ceil(.95 * len(probes)) - 1)] if probes else None,
+        "summary": summary, "rows": rows,
+        "raw_transaction_log": str(tx_path), "raw_forward_capture": args.capture,
+    }
+    (root / "capacity-perf-report.json").write_text(json.dumps(report, indent=2))
+    print(json.dumps({k: v for k, v in report.items() if k not in {"rows"}}, indent=2))
+
+if __name__ == "__main__":
+    main()
