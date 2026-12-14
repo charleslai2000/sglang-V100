@@ -1,0 +1,13 @@
+{
+  "run":"e067-batch-abort-isolation-run1",
+  "commit_under_test":"9465ef9607 plus grouped-abort scenario WIP before run",
+  "host":"v100-svr1",
+  "config":{"model":"/var/tmp/lfm3","dtype":"float16","page_size":256,"strict_busy_check":true,"non_overlap":true,"radix_disabled":true,"pp_size":1,"max_running_requests":2,"pending_hold_ms":5000},
+  "grouped_forward":{"batch_size":2,"rids":["e066-controller-b43bb6c9f1a841ce90fe745248f4815f","e066-controller-0bdc36aa573e4f15bb58bf95d761fdbb"],"extend_seq_lens":[2,2]},
+  "aborted_rid":{"rid":"e066-controller-b43bb6c9f1a841ce90fe745248f4815f","operation_id":"rid1-probe","finish_reason":"abort","pending_observed":true,"terminal":"aborted","cleanup_order":"reservation_cleanup_before_native_retire"},
+  "peer_rid":{"rid":"e066-controller-0bdc36aa573e4f15bb58bf95d761fdbb","operation_id":"rid2-probe","finish_reason":"length","completion_tokens":24,"operation_result_count":1,"pending_observed":true,"terminal":"discard"},
+  "post_abort_decode_capture":{"both_rids_had_normal_decode_forward_captured":true,"teacher_forcing_oracle":"pending; captures are stored under raw artifacts"},
+  "strict_idle_metrics":{"token_usage":0.0,"full_token_usage":0.0,"window_token_usage":0.0,"swa_token_usage":0.0,"mamba_usage":0.0},
+  "raw_artifacts_dir":"/data/tmp/e067-batch-abort-run1-artifacts",
+  "interpretation":"Abort of one RID while two transaction RIDs were grouped preserved peer completion. Both Req Decode captures were recorded after the grouped operation; independent logits oracle remains required before lifecycle case closure."
+}

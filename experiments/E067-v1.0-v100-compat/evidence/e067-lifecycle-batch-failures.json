@@ -2,8 +2,9 @@
   "status": "NOT_RUN",
   "reason": "Existing isolation and injected-failure lifecycle evidence cited in e067-lifecycle-ab-2026-12-14.json is not evidence that those cases exercised an actual multi-RID grouped Forward. Separate batch-scoped cancellation/failure isolation and per-RID cleanup cases have not yet been run.",
   "completed_batch_failure_run": "evidence/e067-batch-failure-isolation-run4.json: actual batch-size-2 Probe forward, one RID failed at score_readout while its peer completed 24 output tokens, both RIDs had subsequent same-Req Decode captured and passed teacher-forcing parity, and Strict Idle pools were zero",
+  "completed_batch_abort_run": "evidence/e067-batch-abort-isolation-run1.json: one RID aborted while its grouped Probe reservation was pending; peer completed 24 output tokens, both same-RID Decode captures exist, and Strict Idle pools were zero",
   "remaining_required_cases": [
-    "batch-scoped cancellation/Abort while one RID owns a pending transaction and verify peer completes independently"
+    "teacher-force the two same-RID Decode logits from the grouped Abort run; captures exist but have not yet been independently scored"
   ],
   "prohibition": "Do not infer batch-scoped cancellation isolation from singleton Abort evidence or from grouped readout-failure isolation."
 }
