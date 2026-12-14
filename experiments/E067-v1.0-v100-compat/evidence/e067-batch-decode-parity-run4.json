@@ -1,0 +1,14 @@
+{
+  "run":"e067-batch-decode-parity-run4",
+  "commit_under_test":"93a467b9f0685a3a14ec2c7954eef1c30dc07cd2",
+  "host":"v100-svr1",
+  "source_group_failure_evidence":"evidence/e067-batch-failure-isolation-run4.json",
+  "oracle_method":"e067_resumed_decode_oracle.py; separate exact-history teacher forcing, one same-RID native Decode logit row at a time",
+  "sampling_parameters":{"temperature":0,"top_k":1,"top_p":1,"repetition_penalty":1.0},
+  "tolerance":0.02,
+  "rids":[
+    {"rid":"e066-controller-cbcd48da2d3a4c34bbd0f147225ccd1f","role":"failed transaction RID resumed Decode","native_argmax":4695,"teacher_forced_argmax":4695,"absolute_argmax_logprob_delta":0.000010009913239628077,"pass":true,"oracle":"/data/tmp/e067-batch-failure-r4-oracles/e066-controller-cbcd48da2d3a4c34bbd0f147225ccd1f.json"},
+    {"rid":"e066-controller-fb7b1cb5a8934fb4b13c0983202f7575","role":"peer completed transaction then resumed Decode","native_argmax":4695,"teacher_forced_argmax":4695,"absolute_argmax_logprob_delta":0.000010009913239628077,"pass":true,"oracle":"/data/tmp/e067-batch-failure-r4-oracles/e066-controller-fb7b1cb5a8934fb4b13c0983202f7575.json"}
+  ],
+  "result":"PASS both same-Req Decode resumes match independent teacher forcing; only the first batch row failed at score_readout and the peer returned a successful Probe result."
+}
