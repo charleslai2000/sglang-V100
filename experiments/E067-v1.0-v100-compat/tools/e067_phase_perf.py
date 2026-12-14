@@ -7,7 +7,7 @@ them concurrently. RID 1 and RID 2 have different Probe phases (8 vs 24 tokens,
 then each repeats 32 tokens later), avoiding synchronized operation triggers.
 """
 from __future__ import annotations
-import argparse, json, math, statistics, subprocess, time
+import argparse, json, math, os, statistics, subprocess, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -23,16 +23,24 @@ def plan(rid: int, phase: int, tokens: int):
 
 def cmd_for(root: Path, port: int, case: str, rid: int, tokens: int, phase: int):
     out=root/f"{case}-rid{rid}.json"
+    scheduler_rid=f"e067-phase-{case}-r{rid}"
     if case.startswith("A"):
         cmd=[str(RUNNER),str(PLAIN),"--base-url",f"http://127.0.0.1:{port}/v1","--tokens",str(tokens),"--output",str(out)]
     else:
         p=plan(rid,phase,tokens)
-        cmd=[str(RUNNER),str(SDK),"--base-url",f"http://127.0.0.1:{port}/v1","--timeout","600","--output",str(out),"--scenario","success","--plan-json",json.dumps(p),"--max-tokens",str(tokens),"--final-after-output-tokens",str(tokens),"--minimal-prompt"]
+        cmd=[str(RUNNER),str(SDK),"--base-url",f"http://127.0.0.1:{port}/v1","--timeout","600","--output",str(out),"--scenario","success","--plan-json",json.dumps(p),"--max-tokens",str(tokens),"--final-after-output-tokens",str(tokens),"--minimal-prompt","--rid",scheduler_rid]
     return out,cmd
 
 def run_pair(root,port,label,tokens,phases,concurrent):
     jobs=[]
     started=time.perf_counter()
+    if label == "C_opportunistic":
+        targets=Path(os.environ.get("E067_BATCH_FORWARD_TARGET_RIDS_FILE", "/var/tmp/e067-batch-target-rids.txt"))
+        arm=Path(os.environ.get("E067_BATCH_FORWARD_ARM_FILE", "/var/tmp/e067-arm"))
+        capture=Path(os.environ.get("E067_BATCH_FORWARD_CAPTURE_FILE", "/var/tmp/e067-batch-forward.jsonl"))
+        targets.write_text("\n".join(f"e067-phase-{label}-r{i}" for i in (1,2))+"\n")
+        capture.unlink(missing_ok=True)
+        arm.touch()
     for rid,phase in enumerate(phases,1):
         out,cmd=cmd_for(root,port,label,rid,tokens,phase)
         t0=time.perf_counter()
@@ -64,7 +72,14 @@ def main():
         for label in ("A_decode", "B_serial", "C_opportunistic"):
             (out/f"r{r}-{label}").mkdir(parents=True, exist_ok=True)
         for label,concurrent in (("A_decode",True),("B_serial",False),("C_opportunistic",True)):
-            rows.append({"repeat":r,"mode":label,"probe_phase_by_rid":list(phases) if label!="A_decode" else None,**run_pair(out/f"r{r}-{label}",a.port,label,a.tokens,phases,concurrent)})
+            row={"repeat":r,"mode":label,"probe_phase_by_rid":list(phases) if label!="A_decode" else None,**run_pair(out/f"r{r}-{label}",a.port,label,a.tokens,phases,concurrent)}
+            if label == "C_opportunistic":
+                capture=Path(os.environ.get("E067_BATCH_FORWARD_CAPTURE_FILE", "/var/tmp/e067-batch-forward.jsonl"))
+                records=[json.loads(line) for line in capture.read_text().splitlines() if line.strip()] if capture.exists() else []
+                row["forward_count"] = len(records)
+                row["forward_batch_size_distribution"] = {str(n):sum(int(x["batch_size"])==n for x in records) for n in sorted({int(x["batch_size"]) for x in records})}
+                row["forward_records"] = records
+            rows.append(row)
     summary={}
     for label in ("A_decode","B_serial","C_opportunistic"):
         group=[x for x in rows if x["mode"]==label]; per=[q for x in group for q in x["requests"]]
