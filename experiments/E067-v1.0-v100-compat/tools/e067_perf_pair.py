@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 SDK = ROOT / "experiments/E068-e066-v1-migration/tools/run_e068_sdk.py"
+PLAIN_CLIENT = ROOT / "experiments/E067-v1.0-v100-compat/tools/e067_plain_decode_client.py"
 ISOLATED = ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"
 PLAN = [
     {"after_output_tokens": 2, "mode": "append", "token_ids": [101, 102], "operation_id": "perf-append"},
@@ -21,11 +22,14 @@ PLAN = [
 
 def run_one(port, directory, name, *, cognitive, tokens):
     result = directory / f"{name}.json"
-    command = [str(ISOLATED), str(SDK), "--base-url", f"http://127.0.0.1:{port}/v1",
-               "--timeout", "300", "--output", str(result), "--scenario", "success",
-               "--max-tokens", str(tokens), "--final-after-output-tokens", str(tokens), "--minimal-prompt"]
     if cognitive:
-        command += ["--plan-json", json.dumps(PLAN)]
+        command = [str(ISOLATED), str(SDK), "--base-url", f"http://127.0.0.1:{port}/v1",
+                   "--timeout", "300", "--output", str(result), "--scenario", "success",
+                   "--max-tokens", str(tokens), "--final-after-output-tokens", str(tokens),
+                   "--minimal-prompt", "--plan-json", json.dumps(PLAN)]
+    else:
+        command = [str(ISOLATED), str(PLAIN_CLIENT), "--base-url", f"http://127.0.0.1:{port}/v1",
+                   "--tokens", str(tokens), "--output", str(result)]
     start = time.perf_counter()
     proc = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           text=True, check=False)
@@ -36,10 +40,15 @@ def run_one(port, directory, name, *, cognitive, tokens):
     ids = payload.get("response_token_ids") or []
     if payload.get("finish_reason") != "length" or len(ids) != tokens:
         raise RuntimeError(f"{name}: incomplete response {payload}")
+    if cognitive:
+        ops = payload.get("cognitive_operation_results") or []
+        expected = [step["operation_id"] for step in PLAN]
+        if [op.get("operation_id") for op in ops] != expected:
+            raise RuntimeError(f"{name}: incomplete Micro-Extend operation mapping {ops}")
     return {"name": name, "elapsed_s": elapsed, "completion_tokens": len(ids),
             "effective_output_tps": len(ids) / elapsed,
             "tpot_ms": elapsed * 1000 / max(1, len(ids) - 1),
-            "rid": payload["rid"], "output_ids": ids}
+            "rid": payload.get("rid"), "output_ids": ids}
 
 
 def run_group(port, directory, prefix, *, cognitive, tokens, concurrent):
@@ -54,8 +63,9 @@ def run_group(port, directory, prefix, *, cognitive, tokens, concurrent):
         cmd = [str(ISOLATED), str(SDK), "--base-url", f"http://127.0.0.1:{port}/v1",
                "--timeout", "300", "--output", str(result), "--scenario", "success",
                "--max-tokens", str(tokens), "--final-after-output-tokens", str(tokens), "--minimal-prompt"]
-        if cognitive:
-            cmd += ["--plan-json", json.dumps(PLAN)]
+        if not cognitive:
+            raise RuntimeError("concurrent pure-Decode rows are not used in this timing design")
+        cmd += ["--plan-json", json.dumps(PLAN)]
         cmds.append((i, result, time.perf_counter(), subprocess.Popen(
             cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)))
     answers = []
@@ -68,9 +78,12 @@ def run_group(port, directory, prefix, *, cognitive, tokens, concurrent):
         elapsed = time.perf_counter() - t0
         if payload.get("finish_reason") != "length" or len(ids) != tokens:
             raise RuntimeError(f"{prefix}-rid{i}: incomplete response {payload}")
+        ops = payload.get("cognitive_operation_results") or []
+        if [op.get("operation_id") for op in ops] != [step["operation_id"] for step in PLAN]:
+            raise RuntimeError(f"{prefix}-rid{i}: incomplete Micro-Extend operation mapping {ops}")
         answers.append({"name": f"{prefix}-rid{i}", "elapsed_s": elapsed,
                         "completion_tokens": len(ids), "effective_output_tps": len(ids)/elapsed,
-                        "tpot_ms": elapsed*1000/max(1,len(ids)-1), "rid": payload["rid"],
+                        "tpot_ms": elapsed*1000/max(1,len(ids)-1), "rid": payload.get("rid"),
                         "output_ids": ids})
     return answers
 
