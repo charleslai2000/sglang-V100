@@ -101,6 +101,7 @@ def main():
     p.add_argument("--output", required=True)
     p.add_argument("--repeats", type=int, default=3)
     p.add_argument("--tokens", type=int, default=32)
+    p.add_argument("--operation-latencies", help="transaction JSONL with operation_latency_ms evidence")
     a = p.parse_args()
     out = Path(a.output); out.mkdir(parents=True, exist_ok=True)
     rows = []
@@ -109,6 +110,7 @@ def main():
     operations = ["append", "probe", "candidate", "sequence"]
     for repeat in range(a.repeats):
         for mode, cognitive in modes:
+            mode_started = time.perf_counter()
             operation_rows = []
             for operation in (operations if cognitive else ["append"]):
                 result = run_group(a.port, out, f"{mode}-{operation}-r{repeat}", cognitive=cognitive,
@@ -119,8 +121,7 @@ def main():
                 operation_rows.extend(result)
             rows.append({"repeat": repeat, "mode": mode, "operation": operation if cognitive else "decode",
                          "requests": operation_rows,
-                         "pair_wall_s": max(x["elapsed_s"] for x in result) if mode == "batched_micro_extend"
-                         else sum(x["elapsed_s"] for x in result)})
+                         "pair_wall_s": time.perf_counter() - mode_started})
     summary = {}
     for mode, _ in modes:
         selected = [x for x in rows if x["mode"] == mode]
@@ -133,9 +134,25 @@ def main():
                          "tpot_ms_median": statistics.median(tpot),
                          "probe_p95_ms": None if not mode.endswith("micro_extend") else "requires per-operation scheduler timing instrumentation"}
     report = {"host": "v100-svr1", "port": a.port, "repeats": a.repeats, "tokens_each": a.tokens,
-              "timing_method": "SDK subprocess wall elapsed; full request includes prompt prefill and serialization",
+              "timing_method": "per-mode wall elapsed across all four operation groups; includes prompt prefill and serialization",
               "rows": rows, "summary": summary,
               "natural_trigger_distribution": "not measured by this forced-plan harness"}
+    if a.operation_latencies:
+        events = [json.loads(line) for line in Path(a.operation_latencies).read_text().splitlines() if line.strip()]
+        completed = [x for x in events if x.get("decision") in {"commit", "discard"} and x.get("snapshot_stage") in {"after_transfer", "after_cleanup"} and x.get("operation_latency_ms") is not None]
+        values = [x["operation_latency_ms"] for x in completed]
+        if values:
+            report["operation_latency_ms"] = {
+                "completed_transactions": len(values),
+                "p50": statistics.median(values),
+                "p95": sorted(values)[max(0, int(.95 * len(values) + .999) - 1)],
+                "by_mode_p95": {
+                    op: sorted(x["operation_latency_ms"] for x in completed if x.get("mode") == mode)[max(0, int(.95 * sum(x.get("mode") == mode for x in completed) + .999) - 1)]
+                    for op, mode in (("append", "append"), ("probe", "transient_probe"), ("sequence_score", "sequence_score"))
+                    if any(x.get("mode") == mode for x in completed)
+                },
+                "definition": "from pending decision snapshot to terminal Commit/Discard cleanup snapshot; includes orchestration/readout and decision hold"
+            }
     (out/"perf-report.json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))
 

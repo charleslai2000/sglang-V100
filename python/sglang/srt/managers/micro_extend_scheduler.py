@@ -1469,6 +1469,9 @@ class SchedulerMicroExtendExecutor:
                 0.0,
                 (transaction.forward_completed_at - transaction.created_at) * 1000.0,
             ),
+            "operation_latency_ms": max(
+                0.0, (now - transaction.created_at) * 1000.0
+            ),
             "decision_latency_ms": max(
                 0.0, (now - transaction.forward_completed_at) * 1000.0
             ),
