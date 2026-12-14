@@ -28,6 +28,46 @@ def max_live_requests_with_equal_transaction_quota(
     return max(0, (total_slots - other_slots) // (2 * slots_per_live_request))
 
 
+def max_live_requests_with_transaction_quota(
+    *,
+    requested_live: int,
+    state_capacity: int,
+    ratio: int,
+    slots_per_request: int,
+    transaction_quota: int,
+    other_slots: int = 0,
+    recompute_other_slots_with_candidate: bool = False,
+) -> int:
+    """Solve live capacity with an optional equal-size transaction quota.
+
+    A zero transaction quota is the native ratio calculation. When enabled,
+    evaluate T from each candidate C so clipping C also clips T.
+    """
+    if (
+        requested_live < 0
+        or state_capacity < 0
+        or ratio <= 0
+        or slots_per_request <= 0
+        or transaction_quota < 0
+        or other_slots < 0
+    ):
+        raise ValueError("invalid Mamba transaction-capacity inputs")
+    for candidate in range(requested_live, 0, -1):
+        quota = min(candidate, transaction_quota)
+        candidate_other_slots = (
+            max(0, state_capacity - candidate * ratio)
+            if recompute_other_slots_with_candidate
+            else other_slots
+        )
+        if candidate <= max(
+            0,
+            (state_capacity - candidate_other_slots - quota * slots_per_request)
+            // ratio,
+        ):
+            return candidate
+    return 0
+
+
 def get_mamba_tracking_slots(
     *, extra_buffer: bool, overlap: bool, lazy: bool = False
 ) -> int:

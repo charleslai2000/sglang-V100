@@ -3461,6 +3461,17 @@ class KVCacheConfigurator:
             # this reduces to the native live-request ratio calculation.
             mamba_cap = 0
             for candidate in range(max_num_reqs, 0, -1):
+                if not transaction_reservation_enabled:
+                    candidate_other_slots = other_slots
+                elif (
+                    get_memory().disable_radix_cache
+                    or get_exec().mamba.decode_state_free_radix
+                ):
+                    candidate_other_slots = 0
+                else:
+                    candidate_other_slots = max(
+                        0, state_capacity - candidate * ratio
+                    )
                 transaction_rows = (
                     self._micro_extend_reserved_rows(candidate)
                     if transaction_reservation_enabled
@@ -3468,7 +3479,7 @@ class KVCacheConfigurator:
                 )
                 if candidate <= max(
                     0,
-                    (state_capacity - other_slots - transaction_rows * slots_per_request)
+                    (state_capacity - candidate_other_slots - transaction_rows * slots_per_request)
                     // ratio,
                 ):
                     mamba_cap = candidate

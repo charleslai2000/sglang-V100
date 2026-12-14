@@ -16,6 +16,7 @@ from sglang.srt.mem_cache.allocation import alloc_req_slots, ensure_mamba_capaci
 from sglang.srt.mem_cache.allocation_sizing import (
     get_mamba_tracking_slots,
     max_live_requests_with_equal_transaction_quota,
+    max_live_requests_with_transaction_quota,
 )
 from sglang.srt.mem_cache.allocator.mamba import MambaSlotAllocator
 from sglang.srt.mem_cache.kv.state_storage import StateStorage
@@ -88,6 +89,30 @@ class TestMambaCapacity(unittest.TestCase):
         self.assertEqual(max_live_requests_with_equal_transaction_quota(23, 3, 1), 3)
         with self.assertRaises(ValueError):
             max_live_requests_with_equal_transaction_quota(8, 0)
+
+    def test_transaction_quota_is_applied_after_solving_live_capacity(self):
+        # T=0 exactly preserves the native ratio cap: floor(10 / 2) = 5.
+        self.assertEqual(
+            max_live_requests_with_transaction_quota(
+                requested_live=8,
+                state_capacity=10,
+                ratio=2,
+                slots_per_request=1,
+                transaction_quota=0,
+            ),
+            5,
+        )
+        # With T=C, C=3 is feasible (3 live + 3 transaction slots); the
+        # initial requested C=8 must not freeze T=8 and underfill the result.
+        cap = max_live_requests_with_transaction_quota(
+            requested_live=8,
+            state_capacity=6,
+            ratio=1,
+            slots_per_request=1,
+            transaction_quota=8,
+        )
+        self.assertEqual(cap, 3)
+        self.assertLessEqual(cap * 1 + min(cap, 8) * 1, 6)
 
     def test_admission_matches_tracking_allocation(self):
         for extra_buffer, overlap, lazy, expected in [
