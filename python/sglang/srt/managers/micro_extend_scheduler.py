@@ -695,17 +695,30 @@ class SchedulerMicroExtendExecutor:
                 except BaseException as exc:
                     outputs.append(exc)
             return outputs
-        except BaseException:
+        except BaseException as forward_error:
+            cleanup_errors = []
             for row in prepared_rows:
-                self._release_prepared(row)
-                if row.sampling_state_batch is not None:
-                    row.sampling_state_batch.sampling_info.penalizer_orchestrator = None
-            self._release_sampling_state(batch)
+                try:
+                    self._release_prepared(row)
+                except BaseException as exc:
+                    cleanup_errors.append(exc)
+                finally:
+                    if row.sampling_state_batch is not None:
+                        row.sampling_state_batch.sampling_info.penalizer_orchestrator = None
+            try:
+                self._release_sampling_state(batch)
+            except BaseException as exc:
+                cleanup_errors.append(exc)
             if batch is not None:
                 for req in batch.reqs:
                     if req.kv.mamba_cow_src_index is not None:
                         req.kv.mamba_cow_src_index = None
                     req.kv.mamba_needs_clear = False
+            if cleanup_errors:
+                raise ExceptionGroup(
+                    "Micro-Extend grouped forward and cleanup failed",
+                    [forward_error, *cleanup_errors],
+                ) from forward_error
             raise
 
     @staticmethod
