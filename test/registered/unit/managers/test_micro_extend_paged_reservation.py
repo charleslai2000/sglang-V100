@@ -1,6 +1,12 @@
+import pytest
 import torch
 
-from sglang.srt.managers.micro_extend import ExtendSpan, TemporaryKVReservation
+from sglang.srt.managers.micro_extend import (
+    ExtendSpan,
+    FatalMicroExtendResourceError,
+    TemporaryKVReservation,
+)
+from sglang.srt.mem_cache.transaction_row_capacity import TransactionRowCapacity
 from sglang.test.ci.ci_register import register_cpu_ci
 
 register_cpu_ci(est_time=5, suite="base-a-test-cpu")
@@ -28,13 +34,24 @@ class _Requests:
         self.req_index_to_mamba_index_mapping = torch.zeros(2, dtype=torch.int32)
 
 
-class _Storage:
+class _CapRequests(_Requests, TransactionRowCapacity):
     def __init__(self):
+        _Requests.__init__(self)
+        self.size = 2
+        self.transaction_reserved_rows = 2
+        self.free_slots = [1, 2, 3, 4]
+        self._transaction_capacity_in_use = 0
+        self._transaction_rows_in_use = 0
+
+
+class _Storage:
+    def __init__(self, *, capacity=False):
         self.allocator = _Allocator()
-        self.requests = _Requests()
+        self.requests = _CapRequests() if capacity else _Requests()
         self.freed = []
         self.released_rows = []
         self.released_states = []
+        self.fail_release_row = False
 
     def free_tokens(self, ids):
         self.freed.append(ids.clone())
@@ -45,6 +62,8 @@ class _Storage:
 
     def release_row(self, req):
         self.released_rows.append(req.kv.req_pool_idx)
+        if self.fail_release_row:
+            raise RuntimeError("injected release_row failure")
         req.kv.req_pool_idx = None
 
 
@@ -61,8 +80,8 @@ class _Req:
         self.kv = _KV(row, allocated_len)
 
 
-def _reservation(prefix=255, stop=257):
-    storage = _Storage()
+def _reservation(prefix=255, stop=257, *, capacity=False):
+    storage = _Storage(capacity=capacity)
     allocator = storage.allocator
     mapping_stop = 3840 + (prefix % 256)
     allocator.full_to_swa_index_mapping[3840:mapping_stop] = torch.arange(
@@ -186,3 +205,59 @@ def test_commit_transfers_new_suffix_and_does_not_free_pages():
     assert storage.allocator.full_to_swa_index_mapping[4095].item() == 8191
     assert storage.allocator.full_to_swa_index_mapping[4096].item() == 0
     assert storage.allocator.full_to_swa_index_mapping[5120].item() == 8192
+
+
+def _claim_and_hold_capacity(storage, reservation):
+    assert storage.requests.claim_transaction_capacity()
+    storage.requests.free_slots.remove(reservation.row)
+    storage.requests.mark_transaction_row_acquired()
+    reservation._transaction_capacity_claimed = True
+    reservation._transaction_row_acquired = True
+
+
+def test_release_row_failure_does_not_return_transaction_capacity():
+    storage, reservation, _ = _reservation(capacity=True)
+    _claim_and_hold_capacity(storage, reservation)
+    storage.fail_release_row = True
+
+    with pytest.raises(FatalMicroExtendResourceError):
+        reservation.release()
+
+    assert storage.requests._transaction_capacity_in_use == 1
+    assert storage.requests._transaction_rows_in_use == 1
+    assert reservation._transaction_capacity_claimed
+    assert reservation._transaction_row_acquired
+    assert reservation.temp_req.kv.req_pool_idx == 1
+
+
+def test_commit_release_row_failure_does_not_return_transaction_capacity():
+    storage, reservation, _ = _reservation(capacity=True)
+    _claim_and_hold_capacity(storage, reservation)
+    live = _Req(0, 255)
+    storage.requests.req_to_token[0, :255].copy_(storage.requests.req_to_token[1, :255])
+    storage.fail_release_row = True
+
+    with pytest.raises(FatalMicroExtendResourceError):
+        reservation.commit(req=live, span=ExtendSpan(start=255, stop=257))
+
+    assert storage.requests._transaction_capacity_in_use == 1
+    assert storage.requests._transaction_rows_in_use == 1
+    assert reservation._transaction_capacity_claimed
+    assert reservation._transaction_row_acquired
+    assert reservation.temp_req.kv.req_pool_idx == 1
+
+
+def test_release_uses_real_allocation_not_planned_stop():
+    storage, reservation, _ = _reservation(prefix=255, stop=257, capacity=True)
+    _claim_and_hold_capacity(storage, reservation)
+    # Native allocation never advanced the temporary row frontier.
+    reservation.temp_req.kv.kv_allocated_len = 255
+    reservation._ids = None
+    reservation._planned_stop = 257
+
+    reservation.release()
+
+    assert storage.freed == []
+    assert storage.released_rows == [1]
+    assert storage.requests._transaction_capacity_in_use == 0
+    assert storage.requests._transaction_rows_in_use == 0

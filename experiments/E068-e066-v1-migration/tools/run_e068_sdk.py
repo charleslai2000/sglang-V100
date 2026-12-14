@@ -98,7 +98,8 @@ def main():
     # Preserve source prompt contents; deterministic system prefill is added by
     # the test-only serving path before the scheduler creates its single Req.
     if args.minimal_prompt:
-        system, user = "", "x"
+        system = ""
+        user = args.user_text if args.user_text is not None else "x"
     elif args.user_text is not None:
         system = (ROOT / "experiments/prompts/system-01.md").read_text()
         user = args.user_text
