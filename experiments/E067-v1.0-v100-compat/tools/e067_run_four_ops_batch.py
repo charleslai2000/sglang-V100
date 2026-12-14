@@ -87,6 +87,9 @@ time.sleep(.25)
 TARGETS.parent.mkdir(parents=True, exist_ok=True)
 TARGETS.write_text("\n".join(p.read_text().strip() for p in ready_files) + "\n")
 CAPTURE.unlink(missing_ok=True)
+if plan_mode == "batch_failure":
+    for rid_file in (OUTPUT / "rid1.json", OUTPUT / "rid2.json"):
+        rid_file.unlink(missing_ok=True)
 ARM.touch()
 BARRIER.write_text("release")
 for p in procs:
