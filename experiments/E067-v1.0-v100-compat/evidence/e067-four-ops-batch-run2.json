@@ -1,0 +1,105 @@
+{
+  "run": "e067-four-ops-batch-run2",
+  "host": "v100-svr1",
+  "gpu": "Tesla V100-SXM2-16GB",
+  "commit": "441d75540f233f99f1ea11543dff092cd9f7fb03",
+  "configuration": {
+    "model": "/var/tmp/lfm3",
+    "dtype": "float16",
+    "attention_backend": "triton",
+    "sampling_backend": "pytorch",
+    "page_size": 256,
+    "disable_overlap_schedule": true,
+    "disable_radix_cache": true,
+    "max_running_requests": 2,
+    "max_mamba_cache_size": 4,
+    "mem_fraction_static": 0.82,
+    "strict_mem_check_during_busy": true,
+    "hold_pending_ms": 1000
+  },
+  "request_ids": [
+    "e066-controller-8bc0d8580c8c4727bd73bf3adb8dacb5",
+    "e066-controller-51072895db424ca3ab74f068ddc02ce7"
+  ],
+  "operation_ids": [
+    "rid1-append",
+    "rid1-probe",
+    "rid1-candidate",
+    "rid1-sequence",
+    "rid2-append",
+    "rid2-probe",
+    "rid2-candidate",
+    "rid2-sequence"
+  ],
+  "sdk_results": [
+    "/data/tmp/e067-four-ops-batch-run2/rid1.json",
+    "/data/tmp/e067-four-ops-batch-run2/rid2.json"
+  ],
+  "transaction_telemetry": "/var/tmp/e067-full-tx.jsonl",
+  "score_input_capture": "/var/tmp/e067-full-scores.jsonl",
+  "grouped_forward_capture": "/var/tmp/e067-full-forward.jsonl",
+  "grouped_forward": {
+    "batch_size": 2,
+    "rids": [
+      "e066-controller-8bc0d8580c8c4727bd73bf3adb8dacb5",
+      "e066-controller-51072895db424ca3ab74f068ddc02ce7"
+    ],
+    "req_rows": [6, 5],
+    "positions_each": [12, 13, 14],
+    "input_tokens_each": [4695, 101, 102],
+    "operation": "Append",
+    "forward_latency_ms": null,
+    "note": "No per-forward duration was captured; performance must be measured separately."
+  },
+  "oracles": {
+    "append_rows": {
+      "artifact": "/data/tmp/e067-four-ops-batch-run2/append-row-oracle.json",
+      "pass": true,
+      "max_abs_error": 0.008874893188476562,
+      "tolerance": 0.02
+    },
+    "rid1_scores": {
+      "artifact": "/data/tmp/e067-four-ops-batch-run2/rid1-score-oracle.json",
+      "verdict": "PASS",
+      "max_abs_error": {
+        "rid1-probe": 0.008025169372558594,
+        "rid1-candidate": 0.010416030883789062,
+        "rid1-sequence": 0.002811431884765625
+      },
+      "tolerance": 0.02,
+      "reference_chunk_sizes": [256, 2048]
+    },
+    "rid2_scores": {
+      "artifact": "/data/tmp/e067-four-ops-batch-run2/rid2-score-oracle.json",
+      "verdict": "PASS",
+      "max_abs_error": {
+        "rid2-probe": 0.008025169372558594,
+        "rid2-candidate": 0.010416030883789062,
+        "rid2-sequence": 0.002811431884765625
+      },
+      "tolerance": 0.02,
+      "reference_chunk_sizes": [256, 2048]
+    }
+  },
+  "sdk_lifecycle": {
+    "both_finish_reason": "length",
+    "both_usage_consistent_with_output_ids": true,
+    "operation_id_mapping_exact_and_unique_per_rid": true,
+    "append_result_is_null": true,
+    "score_result_cardinality_per_operation": 2
+  },
+  "resource_reclamation": {
+    "strict_busy_mem_check_enabled": true,
+    "end_state_metrics": {
+      "sglang:token_usage": 0.0,
+      "sglang:full_token_usage": 0.0,
+      "sglang:window_token_usage": 0.0,
+      "sglang:swa_token_usage": 0.0,
+      "sglang:mamba_usage": 0.0
+    }
+  },
+  "performance": {
+    "status": "NOT_MEASURED",
+    "reason": "This run captured correctness, not paired service timing."
+  }
+}
