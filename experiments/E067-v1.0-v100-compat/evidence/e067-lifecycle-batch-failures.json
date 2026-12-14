@@ -1,0 +1,10 @@
+{
+  "status": "NOT_RUN",
+  "reason": "Existing isolation and injected-failure lifecycle evidence cited in e067-lifecycle-ab-2026-12-14.json is not evidence that those cases exercised an actual multi-RID grouped Forward. Separate batch-scoped cancellation/failure isolation and per-RID cleanup cases have not yet been run.",
+  "required_cases": [
+    "two RIDs due in same native Decode result and grouped in one real batch; cancel one Req at pending transaction phase while the peer completes its independent operation and resumes Decode",
+    "two RIDs grouped; inject failure in one row after reservation/forward and verify peer result/Decode survives",
+    "capture forward batch size, verify each RID/operation mapping independently, and require strict idle pool metrics to return to zero"
+  ],
+  "prohibition": "Do not infer batch-scoped isolation from singleton lifecycle smoke or from grouped-operation correctness alone."
+}

@@ -114,13 +114,13 @@
       "candidate_and_sequence_are_not_separated": true
     },
     "forced_plan_pairing": true,
-    "natural_trigger_batch_size_distribution": "see evidence/e067-natural-batch-run3.json: deliberately synchronized four-operation two-RID sample had batch-size=2 on all four forwards; not representative production arrival trace",
-    "forward_batch_size_distribution_during_perf": "not captured by performance harness; natural synchronized sample separately captured",
-    "performance_acceptance": "forced-plan A/B/C counters and per-operation P95 measured; natural synchronized trigger histogram captured, but production workload distribution is not measured"
+    "natural_trigger_batch_size_distribution": "see evidence/e067-phase-perf-final.json: synthetic phase-staggered two-RID Probe workload captured batch-size=1 for 29 of 30 EXTEND forwards and batch-size=2 for 1; not production trace",
+    "forward_batch_size_distribution_during_perf": "captured with real ForwardObserver under C; 30 EXTEND forwards across five repeats",
+    "performance_acceptance": "synthetic phase-staggered paired A/B/C results and 40-transaction Probe P95 recorded in evidence/e067-phase-perf-final.json; no production traffic extrapolation"
   },
   "environment_limitations": {
     "mamba_capacity_unit_collection": "FlashInfer SM70 module lacks trtllm_mxint4_block_scale_moe; dependency not upgraded",
     "alternate_pytest_invocation": "pytest unavailable in runtime venv; system pytest collected incompatible installed modules; source-first test then hit same missing FlashInfer symbol"
   },
-  "final_acceptance": "NOT ACCEPTED: pending Abort is verified (including borrowed-tail reservation and cleanup-before-retire); representative production batch-size distribution, architecture white-box review/final candidate diff review remain outstanding"
+  "final_acceptance": "NOT ACCEPTED: synthetic phase-staggered performance comparison is complete; production traffic not required and not claimed. Batch Abort/Decode recovery and failure-isolation scope remains to be completed or tied explicitly to existing raw evidence; architecture white-box review/final candidate diff review remains outstanding."
 }

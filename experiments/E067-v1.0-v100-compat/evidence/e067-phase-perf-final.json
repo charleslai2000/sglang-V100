@@ -1,0 +1,55 @@
+{
+  "run": "e067-phase-perf-final",
+  "commit_under_test": "a7ff34a9e40c67c6a1a31a2823c51f09b3b6a0a0",
+  "host": "v100-svr1",
+  "model": "/var/tmp/lfm3",
+  "config": {
+    "dtype": "float16",
+    "page_size": 256,
+    "non_overlap": true,
+    "radix_disabled": true,
+    "pp_size": 1,
+    "mem_fraction_static": 0.82,
+    "max_running_requests": 2,
+    "max_mamba_cache_size": 4,
+    "strict_busy_mem_check": true
+  },
+  "workload": "synthetic phase-staggered two-RID load; not production traffic",
+  "workload_shape": {
+    "tokens_per_request": 64,
+    "requests_per_mode": 10,
+    "repeats": 5,
+    "B_C_same_operation_plan_and_work": true,
+    "B": "same two per-RID Probe operations submitted as two serial requests",
+    "C": "same requests concurrent with recurring Probe phases offset between RIDs; phases approximately 8 vs 24 output tokens, then every 32 tokens",
+    "A": "two ordinary Decode requests concurrently"
+  },
+  "measurement_definitions": {
+    "paired_output_tps": "total completion output tokens divided by wall time of paired requests, including prompt prefill, HTTP/client, Micro-Extend and serialization",
+    "request_tpot_ms": "individual request elapsed divided by completion tokens minus one; includes prompt prefill and client overhead",
+    "probe_p95_ms": "40 actual Probe transactions, pending-decision snapshot through terminal Discard cleanup; includes scheduler wait/readout/decision orchestration"
+  },
+  "results": {
+    "A_pure_decode": {"repeat_pair_tps": [48.82909836266775,65.34439906447108,63.86389011652431,65.34249778426758,57.865343674442286],"median_pair_output_tps":63.86389011652431,"median_request_tpot_ms":31.785767706063027},
+    "B_serial_micro_extend": {"repeat_pair_tps":[30.733531113343826,31.548591785667043,31.18508148425975,30.52425480385986,30.31734060458395],"median_pair_output_tps":30.733531113343826,"median_request_tpot_ms":49.24219822241289},
+    "C_opportunistic_micro_extend": {"repeat_pair_tps":[55.11021502549512,54.31651415795322,52.40574370004208,52.708509075305535,54.89926811627973],"median_pair_output_tps":54.31651415795322,"median_request_tpot_ms":37.37887282558303},
+    "probe_p95_ms":54.759233025833964,
+    "probe_count":40
+  },
+  "actual_c_group_extend_forward_distribution": {
+    "captured_extend_forward_count": 30,
+    "batch_size_distribution": {"1":29,"2":1},
+    "note": "29 singleton trigger forwards and one two-RID combined forward across five repeats (six expected Extend forwards per repeat); this low merge rate is retained without reinterpretation as guaranteed benefit"
+  },
+  "strict_idle_metrics": {
+    "sglang:token_usage":0.0,
+    "sglang:full_token_usage":0.0,
+    "sglang:window_token_usage":0.0,
+    "sglang:swa_token_usage":0.0,
+    "sglang:mamba_usage":0.0
+  },
+  "raw_report": "/data/tmp/e067-phase-perf-final/phase-perf-report.json",
+  "raw_transaction_log": "/var/tmp/e067-phase-tx-final.jsonl",
+  "raw_forward_capture": "/var/tmp/e067-batch-forward.jsonl",
+  "interpretation": "Under this synthetic phase-staggered run, C improved paired output throughput over B (54.32 vs 30.73 tokens/s) and was below A pure Decode; C TPOT was 37.38 ms vs B 49.24 ms. Only one combined batch-size-2 forward occurred; most C forwards were singleton. This demonstrates opportunity-dependent merge behavior, not an unconditional throughput gain or production forecast."
+}
