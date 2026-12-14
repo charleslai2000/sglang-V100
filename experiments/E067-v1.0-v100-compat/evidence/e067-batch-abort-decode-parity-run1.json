@@ -1,0 +1,13 @@
+{
+  "run":"e067-batch-abort-decode-parity-run1",
+  "commit_under_test":"3bae795abefe0c27d02b8330860335d63c8479a0",
+  "host":"v100-svr1",
+  "source_group_abort":"evidence/e067-batch-abort-isolation-run1.json",
+  "oracle":"separate exact-history teacher forcing using e067_resumed_decode_oracle.py",
+  "tolerance":0.02,
+  "rows":[
+    {"rid":"e066-controller-b43bb6c9f1a841ce90fe745248f4815f","role":"aborted grouped transaction Req after reservation cleanup","native_argmax":4695,"teacher_forced_argmax":4695,"absolute_logprob_delta":0.000010009913239628077,"pass":true,"oracle":"/data/tmp/e067-batch-abort-run1-oracles/e066-controller-b43bb6c9f1a841ce90fe745248f4815f.json"},
+    {"rid":"e066-controller-0bdc36aa573e4f15bb58bf95d761fdbb","role":"peer completed Probe then resumed Decode","native_argmax":4695,"teacher_forced_argmax":4695,"absolute_logprob_delta":0.000010009913239628077,"pass":true,"oracle":"/data/tmp/e067-batch-abort-run1-oracles/e066-controller-0bdc36aa573e4f15bb58bf95d761fdbb.json"}
+  ],
+  "result":"PASS both same-Req Decode resumes match independent teacher forcing."
+}
