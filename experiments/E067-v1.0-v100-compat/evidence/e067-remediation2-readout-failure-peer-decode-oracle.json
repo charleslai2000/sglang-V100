@@ -1,0 +1,61 @@
+{
+  "rid": "e066-controller-09d0e4f61f7e42d6b9327936ad16d987",
+  "same_request_commit_then_decode": true,
+  "forward_observer": "ForwardObserver.after_forward",
+  "forward_mode": "2",
+  "can_run_graph": true,
+  "runtime_phase_at_observer": "DECODE",
+  "operation_seq_at_observer": 1,
+  "transaction_metadata": {
+    "operation_id": "rid2-probe",
+    "mode": "transient_probe",
+    "decisions": [
+      "discard",
+      "pending"
+    ],
+    "forward_span": [
+      12,
+      15
+    ],
+    "append_token_ids": [
+      211,
+      212
+    ],
+    "input_token_ids_len": 13,
+    "metadata_source_decision": "pending",
+    "metadata_source_stage": "decision"
+  },
+  "transaction_forward_span": [
+    12,
+    15
+  ],
+  "prompt_tokens": 11,
+  "committed_output_tokens_at_observation": 2,
+  "exact_decode_history_tokens": 13,
+  "decode_input_pending_token_id": 4695,
+  "argmax_scored_next_token_id": 2997,
+  "decode_position": 12,
+  "decode_seq_len": 13,
+  "native_raw_logits_shape": [
+    1,
+    128000
+  ],
+  "teacher_forcing_chunk_size": 256,
+  "sampling_parameters": {
+    "temperature": 0,
+    "top_k": 1,
+    "top_p": 1,
+    "repetition_penalty": 1.0,
+    "logit_bias": {},
+    "grammar": null
+  },
+  "native_decode_argmax_token_logprob": -0.03500566631555557,
+  "teacher_forcing_argmax_token_logprob": -0.035471975803375244,
+  "absolute_logprob_delta": 0.00046630948781967163,
+  "native_decode_argmax_token_id": 2997,
+  "teacher_forcing_argmax_token_id": 2997,
+  "argmax_matches": true,
+  "tolerance": 0.02,
+  "pass": true,
+  "capture_file": "/data/tmp/e067-remediation-readout-failure-decodes/e066-controller-09d0e4f61f7e42d6b9327936ad16d987.json"
+}

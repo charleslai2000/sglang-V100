@@ -1,0 +1,63 @@
+{
+  "rid": "e066-controller-a1e255f397104347abba8368032609c0",
+  "same_request_commit_then_decode": true,
+  "forward_observer": "ForwardObserver.after_forward",
+  "forward_mode": "2",
+  "can_run_graph": true,
+  "runtime_phase_at_observer": "DECODE",
+  "operation_seq_at_observer": 1,
+  "transaction_metadata": {
+    "operation_id": "rid2-append",
+    "mode": "append",
+    "decisions": [
+      "commit",
+      "pending"
+    ],
+    "forward_span": [
+      12,
+      16
+    ],
+    "append_token_ids": [
+      201,
+      202,
+      203
+    ],
+    "committed_input_len": 17,
+    "pre_commit_input_len": 13,
+    "metadata_source_decision": "commit",
+    "metadata_source_stage": "before_transfer"
+  },
+  "transaction_forward_span": [
+    12,
+    16
+  ],
+  "prompt_tokens": 11,
+  "committed_output_tokens_at_observation": 6,
+  "exact_decode_history_tokens": 17,
+  "decode_input_pending_token_id": 39,
+  "argmax_scored_next_token_id": 440,
+  "decode_position": 16,
+  "decode_seq_len": 17,
+  "native_raw_logits_shape": [
+    1,
+    128000
+  ],
+  "teacher_forcing_chunk_size": 256,
+  "sampling_parameters": {
+    "temperature": 0,
+    "top_k": 1,
+    "top_p": 1,
+    "repetition_penalty": 1.0,
+    "logit_bias": {},
+    "grammar": null
+  },
+  "native_decode_argmax_token_logprob": -0.8093469142913818,
+  "teacher_forcing_argmax_token_logprob": -0.8052626848220825,
+  "absolute_logprob_delta": 0.004084229469299316,
+  "native_decode_argmax_token_id": 440,
+  "teacher_forcing_argmax_token_id": 440,
+  "argmax_matches": true,
+  "tolerance": 0.02,
+  "pass": true,
+  "capture_file": "/data/tmp/e067-remediation-four-ops-decodes/e066-controller-a1e255f397104347abba8368032609c0.json"
+}

@@ -1,0 +1,28 @@
+{
+  "plan_mode": "batch_failure",
+  "failed_rid": "e066-controller-2faf02ff747344acbe7b8cd7df620dad",
+  "peer_rid": "e066-controller-09d0e4f61f7e42d6b9327936ad16d987",
+  "failed_finish": "abort",
+  "failed_response_token_ids": [],
+  "failed_operation_results": null,
+  "peer_finish": "length",
+  "peer_response_token_count": 20,
+  "peer_operation_results": [
+    {
+      "operation_id": "rid2-probe",
+      "mode": "transient_probe",
+      "result": [
+        -9.412724494934082,
+        -9.383427619934082
+      ],
+      "score_positions": []
+    }
+  ],
+  "grouped_forward_count": 1,
+  "capture": "/data/tmp/e067-remediation-readout-failure-forward.jsonl",
+  "decode_capture_dir": "/data/tmp/e067-remediation-readout-failure-decodes",
+  "failed_decode_capture_exists": false,
+  "peer_decode_capture": "/data/tmp/e067-remediation-readout-failure-decodes/e066-controller-09d0e4f61f7e42d6b9327936ad16d987.json",
+  "peer_decode_runtime_phase": "DECODE",
+  "peer_decode_operation_seq": 1
+}

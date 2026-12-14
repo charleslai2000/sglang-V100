@@ -1,0 +1,200 @@
+{
+  "ready": true,
+  "rids": [
+    "e066-controller-067736a1bd9f4804ad40e633c59d91cb",
+    "e066-controller-a1e255f397104347abba8368032609c0"
+  ],
+  "distinct_prompt_histories": true,
+  "prompt_token_counts": [
+    11,
+    11
+  ],
+  "transaction_forward_count": 4,
+  "transaction_forward_batch_sizes": [
+    2,
+    2,
+    2,
+    2
+  ],
+  "transaction_forward_token_spans": [
+    [
+      [
+        4695,
+        201,
+        202,
+        203
+      ],
+      [
+        4695,
+        101,
+        102
+      ]
+    ],
+    [
+      [
+        440,
+        211,
+        212
+      ],
+      [
+        96,
+        103
+      ]
+    ],
+    [
+      [
+        4695,
+        231,
+        232,
+        233
+      ],
+      [
+        2784,
+        108,
+        109
+      ]
+    ],
+    [
+      [
+        2997,
+        251,
+        252,
+        253
+      ],
+      [
+        969,
+        106,
+        107
+      ]
+    ]
+  ],
+  "decode_capture_dir": "/data/tmp/e067-remediation-four-ops-decodes",
+  "results": [
+    {
+      "rid": "e066-controller-067736a1bd9f4804ad40e633c59d91cb",
+      "operation_ids": [
+        "rid1-append",
+        "rid1-probe",
+        "rid1-candidate",
+        "rid1-sequence"
+      ],
+      "response_token_ids": [
+        597,
+        4695,
+        101,
+        102,
+        496,
+        96,
+        2784,
+        969,
+        355,
+        267,
+        1442,
+        2789,
+        13174,
+        22,
+        40806,
+        13173,
+        685,
+        1976,
+        3002,
+        836
+      ],
+      "prompt_token_ids": [
+        124894,
+        124899,
+        5922,
+        207,
+        96,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901
+      ],
+      "prompt_token_count": 11,
+      "finish_reason": "length",
+      "usage_consistent": true,
+      "scores": {
+        "rid1-probe": [
+          -11.988546371459961,
+          -12.080343246459961
+        ],
+        "rid1-candidate": [
+          -13.146206855773926,
+          -13.450894355773926
+        ],
+        "rid1-sequence": [
+          -26.5489444732666,
+          -14.008647918701172
+        ]
+      },
+      "decode_capture": "/data/tmp/e067-remediation-four-ops-decodes/e066-controller-067736a1bd9f4804ad40e633c59d91cb.json",
+      "decode_capture_operation_seq": 1
+    },
+    {
+      "rid": "e066-controller-a1e255f397104347abba8368032609c0",
+      "operation_ids": [
+        "rid2-append",
+        "rid2-probe",
+        "rid2-candidate",
+        "rid2-sequence"
+      ],
+      "response_token_ids": [
+        597,
+        4695,
+        201,
+        202,
+        203,
+        39,
+        440,
+        4695,
+        2997,
+        496,
+        52071,
+        2784,
+        1275,
+        1094,
+        310,
+        6119,
+        32351,
+        22,
+        1978,
+        589
+      ],
+      "prompt_token_ids": [
+        124894,
+        124899,
+        5922,
+        207,
+        52071,
+        124900,
+        207,
+        124899,
+        63514,
+        207,
+        124901
+      ],
+      "prompt_token_count": 11,
+      "finish_reason": "length",
+      "usage_consistent": true,
+      "scores": {
+        "rid2-probe": [
+          -8.426063537597656,
+          -8.488563537597656
+        ],
+        "rid2-candidate": [
+          -12.234456062316895,
+          -14.238362312316895
+        ],
+        "rid2-sequence": [
+          -27.123699188232422,
+          -12.543391227722168
+        ]
+      },
+      "decode_capture": "/data/tmp/e067-remediation-four-ops-decodes/e066-controller-a1e255f397104347abba8368032609c0.json",
+      "decode_capture_operation_seq": 1
+    }
+  ]
+}

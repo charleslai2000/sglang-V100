@@ -1,0 +1,521 @@
+{
+  "capture": "/data/tmp/e067-remediation-four-ops-forward.jsonl",
+  "transaction_evidence": "/data/tmp/e067-remediation-four-ops-tx.jsonl",
+  "transaction_capture_forward_count": 4,
+  "rows": [
+    {
+      "rid": "e066-controller-a1e255f397104347abba8368032609c0",
+      "operation_id": "rid2-append",
+      "mode": "append",
+      "decisions": [
+        "commit",
+        "pending"
+      ],
+      "batch_size": 2,
+      "row": 2,
+      "forward_span": [
+        12,
+        16
+      ],
+      "formal_prefix_tokens": 12,
+      "row_token_ids": [
+        4695,
+        201,
+        202,
+        203
+      ],
+      "positions": [
+        12,
+        13,
+        14,
+        15
+      ],
+      "native_input_logprobs": [
+        -28.387075424194336,
+        -10.072422981262207,
+        -5.174488067626953,
+        -9.837681770324707
+      ],
+      "transaction_span_input_logprobs": [
+        -28.387075424194336,
+        -10.072422981262207,
+        -5.174488067626953,
+        -9.837681770324707
+      ],
+      "transaction_vs_native_max_delta": 0.0,
+      "teacher_forced_input_logprobs": [
+        -28.38459014892578,
+        -10.086892127990723,
+        -5.17414665222168,
+        -9.841517448425293
+      ],
+      "absolute_deltas": [
+        0.0024852752685546875,
+        0.014469146728515625,
+        0.0003414154052734375,
+        0.0038356781005859375
+      ],
+      "max_absolute_delta": 0.014469146728515625,
+      "span_pass": true,
+      "sdk_scores": null,
+      "oracle_scores": null,
+      "score_absolute_deltas": [],
+      "score_pass": true,
+      "tolerance": 0.02,
+      "pass": true
+    },
+    {
+      "rid": "e066-controller-067736a1bd9f4804ad40e633c59d91cb",
+      "operation_id": "rid1-append",
+      "mode": "append",
+      "decisions": [
+        "commit",
+        "pending"
+      ],
+      "batch_size": 2,
+      "row": 1,
+      "forward_span": [
+        12,
+        15
+      ],
+      "formal_prefix_tokens": 12,
+      "row_token_ids": [
+        4695,
+        101,
+        102
+      ],
+      "positions": [
+        12,
+        13,
+        14
+      ],
+      "native_input_logprobs": [
+        -19.733055114746094,
+        -12.214069366455078,
+        -11.243858337402344
+      ],
+      "transaction_span_input_logprobs": [
+        -19.733055114746094,
+        -12.214069366455078,
+        -11.243858337402344
+      ],
+      "transaction_vs_native_max_delta": 0.0,
+      "teacher_forced_input_logprobs": [
+        -19.74193000793457,
+        -12.209273338317871,
+        -11.24765682220459
+      ],
+      "absolute_deltas": [
+        0.008874893188476562,
+        0.004796028137207031,
+        0.0037984848022460938
+      ],
+      "max_absolute_delta": 0.008874893188476562,
+      "span_pass": true,
+      "sdk_scores": null,
+      "oracle_scores": null,
+      "score_absolute_deltas": [],
+      "score_pass": true,
+      "tolerance": 0.02,
+      "pass": true
+    },
+    {
+      "rid": "e066-controller-a1e255f397104347abba8368032609c0",
+      "operation_id": "rid2-probe",
+      "mode": "transient_probe",
+      "decisions": [
+        "discard",
+        "pending"
+      ],
+      "batch_size": 2,
+      "row": 1,
+      "forward_span": [
+        17,
+        20
+      ],
+      "formal_prefix_tokens": 17,
+      "row_token_ids": [
+        440,
+        211,
+        212
+      ],
+      "positions": [
+        17,
+        18,
+        19
+      ],
+      "native_input_logprobs": [
+        -21.475296020507812,
+        -3.488553524017334,
+        -10.164344787597656
+      ],
+      "transaction_span_input_logprobs": [
+        -21.475296020507812,
+        -3.488553524017334,
+        -10.164344787597656
+      ],
+      "transaction_vs_native_max_delta": 0.0,
+      "teacher_forced_input_logprobs": [
+        -21.4924259185791,
+        -3.484246253967285,
+        -10.156049728393555
+      ],
+      "absolute_deltas": [
+        0.017129898071289062,
+        0.004307270050048828,
+        0.008295059204101562
+      ],
+      "max_absolute_delta": 0.017129898071289062,
+      "span_pass": true,
+      "sdk_scores": [
+        -8.426063537597656,
+        -8.488563537597656
+      ],
+      "oracle_scores": [
+        -8.423643112182617,
+        -8.486143112182617
+      ],
+      "score_absolute_deltas": [
+        0.0024204254150390625,
+        0.0024204254150390625
+      ],
+      "score_pass": true,
+      "tolerance": 0.02,
+      "pass": true
+    },
+    {
+      "rid": "e066-controller-067736a1bd9f4804ad40e633c59d91cb",
+      "operation_id": "rid1-probe",
+      "mode": "transient_probe",
+      "decisions": [
+        "discard",
+        "pending"
+      ],
+      "batch_size": 2,
+      "row": 2,
+      "forward_span": [
+        16,
+        18
+      ],
+      "formal_prefix_tokens": 16,
+      "row_token_ids": [
+        96,
+        103
+      ],
+      "positions": [
+        16,
+        17
+      ],
+      "native_input_logprobs": [
+        -23.72372817993164,
+        -15.582846641540527
+      ],
+      "transaction_span_input_logprobs": [
+        -23.72372817993164,
+        -15.582846641540527
+      ],
+      "transaction_vs_native_max_delta": 0.0,
+      "teacher_forced_input_logprobs": [
+        -23.715909957885742,
+        -15.576295852661133
+      ],
+      "absolute_deltas": [
+        0.007818222045898438,
+        0.006550788879394531
+      ],
+      "max_absolute_delta": 0.007818222045898438,
+      "span_pass": true,
+      "sdk_scores": [
+        -11.988546371459961,
+        -12.080343246459961
+      ],
+      "oracle_scores": [
+        -11.986380577087402,
+        -12.072318077087402
+      ],
+      "score_absolute_deltas": [
+        0.0021657943725585938,
+        0.008025169372558594
+      ],
+      "score_pass": true,
+      "tolerance": 0.02,
+      "pass": true
+    },
+    {
+      "rid": "e066-controller-a1e255f397104347abba8368032609c0",
+      "operation_id": "rid2-candidate",
+      "mode": "sequence_score",
+      "decisions": [
+        "discard",
+        "pending"
+      ],
+      "batch_size": 2,
+      "row": 2,
+      "forward_span": [
+        18,
+        22
+      ],
+      "formal_prefix_tokens": 18,
+      "row_token_ids": [
+        4695,
+        231,
+        232,
+        233
+      ],
+      "positions": [
+        18,
+        19,
+        20,
+        21
+      ],
+      "native_input_logprobs": [
+        -23.047996520996094,
+        -8.280198097229004,
+        -11.21959114074707,
+        -11.020588874816895
+      ],
+      "transaction_span_input_logprobs": [
+        -23.047996520996094,
+        -8.280198097229004,
+        -11.21959114074707,
+        -11.020588874816895
+      ],
+      "transaction_vs_native_max_delta": 0.0,
+      "teacher_forced_input_logprobs": [
+        -23.05683135986328,
+        -8.282286643981934,
+        -11.229852676391602,
+        -11.024389266967773
+      ],
+      "absolute_deltas": [
+        0.0088348388671875,
+        0.0020885467529296875,
+        0.01026153564453125,
+        0.0038003921508789062
+      ],
+      "max_absolute_delta": 0.01026153564453125,
+      "span_pass": true,
+      "sdk_scores": [
+        -12.234456062316895,
+        -14.238362312316895
+      ],
+      "oracle_scores": [
+        -12.230923652648926,
+        -14.241177558898926
+      ],
+      "score_absolute_deltas": [
+        0.00353240966796875,
+        0.00281524658203125
+      ],
+      "score_pass": true,
+      "tolerance": 0.02,
+      "pass": true
+    },
+    {
+      "rid": "e066-controller-067736a1bd9f4804ad40e633c59d91cb",
+      "operation_id": "rid1-candidate",
+      "mode": "sequence_score",
+      "decisions": [
+        "discard",
+        "pending"
+      ],
+      "batch_size": 2,
+      "row": 1,
+      "forward_span": [
+        17,
+        20
+      ],
+      "formal_prefix_tokens": 17,
+      "row_token_ids": [
+        2784,
+        108,
+        109
+      ],
+      "positions": [
+        17,
+        18,
+        19
+      ],
+      "native_input_logprobs": [
+        -23.76399803161621,
+        -13.991549491882324,
+        -12.162808418273926
+      ],
+      "transaction_span_input_logprobs": [
+        -23.76399803161621,
+        -13.991549491882324,
+        -12.162808418273926
+      ],
+      "transaction_vs_native_max_delta": 0.0,
+      "teacher_forced_input_logprobs": [
+        -23.762439727783203,
+        -13.995147705078125,
+        -12.17324447631836
+      ],
+      "absolute_deltas": [
+        0.0015583038330078125,
+        0.0035982131958007812,
+        0.010436058044433594
+      ],
+      "max_absolute_delta": 0.010436058044433594,
+      "span_pass": true,
+      "sdk_scores": [
+        -13.146206855773926,
+        -13.450894355773926
+      ],
+      "oracle_scores": [
+        -13.150763511657715,
+        -13.461310386657715
+      ],
+      "score_absolute_deltas": [
+        0.0045566558837890625,
+        0.010416030883789062
+      ],
+      "score_pass": true,
+      "tolerance": 0.02,
+      "pass": true
+    },
+    {
+      "rid": "e066-controller-a1e255f397104347abba8368032609c0",
+      "operation_id": "rid2-sequence",
+      "mode": "sequence_score",
+      "decisions": [
+        "discard",
+        "pending"
+      ],
+      "batch_size": 2,
+      "row": 1,
+      "forward_span": [
+        19,
+        23
+      ],
+      "formal_prefix_tokens": 19,
+      "row_token_ids": [
+        2997,
+        251,
+        252,
+        253
+      ],
+      "positions": [
+        19,
+        20,
+        21,
+        22
+      ],
+      "native_input_logprobs": [
+        -27.123699188232422,
+        -12.543391227722168,
+        -12.288302421569824,
+        -11.906949996948242
+      ],
+      "transaction_span_input_logprobs": [
+        -27.123699188232422,
+        -12.543391227722168,
+        -12.288302421569824,
+        -11.906949996948242
+      ],
+      "transaction_vs_native_max_delta": 0.0,
+      "teacher_forced_input_logprobs": [
+        -27.141202926635742,
+        -12.553924560546875,
+        -12.290972709655762,
+        -11.906427383422852
+      ],
+      "absolute_deltas": [
+        0.017503738403320312,
+        0.010533332824707031,
+        0.0026702880859375,
+        0.000522613525390625
+      ],
+      "max_absolute_delta": 0.017503738403320312,
+      "span_pass": true,
+      "sdk_scores": [
+        -27.123699188232422,
+        -12.543391227722168
+      ],
+      "oracle_scores": [
+        -27.141202926635742,
+        -12.553924560546875
+      ],
+      "score_absolute_deltas": [
+        0.017503738403320312,
+        0.010533332824707031
+      ],
+      "score_pass": true,
+      "tolerance": 0.02,
+      "pass": true
+    },
+    {
+      "rid": "e066-controller-067736a1bd9f4804ad40e633c59d91cb",
+      "operation_id": "rid1-sequence",
+      "mode": "sequence_score",
+      "decisions": [
+        "discard",
+        "pending"
+      ],
+      "batch_size": 2,
+      "row": 2,
+      "forward_span": [
+        18,
+        21
+      ],
+      "formal_prefix_tokens": 18,
+      "row_token_ids": [
+        969,
+        106,
+        107
+      ],
+      "positions": [
+        18,
+        19,
+        20
+      ],
+      "native_input_logprobs": [
+        -26.5489444732666,
+        -14.008647918701172,
+        -13.623832702636719
+      ],
+      "transaction_span_input_logprobs": [
+        -26.5489444732666,
+        -14.008647918701172,
+        -13.623832702636719
+      ],
+      "transaction_vs_native_max_delta": 0.0,
+      "teacher_forced_input_logprobs": [
+        -26.551755905151367,
+        -14.010920524597168,
+        -13.62341022491455
+      ],
+      "absolute_deltas": [
+        0.002811431884765625,
+        0.0022726058959960938,
+        0.00042247772216796875
+      ],
+      "max_absolute_delta": 0.002811431884765625,
+      "span_pass": true,
+      "sdk_scores": [
+        -26.5489444732666,
+        -14.008647918701172
+      ],
+      "oracle_scores": [
+        -26.551755905151367,
+        -14.010920524597168
+      ],
+      "score_absolute_deltas": [
+        0.002811431884765625,
+        0.0022726058959960938
+      ],
+      "score_pass": true,
+      "tolerance": 0.02,
+      "pass": true
+    }
+  ],
+  "errors": [],
+  "matched_round_trip_count": 8,
+  "matched_unique_operation_count": 8,
+  "captured_rids": [
+    "e066-controller-067736a1bd9f4804ad40e633c59d91cb",
+    "e066-controller-a1e255f397104347abba8368032609c0"
+  ],
+  "pass": true
+}
