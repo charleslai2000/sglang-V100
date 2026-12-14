@@ -1,0 +1,47 @@
+{
+  "run": "e067-natural-batch-run3",
+  "commit_under_test": "6b28d3a79b5a0e97d589a6bf82e85747c1de49e8",
+  "host": "v100-svr1",
+  "configuration": {
+    "model": "/var/tmp/lfm3",
+    "dtype": "float16",
+    "page_size": 256,
+    "non_overlap": true,
+    "radix_disabled": true,
+    "pp_size": 1,
+    "max_running_requests": 2,
+    "strict_busy_check": true
+  },
+  "capture_method": "ModelRunner ForwardObserver.after_forward injected through batch_forward_observer/sitecustomize.py",
+  "target_rids": [
+    "e066-controller-7bf8354311e143748cf2fa78fe390469",
+    "e066-controller-064353713bb94216a47542e04eb3e57d"
+  ],
+  "sdk_result_checks": {
+    "both_finished_length": true,
+    "completion_tokens_each": 20,
+    "usage_consistent": true,
+    "four_unique_ordered_operation_ids_per_rid": true
+  },
+  "observed_forward_count": 4,
+  "batch_size_distribution": {"2": 4},
+  "forward_rows": [
+    {"operation": "Append", "batch_size": 2, "extend_seq_lens": [3, 3], "input_token_ids": [4695, 101, 102, 4695, 101, 102]},
+    {"operation": "Probe", "batch_size": 2, "extend_seq_lens": [2, 2], "input_token_ids": [96, 103, 96, 103]},
+    {"operation": "CandidateScore", "batch_size": 2, "extend_seq_lens": [3, 3], "input_token_ids": [2784, 108, 109, 2784, 108, 109]},
+    {"operation": "SequenceScore", "batch_size": 2, "extend_seq_lens": [3, 3], "input_token_ids": [969, 106, 107, 969, 106, 107]}
+  ],
+  "raw_capture": "/var/tmp/e067-natural-forward-run3.jsonl",
+  "sdk_outputs": [
+    "/data/tmp/e067-natural-batch-run3/rid1.json",
+    "/data/tmp/e067-natural-batch-run3/rid2.json"
+  ],
+  "distribution_scope": "deliberately synchronized two-RID four-operation trigger sample; not a representative production arrival trace or fleet distribution",
+  "strict_idle_metrics": {
+    "sglang:token_usage": 0.0,
+    "sglang:full_token_usage": 0.0,
+    "sglang:window_token_usage": 0.0,
+    "sglang:swa_token_usage": 0.0,
+    "sglang:mamba_usage": 0.0
+  }
+}

@@ -16,7 +16,7 @@ if _ARM and _OUT and _TARGETS:
     from sglang.srt.model_executor.model_runner import ModelRunner
 
     _lock = threading.Lock()
-    _original_initialize = ModelRunner.initialize
+    _original_init = ModelRunner.__init__
 
     class _BatchForwardObserver:
         def after_forward(self, batch, forward_batch, logits_output, *, can_run_graph):
@@ -83,10 +83,9 @@ if _ARM and _OUT and _TARGETS:
                     os.close(fd)
             return None
 
-    def _initialize_with_batch_observer(self, *args, **kwargs):
-        result = _original_initialize(self, *args, **kwargs)
+    def _init_with_batch_observer(self, *args, **kwargs):
+        _original_init(self, *args, **kwargs)
         if self.supports_forward_observer():
             self.forward_observer = _BatchForwardObserver()
-        return result
 
-    ModelRunner.initialize = _initialize_with_batch_observer
+    ModelRunner.__init__ = _init_with_batch_observer

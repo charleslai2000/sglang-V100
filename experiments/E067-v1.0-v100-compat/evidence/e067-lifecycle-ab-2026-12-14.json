@@ -75,7 +75,9 @@
     "sglang:mamba_usage": 0.0
   },
   "performance": {
-    "artifact": "/data/tmp/e067-perf-final1/perf-report.json",
+    "artifact": "/data/tmp/e067-perf-final2/perf-report.json",
+    "first_timing_attempt": "/data/tmp/e067-perf-final1/perf-report.json",
+    "first_timing_attempt_note": "Its effective TPS aggregation summed independently timed requests for serial mode and used max single-request latency for batch mode; retained as a timing attempt but excluded from the corrected comparison.",
     "repeats": 3,
     "completion_tokens_per_request": 32,
     "per_mode_operation_counts": {
@@ -85,38 +87,40 @@
     },
     "measurements": {
       "pure_decode": {
-        "pair_tps_each_repeat": [20.68, 19.8, 20.93],
-        "median_pair_tps": 20.683509183661965,
-        "median_request_tpot_ms": 50.25035854815806,
-        "request_latency_p95_s": 1.6497030099853873
+        "pair_tps_each_repeat": [18.786006557451568, 20.2630053431652, 20.279361243289966],
+        "median_pair_tps": 20.2630053431652,
+        "median_request_tpot_ms": 50.935557354316714,
+        "request_latency_p95_s": 1.84563265403267
       },
       "serial_micro_extend_all_four_operations": {
-        "pair_tps_each_repeat": [70.97, 73.14, 75.48],
-        "median_pair_tps": 73.13835817272343,
-        "median_request_tpot_ms": 54.75087643548426,
-        "request_latency_p95_s": 1.807450448977761
+        "pair_tps_each_repeat": [18.225621839398062, 15.708608037517912, 18.919009662418137],
+        "median_pair_tps": 18.225621839398062,
+        "median_request_tpot_ms": 55.657469032843025,
+        "request_latency_p95_s": 2.637091443000827
       },
       "opportunistic_batch_all_four_operations": {
-        "pair_tps_each_repeat": [141.99, 143.28, 144.86],
-        "median_pair_tps": 143.28476785086463,
-        "median_request_tpot_ms": 58.02832319468801,
-        "request_latency_p95_s": 2.037503252038732
+        "pair_tps_each_repeat": [29.378919357648655, 34.33645723411899, 35.5702162844959],
+        "median_pair_tps": 34.33645723411899,
+        "median_request_tpot_ms": 59.05767035531631,
+        "request_latency_p95_s": 2.80838656402193
       }
     },
-    "operation_forward_latency_ms_observed_from_transaction_telemetry": {
-      "count_includes_non_perf_lifecycle_smokes": 57,
-      "median": 47.226639988366514,
-      "p95": 58.70999995386228,
-      "warning": "not Probe-only P95 and not separated by mode; do not relabel as Probe P95"
+    "completed_operation_latency_ms_by_mode": {
+      "source": "/var/tmp/e067-perf2-tx.jsonl",
+      "method": "pending decision snapshot to terminal Commit/Discard cleanup snapshot; includes scheduler wait, Readout/Commit or Discard and configured pending hold (0 ms in this run)",
+      "append": {"n": 14, "p50": 59.54137499793433, "p95": 114.03201601933688},
+      "transient_probe": {"n": 14, "p50": 57.34340249910019, "p95": 83.88548897346482},
+      "sequence_score_combined": {"n": 28, "p50": 57.76780148153193, "p95": 115.86138396523893},
+      "candidate_and_sequence_are_not_separated": true
     },
     "forced_plan_pairing": true,
-    "natural_trigger_batch_size_distribution": "not measured",
-    "forward_batch_size_distribution_during_perf": "not captured",
-    "performance_acceptance": "not complete; pair TPS and end-to-end TPOT are measured, but Probe-only P95 and actual batch-size histogram are missing"
+    "natural_trigger_batch_size_distribution": "see evidence/e067-natural-batch-run3.json: deliberately synchronized four-operation two-RID sample had batch-size=2 on all four forwards; not representative production arrival trace",
+    "forward_batch_size_distribution_during_perf": "not captured by performance harness; natural synchronized sample separately captured",
+    "performance_acceptance": "forced-plan A/B/C counters and per-operation P95 measured; natural synchronized trigger histogram captured, but production workload distribution is not measured"
   },
   "environment_limitations": {
     "mamba_capacity_unit_collection": "FlashInfer SM70 module lacks trtllm_mxint4_block_scale_moe; dependency not upgraded",
     "alternate_pytest_invocation": "pytest unavailable in runtime venv; system pytest collected incompatible installed modules; source-first test then hit same missing FlashInfer symbol"
   },
-  "final_acceptance": "NOT ACCEPTED: natural workload batch-size distribution, Probe-only P95, complete lifecycle Abort isolation, and architecture white-box review/final candidate diffs remain outstanding"
+  "final_acceptance": "NOT ACCEPTED: pending-transaction Abort verification, representative production batch-size distribution, architecture white-box review/final candidate diff review remain outstanding"
 }
