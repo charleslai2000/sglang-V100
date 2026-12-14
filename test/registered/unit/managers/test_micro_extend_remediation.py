@@ -186,6 +186,10 @@ def test_fatal_resource_error_escapes_scheduler_failure_handling():
 def test_after_batch_result_does_not_swallow_fatal_resource_error():
     executor = object.__new__(SchedulerMicroExtendExecutor)
     executor.pending = {}
+    executor.ready = {}
+    executor._ready_sequence = 0
+    executor._ready_dispatch_metadata = {}
+    executor._pause = lambda _req, _batch: None
     step = CognitiveOperationStep(
         after_output_tokens=0,
         mode="transient_probe",
@@ -193,7 +197,10 @@ def test_after_batch_result_does_not_swallow_fatal_resource_error():
         candidate_token_ids=(2,),
         operation_id="fatal-op",
     )
-    runtime = SimpleNamespace(due_steps=lambda _count: [step])
+    runtime = SimpleNamespace(
+        due_steps=lambda _count: [step],
+        record=lambda _req, _event: None,
+    )
     req = SimpleNamespace(
         rid="fatal-rid",
         cognitive_runtime=runtime,
@@ -210,7 +217,7 @@ def test_after_batch_result_does_not_swallow_fatal_resource_error():
     def run_step(*_args):
         raise error
 
-    executor._run_step = run_step
+    executor._dispatch_ready = lambda source_batch: run_step(req, step, source_batch)
     with pytest.raises(FatalMicroExtendResourceError):
         executor.after_batch_result(batch)
 

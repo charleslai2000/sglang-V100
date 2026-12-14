@@ -37,10 +37,10 @@ def max_live_requests_with_transaction_quota(
     transaction_quota: int,
     other_slots: int = 0,
 ) -> int:
-    """Solve live capacity with an optional equal-size transaction quota.
+    """Solve C against a fixed independent transaction quota T.
 
-    A zero transaction quota is the native ratio calculation. When enabled,
-    evaluate T from each candidate C so clipping C also clips T.
+    A zero transaction quota is the native ratio calculation. T does not shrink
+    when the memory solver lowers the requested live capacity C.
     """
     if (
         requested_live < 0
@@ -52,10 +52,9 @@ def max_live_requests_with_transaction_quota(
     ):
         raise ValueError("invalid Mamba transaction-capacity inputs")
     for candidate in range(requested_live, 0, -1):
-        quota = min(candidate, transaction_quota)
         if candidate <= max(
             0,
-            (state_capacity - other_slots - quota * slots_per_request)
+            (state_capacity - other_slots - transaction_quota * slots_per_request)
             // ratio,
         ):
             return candidate

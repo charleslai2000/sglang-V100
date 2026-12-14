@@ -107,6 +107,15 @@ class MicroExtendResult:
 
 
 @dataclass
+class ReadyMicroExtendOperation:
+    req: object
+    step: object
+    ready_sequence: int
+    waited_decode_steps: int = 0
+    ready_at_monotonic: float = field(default_factory=time.monotonic)
+
+
+@dataclass
 class _PreparedMicroExtend:
     req: object
     step: object
@@ -147,6 +156,9 @@ class SchedulerMicroExtendExecutor:
         self.scheduler = scheduler
         self.paused = MicroExtendReqList(ListKind.MICRO_EXTEND, scheduler)
         self.pending: dict[str, PendingCognitiveTransaction] = {}
+        self.ready: dict[str, ReadyMicroExtendOperation] = {}
+        self._ready_sequence = 0
+        self._ready_dispatch_metadata: dict[tuple[str, str], dict] = {}
         self._lock = threading.RLock()
         self._evidence_path = os.environ.get(_EVIDENCE_ENV)
 
@@ -182,6 +194,11 @@ class SchedulerMicroExtendExecutor:
             raise NotImplementedError(
                 "cognitive_operation does not support return_logprob/top_logprobs"
             )
+        if int(getattr(scheduler.req_to_token_pool, "transaction_reserved_rows", 0)) <= 0:
+            raise RuntimeError(
+                "cognitive_operation requires a positive "
+                "--micro-extend-transaction-capacity"
+            )
         runtime = CognitiveRuntimeState.from_request(contract)
         req.cognitive_runtime = runtime
         req.cognitive_operation_results = []
@@ -203,47 +220,176 @@ class SchedulerMicroExtendExecutor:
     # -- scheduler hooks --
 
     def after_batch_result(self, batch) -> None:
-        """Run due operations from one completed Decode boundary.
+        """Enqueue boundary-triggered operations and drain eligible ready groups.
 
-        Requests are grouped only within this result; this hook never waits for
-        another scheduler iteration. Singletons retain the established path.
+        A ready request stays paused in the normal request-list ownership model,
+        but owns no transaction row/state/KV until dispatch selects its group.
+        Only completed Decode batches advance the waiting-step clock.
         """
-        if batch is None or not batch.reqs or not batch.forward_mode.is_decode():
-            return
-        groups: dict[str, list[tuple[object, object]]] = {}
-        from sglang.srt.environ import envs
-
-        configured_max_batch_size = envs.SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE.get()
-        max_batch_size = (
-            len(batch.reqs)
-            if configured_max_batch_size <= 0
-            else max(1, configured_max_batch_size)
+        is_decode = bool(
+            batch is not None
+            and batch.reqs
+            and batch.forward_mode.is_decode()
         )
-        for req in list(batch.reqs):
-            runtime = getattr(req, "cognitive_runtime", None)
-            if runtime is None or req.rid in self.pending:
-                continue
-            if req.finished() or not req.kv.holds_kv:
-                continue
-            # Do not consume the schedule step before any member of this boundary
-            # can hold its transaction row and state. A partial row-acquisition
-            # failure must not silently leave another RID's due operation behind.
-            due = runtime.due_steps(len(req.output_ids))
-            if due:
-                step = due[0]
-                groups.setdefault(self._operation_group(step), []).append((req, step))
-        for members in groups.values():
-            for offset in range(0, len(members), max_batch_size):
-                group = members[offset : offset + max_batch_size]
-                if len(group) == 1:
-                    req, step = group[0]
-                    try:
-                        self._run_step(req, step, batch)
-                    except BaseException as exc:
-                        _raise_if_fatal_resource_error(exc)
-                        self._fail(req, exc)
+        if not hasattr(self, "ready"):
+            # Keep scheduler hook behavior explicit for lightweight legacy
+            # test doubles and during staged executor construction.
+            self.ready = {}
+            self._ready_dispatch_metadata = {}
+            self._ready_sequence = 0
+        if is_decode:
+            # A Decode result advances only the ready entries that existed at
+            # the start of this boundary. Newly-triggered operations start at 0.
+            for entry in self.ready.values():
+                entry.waited_decode_steps += 1
+            decode_members = [
+                req
+                for req in batch.reqs
+                if not getattr(req, "_micro_extend_transaction", False)
+            ]
+            for req in decode_members:
+                runtime = getattr(req, "cognitive_runtime", None)
+                if (
+                    runtime is None
+                    or req.rid in self.pending
+                    or req.rid in self.ready
+                    or req.finished()
+                    or not req.kv.holds_kv
+                ):
                     continue
-                self._run_group(group, batch)
+                due = runtime.due_steps(len(req.output_ids))
+                if due:
+                    self._enqueue_ready(req, due[0], batch)
+        self._dispatch_ready(source_batch=batch)
+
+    def _enqueue_ready(self, req, step, source_batch) -> None:
+        runtime = req.cognitive_runtime
+        runtime.phase = CognitiveReqPhase.PAUSED_FOR_MICRO_EXTEND
+        runtime.pending_operation = step.operation_id
+        runtime.record(req, f"micro_extend_ready:{step.operation_id}")
+        self._ready_sequence += 1
+        self.ready[req.rid] = ReadyMicroExtendOperation(
+            req=req, step=step, ready_sequence=self._ready_sequence
+        )
+        self._pause(req, source_batch)
+
+    def _transaction_slots_available(self) -> int:
+        pool = self.scheduler.req_to_token_pool
+        quota = int(getattr(pool, "transaction_reserved_rows", 0))
+        in_use = int(getattr(pool, "_transaction_capacity_in_use", 0))
+        return max(0, quota - in_use)
+
+    def _has_executable_decode(self) -> bool:
+        for req in list(self.scheduler.running_reqs):
+            if req.rid in self.ready or req.rid in self.pending:
+                continue
+            if not req.finished() and req.kv.holds_kv:
+                return True
+        return False
+
+    def _dispatch_ready(self, source_batch) -> None:
+        if not self.ready:
+            return
+        from sglang.srt.environ import envs
+        from sglang.srt.runtime_context import get_schedule
+
+        max_batch_size = int(get_schedule().max_micro_extend_batch_size)
+        max_wait_steps = int(get_schedule().micro_extend_max_wait_steps)
+        test_batch_cap = envs.SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE.get()
+        if test_batch_cap > 0:
+            max_batch_size = min(max_batch_size, test_batch_cap)
+        if max_batch_size <= 0 or max_wait_steps < 0:
+            raise RuntimeError(
+                "max_micro_extend_batch_size must be positive and "
+                "micro_extend_max_wait_steps must be non-negative"
+            )
+
+        for entry in list(self.ready.values()):
+            req = entry.req
+            runtime = req.cognitive_runtime
+            if req.finished() or not req.kv.holds_kv:
+                self.ready.pop(req.rid, None)
+                if not req.finished():
+                    self._abort(req, "Micro-Extend request lost its live KV while Ready")
+                continue
+            if runtime.cancel_requested.is_set():
+                self.ready.pop(req.rid, None)
+                self._abort(req, runtime.cancel_reason or "request cancelled")
+
+        while self.ready:
+            available = self._transaction_slots_available()
+            if available <= 0:
+                return
+            groups: dict[str, list[ReadyMicroExtendOperation]] = {}
+            for entry in self.ready.values():
+                groups.setdefault(self._operation_group(entry.step), []).append(entry)
+            ordered_groups = sorted(
+                groups.values(), key=lambda group: min(x.ready_sequence for x in group)
+            )
+            overdue = [
+                entry
+                for entry in self.ready.values()
+                if entry.waited_decode_steps >= max_wait_steps
+            ]
+            reason = None
+            selected = None
+            if overdue:
+                oldest = min(overdue, key=lambda item: item.ready_sequence)
+                selected = groups[self._operation_group(oldest.step)]
+                reason = (
+                    "full"
+                    if len(selected) >= max_batch_size
+                    else "same_step"
+                    if max_wait_steps == 0
+                    else "timeout"
+                )
+            else:
+                full = [group for group in ordered_groups if len(group) >= max_batch_size]
+                if full:
+                    selected = full[0]
+                    reason = "full"
+                elif not self._has_executable_decode():
+                    selected = ordered_groups[0]
+                    reason = "idle"
+            if selected is None:
+                return
+
+            selected = sorted(selected, key=lambda item: item.ready_sequence)
+            members = selected[: min(max_batch_size, available)]
+            for entry in members:
+                self.ready.pop(entry.req.rid, None)
+                self._ready_dispatch_metadata[(entry.req.rid, entry.step.operation_id)] = {
+                    "_ready_wait_steps": entry.waited_decode_steps,
+                    "_ready_wait_seconds": max(
+                        0.0, time.monotonic() - entry.ready_at_monotonic
+                    ),
+                    "_dispatch_reason": reason,
+                    "_execution_batch_size": len(members),
+                }
+            try:
+                if len(members) == 1:
+                    self._run_step(members[0].req, members[0].step, source_batch)
+                else:
+                    self._run_group(
+                        [(entry.req, entry.step) for entry in members],
+                        source_batch,
+                    )
+            except BaseException as exc:
+                _raise_if_fatal_resource_error(exc)
+                for entry in members:
+                    if not entry.req.finished():
+                        self._fail(entry.req, exc)
+            finally:
+                for entry in members:
+                    self._ready_dispatch_metadata.pop(
+                        (entry.req.rid, entry.step.operation_id), None
+                    )
+            # A successful group may hold all T slots as Pending. Looping again
+            # rechecks the physical quota before selecting another compatible group.
+
+    def on_idle(self) -> None:
+        """Dispatch queued work when no ordinary Decode can run."""
+        self._dispatch_ready(source_batch=None)
 
     @staticmethod
     def _operation_group(step) -> str:
@@ -265,7 +411,7 @@ class SchedulerMicroExtendExecutor:
     def _operation_for_step(self, req, step) -> dict:
         prefix = int(req.kv.kv_committed_len)
         pending_count = len(req.origin_input_ids) + len(req.output_ids) - prefix
-        return {
+        operation = {
             "mode": (
                 MicroExtendMode.SEQUENCE_SCORE.value
                 if step.score_kind == "candidate"
@@ -282,6 +428,10 @@ class SchedulerMicroExtendExecutor:
             "cancel_at": step.cancel_at,
             "cancel_after_ms": step.cancel_after_ms,
         }
+        operation.update(
+            self._ready_dispatch_metadata.get((req.rid, step.operation_id), {})
+        )
+        return operation
 
     def _run_group(self, members, source_batch) -> None:
         rows = []
@@ -297,12 +447,14 @@ class SchedulerMicroExtendExecutor:
             runtime.phase = CognitiveReqPhase.MICRO_EXTEND_RUNNING
             operation = self._operation_for_step(req, step)
             if step.inject_error:
+                self.ready.pop(req.rid, None)
                 self._fail(req, RuntimeError("injected cognitive runtime operation failure"))
                 continue
             try:
                 operation["step"] = step
                 rows.append(self._begin_transaction(req, operation))
             except BaseException as exc:
+                self.ready.pop(req.rid, None)
                 _raise_if_fatal_resource_error(exc)
                 self._fail(req, exc)
         if not rows:
@@ -315,6 +467,10 @@ class SchedulerMicroExtendExecutor:
                 raise RuntimeError(
                     f"due cognitive step changed while reserving {row.req.rid}"
                 )
+            metadata = self._ready_dispatch_metadata.get(
+                (row.req.rid, row.step.operation_id), {}
+            )
+            row.operation.update(metadata)
         try:
             outputs = self._prepare_group(rows)
         except BaseException as exc:
@@ -1591,6 +1747,11 @@ class SchedulerMicroExtendExecutor:
     ) -> None:
         """Clean a paused reservation before delegating to native request retire."""
         transaction = self.pending.get(req.rid)
+        if not hasattr(self, "ready"):
+            self.ready = {}
+        # Ready requests own no temporary row/state/KV; remove them before the
+        # native retirer and never call _begin_transaction for a queued Abort.
+        self.ready.pop(req.rid, None)
         try:
             if transaction is not None:
                 self._discard(transaction, decision)
@@ -1639,7 +1800,8 @@ class SchedulerMicroExtendExecutor:
             seen.add(id(target))
             if any(item is req for item in target.reqs):
                 target.filter_batch(reqs_to_exclude=[req])
-        move([req], self.paused)
+        if req.owner_list is not self.paused:
+            move([req], self.paused)
 
     def _resume(self, req, expected_repetition_state=None, pending_token=None) -> None:
         scheduler = self.scheduler
@@ -1904,6 +2066,22 @@ class SchedulerMicroExtendExecutor:
             ),
             "operation_latency_ms": max(
                 0.0, (now - transaction.created_at) * 1000.0
+            ),
+            "ready_wait_decode_steps": transaction.operation.get(
+                "_ready_wait_steps", 0
+            ),
+            "ready_dispatch_reason": transaction.operation.get(
+                "_dispatch_reason", "immediate"
+            ),
+            "ready_wait_seconds": transaction.operation.get(
+                "_ready_wait_seconds", 0.0
+            ),
+            "probe_end_to_end_ms": (
+                max(0.0, (now - transaction.created_at) * 1000.0)
+                + float(transaction.operation.get("_ready_wait_seconds", 0.0)) * 1000.0
+            ),
+            "execution_batch_size": transaction.operation.get(
+                "_execution_batch_size", 1
             ),
             "decision_latency_ms": max(
                 0.0, (now - transaction.forward_completed_at) * 1000.0

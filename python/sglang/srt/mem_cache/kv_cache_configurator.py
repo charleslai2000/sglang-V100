@@ -1604,17 +1604,32 @@ class KVCacheConfigurator:
             )
 
     def _micro_extend_reserved_rows(self, max_running_requests: int) -> int:
-        """Concurrent transaction quota and physical row headroom (not a partition)."""
+        """Return transaction quota T, independent of live capacity C."""
         from sglang.srt.configs.lfm3 import Lfm3Config
 
-        if (
+        configured = get_schedule().micro_extend_transaction_capacity
+        supported = (
             isinstance(self.mambaish_config, Lfm3Config)
             and self.is_hybrid_swa
             and not get_memory().enable_unified_memory
             and not self.is_draft_worker
-        ):
-            return max_running_requests
-        return 0
+        )
+        if not supported:
+            if configured not in (None, 0):
+                raise ValueError(
+                    "--micro-extend-transaction-capacity is supported only for "
+                    "the target LFM3 hybrid-SWA pool"
+                )
+            return 0
+        quota = max_running_requests if configured is None else int(configured)
+        if quota < 0:
+            raise ValueError("micro_extend_transaction_capacity must be non-negative")
+        if quota > max_running_requests:
+            raise ValueError(
+                "micro_extend_transaction_capacity must not exceed the "
+                f"per-worker live request capacity ({max_running_requests})"
+            )
+        return quota
 
     def _req_pool_base_rows(self, max_running_requests: int) -> int:
         """Ordinary request-row capacity before Micro-Extend transaction headroom.
@@ -3470,9 +3485,8 @@ class KVCacheConfigurator:
                 else 0
             )
             state_capacity = get_schedule().max_mamba_cache_size
-            transaction_reservation_enabled = (
-                self._micro_extend_reserved_rows(max_num_reqs) > 0
-            )
+            transaction_quota = self._micro_extend_reserved_rows(max_num_reqs)
+            transaction_reservation_enabled = transaction_quota > 0
             # Existing ratio sizing covers its original other/cache ownership;
             # explicitly remove that share before reserving T complete temporary
             # working+tracking sets in the same native slot allocator.
@@ -3491,7 +3505,7 @@ class KVCacheConfigurator:
                 ratio=ratio,
                 slots_per_request=slots_per_request,
                 transaction_quota=(
-                    max_num_reqs if transaction_reservation_enabled else 0
+                    transaction_quota if transaction_reservation_enabled else 0
                 ),
                 other_slots=(
                     other_slots
@@ -3855,14 +3869,16 @@ class KVCacheConfigurator:
         elif (
             get_memory().disable_radix_cache or get_exec().mamba.decode_state_free_radix
         ) and get_schedule().max_running_requests is not None:
+            live_state_slots = (
+                get_schedule().max_running_requests // self.attn_dp_size
+            )
+            transaction_state_slots = self._micro_extend_reserved_rows(
+                max(1, live_state_slots)
+            )
             get_context().override(
                 "mamba_pool.from_max_running_requests",
                 max_mamba_cache_size=max(
-                    1,
-                    get_schedule().max_running_requests // self.attn_dp_size
-                    + self._micro_extend_reserved_rows(
-                        max(1, get_schedule().max_running_requests // self.attn_dp_size)
-                    ),
+                    1, live_state_slots + transaction_state_slots
                 ),
             )
             # Reserve intermediate memory based on capped max_num_reqs (+1: the

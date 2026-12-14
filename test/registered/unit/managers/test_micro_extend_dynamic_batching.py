@@ -1,0 +1,181 @@
+from types import SimpleNamespace
+import threading
+from unittest.mock import patch
+
+from sglang.srt.managers.micro_extend_scheduler import (
+    ReadyMicroExtendOperation,
+    SchedulerMicroExtendExecutor,
+)
+from sglang.test.ci.ci_register import register_cpu_ci
+
+register_cpu_ci(est_time=5, suite="base-a-test-cpu")
+
+
+def _request(rid, operation_id):
+    step = SimpleNamespace(
+        operation_id=operation_id,
+        mode="transient_probe",
+        score_kind=None,
+        token_ids=(10,),
+        score_positions=(),
+        candidate_token_ids=(20,),
+        inject_error=False,
+        failure_point=None,
+        cancel_at=None,
+        cancel_after_ms=None,
+    )
+    runtime = SimpleNamespace(
+        cancel_requested=threading.Event(),
+        cancel_reason=None,
+        phase=None,
+        pending_operation=operation_id,
+        record=lambda _req, _event: None,
+        due_steps=lambda _count: (),
+        take_due_steps=lambda _count: (),
+    )
+    req = SimpleNamespace(
+        rid=rid,
+        cognitive_runtime=runtime,
+        kv=SimpleNamespace(kv_committed_len=4, holds_kv=True, req_pool_idx=1),
+        origin_input_ids=[1, 2, 3, 4],
+        output_ids=[5],
+        finished=lambda: False,
+    )
+    return req, step
+
+
+def _executor(ready, *, max_batch=8, max_wait=16, available=8, has_decode=True):
+    executor = object.__new__(SchedulerMicroExtendExecutor)
+    executor.scheduler = SimpleNamespace(
+        req_to_token_pool=SimpleNamespace(transaction_reserved_rows=8)
+    )
+    executor.pending = {}
+    executor.ready = {}
+    executor._ready_dispatch_metadata = {}
+    for sequence, (req, step, waited) in enumerate(ready, start=1):
+        executor.ready[req.rid] = ReadyMicroExtendOperation(
+            req=req, step=step, ready_sequence=sequence, waited_decode_steps=waited
+        )
+    executor._operation_group = SchedulerMicroExtendExecutor._operation_group
+    executor._operation_for_step = lambda req, step: {
+        "operation_id": step.operation_id,
+        "mode": step.mode,
+        "step": step,
+        "token_ids": step.token_ids,
+        "score_positions": step.score_positions,
+        "candidate_token_ids": step.candidate_token_ids,
+        **executor._ready_dispatch_metadata.get((req.rid, step.operation_id), {}),
+    }
+    executor._transaction_slots_available = lambda: available
+    executor._has_executable_decode = lambda: has_decode
+    executor._run_step = lambda req, step, source: executor.dispatched.append(
+        ([(req, step)], source)
+    )
+    executor.dispatched = []
+
+    def run_group(members, source_batch):
+        executor.dispatched.append((members, source_batch))
+
+    executor._run_group = run_group
+    return executor, SimpleNamespace(
+        max_micro_extend_batch_size=max_batch,
+        micro_extend_max_wait_steps=max_wait,
+    )
+
+
+def test_decode_boundaries_enqueue_and_count_only_completed_decode_steps():
+    req, step = _request("queued", "op-queued")
+    step.after_output_tokens = 1
+    req.output_ids = [5]
+    req.cognitive_runtime.due_steps = lambda _count: (step,)
+    executor, schedule = _executor([])
+    executor.scheduler = SimpleNamespace(
+        req_to_token_pool=SimpleNamespace(transaction_reserved_rows=8),
+        running_reqs=[req],
+    )
+    executor._pause = lambda _req, _batch: None
+    executor._ready_sequence = 0
+    executor._has_executable_decode = lambda: True
+    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
+        decode = SimpleNamespace(
+            reqs=[req],
+            forward_mode=SimpleNamespace(is_decode=lambda: True),
+        )
+        executor.after_batch_result(decode)
+        assert executor.ready[req.rid].waited_decode_steps == 0
+        assert executor.pending == {}
+        assert executor._transaction_slots_available() == 8
+        # A prefill/non-decode result is not a Decode Step for the wait bound.
+        non_decode = SimpleNamespace(
+            reqs=[],
+            forward_mode=SimpleNamespace(is_decode=lambda: False),
+        )
+        executor.after_batch_result(non_decode)
+        assert executor.ready[req.rid].waited_decode_steps == 0
+        executor.after_batch_result(decode)
+        assert executor.ready[req.rid].waited_decode_steps == 1
+
+
+def test_dynamic_queue_waiting_for_full_batch_does_not_reserve_early():
+    ready = [_request(f"rid{i}", f"op{i}") + (0,) for i in range(1, 8)]
+    executor, schedule = _executor(ready, has_decode=True)
+    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
+        executor._dispatch_ready(source_batch=None)
+    assert executor.dispatched == []
+    assert len(executor.ready) == 7
+
+
+def test_dynamic_queue_dispatches_full_compatible_batch_immediately():
+    ready = [_request(f"rid{i}", f"op{i}") + (0,) for i in range(1, 9)]
+    executor, schedule = _executor(ready)
+    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
+        executor._dispatch_ready(source_batch="decode-boundary")
+    assert [len(group) for group, _ in executor.dispatched] == [8]
+    assert executor.dispatched[0][1] == "decode-boundary"
+    assert all(req.rid not in executor.ready for req, _ in executor.dispatched[0][0])
+    assert all(not hasattr(req, "reservation") for req, _ in executor.dispatched[0][0])
+    assert all(req.cognitive_runtime.phase is None for req, _ in executor.dispatched[0][0])
+
+
+def test_dynamic_queue_timeout_dispatches_oldest_compatible_group():
+    first = _request("oldest", "op-oldest") + (16,)
+    younger_req, younger_step = _request("younger", "op-younger")
+    younger_step.mode = "append"
+    younger_step.token_ids = (10, 11)
+    younger = (younger_req, younger_step, 15)
+    executor, schedule = _executor([first, younger], max_batch=1, has_decode=True)
+    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
+        executor._dispatch_ready(source_batch=None)
+    groups = [members for members, _ in executor.dispatched]
+    assert [req.rid for req, _ in groups[0]] == ["oldest"]
+    assert executor.dispatched[0][0][0][0].rid == "oldest"
+
+
+def test_dynamic_queue_dispatches_partial_group_when_decode_is_blocked():
+    ready = [_request(f"rid{i}", f"op{i}") + (2,) for i in range(1, 4)]
+    executor, schedule = _executor(ready, has_decode=False)
+    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
+        executor._dispatch_ready(source_batch=None)
+    assert [len(group) for group, _ in executor.dispatched] == [3]
+
+
+def test_dynamic_queue_respects_remaining_transaction_quota():
+    ready = [_request(f"rid{i}", f"op{i}") + (0,) for i in range(1, 9)]
+    executor, schedule = _executor(ready, available=3, has_decode=True)
+    used = 0
+
+    def slots_available():
+        return 3 - used
+
+    def reserve_group(members, source_batch):
+        nonlocal used
+        used += len(members)
+        executor.dispatched.append((members, source_batch))
+
+    executor._transaction_slots_available = slots_available
+    executor._run_group = reserve_group
+    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
+        executor._dispatch_ready(source_batch=None)
+    assert [len(group) for group, _ in executor.dispatched] == [3]
+    assert used == 3
+    assert len(executor.ready) == 5

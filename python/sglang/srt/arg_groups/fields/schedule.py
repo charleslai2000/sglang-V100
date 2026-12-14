@@ -32,6 +32,24 @@ class Schedule(msgspec.Struct):
         Optional[int],
         "The maximum number of running requests.",
     ] = None
+    micro_extend_transaction_capacity: A[
+        Optional[int],
+        Arg(
+            help=(
+                "Maximum number of concurrent Micro-Extend transactions (T), "
+                "independent of max_running_requests (C). For supported hybrid "
+                "models, unset defaults to C."
+            ),
+        ),
+    ] = None
+    max_micro_extend_batch_size: A[
+        int,
+        "Maximum compatible Micro-Extend operations executed in one native Extend batch.",
+    ] = 8
+    micro_extend_max_wait_steps: A[
+        int,
+        "Maximum completed Decode Steps a ready Micro-Extend operation may wait before its compatible group is forced to run.",
+    ] = 16
     # Recorded by the cache hook from the raw input: a value resolved for the model
     # (DeepSeek-V4's default) leaves it False.
     _max_running_requests_explicitly_set: A[

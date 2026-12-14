@@ -98,7 +98,11 @@ def _runtime_patches(transaction_quota=True):
             KVCacheConfigurator,
             "_micro_extend_reserved_rows",
             new=lambda self, max_running_requests: (
-                max_running_requests if transaction_quota else 0
+                max_running_requests
+                if transaction_quota is True
+                else int(transaction_quota)
+                if transaction_quota is not False
+                else 0
             ),
         ),
         patch.object(
@@ -162,3 +166,12 @@ def test_zero_transaction_quota_preserves_native_capacity():
     assert pool.transaction_reserved_rows == 0
     assert pool._alloc_size == 5
     assert pool.free_slots == [1, 2, 3, 4]
+
+
+def test_independent_c32_t8_pool_has_exactly_40_physical_rows():
+    pool = _build_pool(32, transaction_quota=8)
+    assert pool.size == 32
+    assert pool.transaction_reserved_rows == 8
+    assert pool._alloc_size == 41  # 40 usable rows + padding row
+    assert pool.free_slots == list(range(1, 41))
+    assert max(pool.free_slots) == 40

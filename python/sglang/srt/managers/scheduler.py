@@ -2226,11 +2226,16 @@ class Scheduler(
             if batch:
                 result = self.run_batch(batch)
                 self.process_batch_result(batch, result)
-                # The step's Decode result is committed; a due Micro-Extend
-                # transaction runs before the next forward.
-                self.micro_extend_executor.after_batch_result(batch)
+                # Decode boundaries enqueue operations; the executor runs only
+                # a full, expired, or otherwise-unblocked compatible ready group.
+                if not any(
+                    getattr(req, "_micro_extend_transaction", False)
+                    for req in batch.reqs
+                ):
+                    self.micro_extend_executor.after_batch_result(batch)
             else:
-                # When the server is idle, do self-check and re-init some states.
+                # When the server is idle, the existing idle hook first gives
+                # Ready transactions a chance to run without early reservation.
                 self._sched_idled = True
                 self.on_idle()
 
@@ -6098,6 +6103,12 @@ class Scheduler(
     @scheduler_stage_method(SCHEDULER_STAGE_IDLE)
     def on_idle(self):
         """Idle housekeeping: guard, check, metrics, reset, sleep."""
+        if hasattr(self, "micro_extend_executor"):
+            self.micro_extend_executor.on_idle()
+        # A ready-group dispatch can make the scheduler active again.
+        if not self.is_fully_idle():
+            self.metrics_reporter.record_scheduler_active(time.monotonic_ns())
+            return
         self.dp_attn_adapter.drop_sync_wait_carry()
         self.deferred_responses.stream_released()
         # Flush any health-check signal deferred while the engine was busy.

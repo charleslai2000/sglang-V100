@@ -102,8 +102,8 @@ class TestMambaCapacity(unittest.TestCase):
             ),
             5,
         )
-        # With T=C, C=3 is feasible (3 live + 3 transaction slots); the
-        # initial requested C=8 must not freeze T=8 and underfill the result.
+        # T is independent of C: when fixed T=8 cannot fit in six state
+        # slots, the solver must not silently shrink it to match C=3.
         cap = max_live_requests_with_transaction_quota(
             requested_live=8,
             state_capacity=6,
@@ -111,8 +111,18 @@ class TestMambaCapacity(unittest.TestCase):
             slots_per_request=1,
             transaction_quota=8,
         )
-        self.assertEqual(cap, 3)
-        self.assertLessEqual(cap * 1 + min(cap, 8) * 1, 6)
+        self.assertEqual(cap, 0)
+        # C=4 and T=2 fit independently: 4*2 live ratio slots + 2 temp slots.
+        self.assertEqual(
+            max_live_requests_with_transaction_quota(
+                requested_live=8,
+                state_capacity=10,
+                ratio=2,
+                slots_per_request=1,
+                transaction_quota=2,
+            ),
+            4,
+        )
         # T=0 matches the native ratio equation over a grid, including other
         # independently budgeted slots; T=C satisfies the complete budget and
         # is the largest feasible candidate.
@@ -136,23 +146,28 @@ class TestMambaCapacity(unittest.TestCase):
                                 ),
                                 native,
                             )
+                            transaction_quota = min(requested, 4)
                             cap = max_live_requests_with_transaction_quota(
                                 requested_live=requested,
                                 state_capacity=state_capacity,
                                 ratio=ratio,
                                 slots_per_request=slots,
-                                transaction_quota=requested,
+                                transaction_quota=transaction_quota,
                                 other_slots=other,
                             )
                             if cap:
                                 self.assertLessEqual(
-                                    cap * ratio + cap * slots + other,
+                                    cap * ratio
+                                    + transaction_quota * slots
+                                    + other,
                                     state_capacity,
                                 )
                             if cap < requested:
                                 next_cap = cap + 1
                                 self.assertGreater(
-                                    next_cap * ratio + next_cap * slots + other,
+                                    next_cap * ratio
+                                    + transaction_quota * slots
+                                    + other,
                                     state_capacity,
                                 )
 
