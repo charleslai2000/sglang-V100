@@ -1,0 +1,48 @@
+{
+  "run": "e067-abort-lifecycle-run4",
+  "commit_under_test": "2e24fd0a654c6b2f603075494b1da7132dc11476",
+  "host": "v100-svr1",
+  "configuration": {
+    "model": "/var/tmp/lfm3",
+    "dtype": "float16",
+    "page_size": 256,
+    "non_overlap": true,
+    "radix_disabled": true,
+    "strict_busy_check": true,
+    "pending_hold_ms": 5000
+  },
+  "cases": [
+    {
+      "name": "pending-abort",
+      "rid": "e066-controller-a707e6d39dae413eae83b635e6593dfc",
+      "result_file": "/data/tmp/e067-abort-lifecycle-run4/e067-pending-abort-sdk.json",
+      "finish_reason": "abort",
+      "pending_reservation_observed": true,
+      "abort_records": ["before_cleanup", "after_cleanup"],
+      "cleanup_order": "reservation_cleanup_before_native_retire"
+    },
+    {
+      "name": "borrowed-tail-pending-abort",
+      "rid": "e066-controller-9f39e24d0d4f4e06b729be96afa7516d",
+      "result_file": "/data/tmp/e067-abort-lifecycle-run4/e067-abort-borrowed-tail-sdk.json",
+      "finish_reason": "abort",
+      "pending_reservation_observed": true,
+      "abort_records": ["before_cleanup", "after_cleanup"],
+      "cleanup_order": "reservation_cleanup_before_native_retire",
+      "plan": [
+        {"operation_id": "abort-prefix", "mode": "append", "trigger_after_output_tokens": 2},
+        {"operation_id": "abort-align", "mode": "append", "trigger_after_output_tokens": 4}
+      ],
+      "borrowed_tail_owner_preserved": true
+    }
+  ],
+  "strict_idle_metrics_after_retirement": {
+    "sglang:token_usage": 0.0,
+    "sglang:full_token_usage": 0.0,
+    "sglang:window_token_usage": 0.0,
+    "sglang:swa_token_usage": 0.0,
+    "sglang:mamba_usage": 0.0
+  },
+  "raw_transaction_log": "/var/tmp/e067-abort-fix-tx.jsonl",
+  "summary_note": "The single-operation pending abort logs reservation cleanup before native retirement. The borrowed-tail abort logs are for the first Append reservation; the second operation was not observed before abort."
+}
