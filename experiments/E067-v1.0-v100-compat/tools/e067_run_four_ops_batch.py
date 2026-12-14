@@ -13,6 +13,9 @@ OUTPUT.mkdir(parents=True, exist_ok=True)
 PORT = int(os.environ.get("E067_PORT", "31777"))
 BARRIER = OUTPUT / "submit.barrier"
 BARRIER.unlink(missing_ok=True)
+TARGETS = Path(os.environ.get("E067_BATCH_FORWARD_TARGET_RIDS_FILE", "/var/tmp/e067-batch-target-rids.txt"))
+ARM = Path(os.environ.get("E067_BATCH_FORWARD_ARM_FILE", "/var/tmp/e067-arm"))
+CAPTURE = Path(os.environ.get("E067_BATCH_FORWARD_CAPTURE_FILE", "/var/tmp/e067-batch-forward.jsonl"))
 
 
 def start(index):
@@ -47,6 +50,10 @@ if not ready:
         print(out, flush=True)
     raise RuntimeError("both concurrent SDK RIDs did not reach the barrier")
 time.sleep(.25)
+TARGETS.parent.mkdir(parents=True, exist_ok=True)
+TARGETS.write_text("\n".join(p.read_text().strip() for p in ready_files) + "\n")
+CAPTURE.unlink(missing_ok=True)
+ARM.touch()
 BARRIER.write_text("release")
 for p in procs:
     out, _ = p.communicate(timeout=360)
