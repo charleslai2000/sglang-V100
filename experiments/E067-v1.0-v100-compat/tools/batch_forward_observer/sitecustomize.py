@@ -96,7 +96,9 @@ if _ARM and _OUT and _TARGETS:
                 "forward_kind": (
                     "transaction"
                     if all(getattr(req, "_micro_extend_transaction", False) for req in reqs)
-                    else "ordinary_or_mixed"
+                    else "ordinary_prefill"
+                    if not any(getattr(req, "_micro_extend_transaction", False) for req in reqs)
+                    else "mixed"
                 ),
                 "rids": rids,
                 "transaction_req_rows": [int(x) for x in batch.req_pool_indices_cpu.tolist()],

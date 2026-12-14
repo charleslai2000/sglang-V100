@@ -113,6 +113,49 @@ class TestMambaCapacity(unittest.TestCase):
         )
         self.assertEqual(cap, 3)
         self.assertLessEqual(cap * 1 + min(cap, 8) * 1, 6)
+        # T=0 matches the native ratio equation over a grid, including other
+        # independently budgeted slots; T=C satisfies the complete budget and
+        # is the largest feasible candidate.
+        for requested in (1, 2, 5, 8, 32):
+            for state_capacity in (1, 4, 10, 20, 64):
+                for ratio in (1, 2, 3):
+                    for other in (0, 1, 3):
+                        for slots in (1, 2, 3):
+                            native = min(
+                                requested,
+                                max(0, (state_capacity - other) // ratio),
+                            )
+                            self.assertEqual(
+                                max_live_requests_with_transaction_quota(
+                                    requested_live=requested,
+                                    state_capacity=state_capacity,
+                                    ratio=ratio,
+                                    slots_per_request=slots,
+                                    transaction_quota=0,
+                                    other_slots=other,
+                                ),
+                                native,
+                            )
+                            cap = max_live_requests_with_transaction_quota(
+                                requested_live=requested,
+                                state_capacity=state_capacity,
+                                ratio=ratio,
+                                slots_per_request=slots,
+                                transaction_quota=requested,
+                                other_slots=other,
+                            )
+                            if cap:
+                                self.assertLessEqual(
+                                    cap * ratio + cap * slots + other,
+                                    state_capacity,
+                                )
+                            if cap < requested:
+                                next_cap = cap + 1
+                                self.assertGreater(
+                                    next_cap * ratio + next_cap * slots + other,
+                                    state_capacity,
+                                )
+
     def test_admission_matches_tracking_allocation(self):
         for extra_buffer, overlap, lazy, expected in [
             (False, False, False, 0),
