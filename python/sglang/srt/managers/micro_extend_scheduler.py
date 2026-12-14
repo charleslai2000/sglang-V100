@@ -774,6 +774,39 @@ class SchedulerMicroExtendExecutor:
             raise
 
     @staticmethod
+    def _build_sampling_info(batch, prepared_rows):
+        """Build standard per-row sampler state from the final batch."""
+        from sglang.srt.sampling.sampling_batch_info import SamplingBatchInfo
+
+        info = SamplingBatchInfo.from_schedule_batch(batch, batch.model_config.vocab_size)
+        orchestrator = info.penalizer_orchestrator
+        for index, row in enumerate(prepared_rows):
+            history = tuple(int(token) for token in row.req.output_ids[:-1])
+            if orchestrator is None:
+                continue
+            for token_id in history:
+                token = int(token_id)
+                for kind, penalizer in orchestrator.penalizers.items():
+                    if not penalizer.is_prepared():
+                        continue
+                    name = kind.__name__
+                    if name == "BatchedRepetitionPenalizer":
+                        penalizer.cumulated_repetition_penalties[index, token] = (
+                            penalizer.repetition_penalties[index, 0]
+                        )
+                    elif name == "BatchedFrequencyPenalizer":
+                        penalizer.cumulated_frequency_penalties[index, token] += (
+                            penalizer.frequency_penalties[index, 0]
+                        )
+                    elif name == "BatchedPresencePenalizer":
+                        penalizer.cumulated_presence_penalties[index, token] = (
+                            penalizer.presence_penalties[index, 0]
+                        )
+                    elif name == "BatchedMinNewTokensPenalizer":
+                        penalizer.len_output_tokens[index] += 1
+        return info
+
+    @staticmethod
     def _compute_extend_geometry(forward_batch, batch, expected_batch_size: int) -> _ExtendBatchGeometry:
         """Validate the actual Extend row metadata before slicing any output."""
         batch_size = int(forward_batch.batch_size)
