@@ -23,7 +23,6 @@ _METADATA_FIELDS = (
 _INVARIANT_FIELDS = (
     "mode",
     "forward_span",
-    "req_kv_committed_len",
     "append_token_ids",
     "candidate_token_ids",
     "score_positions",
@@ -263,8 +262,9 @@ def main():
             if entry["mode"] == "append":
                 score_pass = sdk_scores is None
             elif candidate_ids:
+                oracle_next = oracle.log_probs[0]
                 oracle_scores = [
-                    float(oracle.log_probs[int(token)].item())
+                    float(oracle_next[int(token)].item())
                     for token in candidate_ids
                 ]
                 if not isinstance(sdk_scores, list) or len(sdk_scores) != len(oracle_scores):

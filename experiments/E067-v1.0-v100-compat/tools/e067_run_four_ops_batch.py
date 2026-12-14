@@ -17,7 +17,7 @@ TARGETS = Path(os.environ.get("E067_BATCH_FORWARD_TARGET_RIDS_FILE", "/var/tmp/e
 ARM = Path(os.environ.get("E067_BATCH_FORWARD_ARM_FILE", "/var/tmp/e067-arm"))
 CAPTURE = Path(os.environ.get("E067_BATCH_FORWARD_CAPTURE_FILE", "/var/tmp/e067-batch-forward.jsonl"))
 DECODE_DIR = Path(os.environ.get("E067_BATCH_DECODE_CAPTURE_DIR", "/var/tmp/e067-batch-decodes"))
-RID2_USER_TEXT = "second distinct history: alpha beta gamma delta epsilon zeta eta theta iota kappa"
+RID2_USER_TEXT = "hello"
 
 
 def start(index, *, plan=None, max_tokens=20, final_tokens=20, scenario="success", extra_args=()):

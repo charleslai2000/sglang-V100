@@ -261,3 +261,27 @@ def test_release_uses_real_allocation_not_planned_stop():
     assert storage.released_rows == [1]
     assert storage.requests._transaction_capacity_in_use == 0
     assert storage.requests._transaction_rows_in_use == 0
+
+
+def test_release_fallback_recovers_actual_allocated_page_without_adopt():
+    storage, reservation, _ = _reservation(prefix=255, stop=512, capacity=True)
+    _claim_and_hold_capacity(storage, reservation)
+    # Simulate prepare_for_extend having allocated the suffix page and advanced
+    # kv_allocated_len, then raised before adopt_suffix recorded _ids.
+    storage.requests.req_to_token[1, 256] = 5120
+    storage.allocator.full_to_swa_index_mapping[5120:5376] = torch.arange(
+        8192, 8448
+    )
+    reservation.temp_req.kv.kv_allocated_len = 512
+    reservation._ids = None
+    reservation._span = None
+    reservation._planned_stop = 768
+    reservation._prefix = 255
+
+    reservation.release()
+
+    assert len(storage.freed) == 1
+    assert storage.freed[0].tolist() == list(range(5120, 5376))
+    assert storage.released_rows == [1]
+    assert storage.requests._transaction_capacity_in_use == 0
+    assert storage.requests._transaction_rows_in_use == 0

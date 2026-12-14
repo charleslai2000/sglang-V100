@@ -4,6 +4,7 @@ import pytest
 import torch
 
 from sglang.srt.layers.logits_processor import LogitsProcessorOutput
+from sglang.srt.managers.cognitive_runtime import CognitiveOperationStep
 from sglang.srt.managers.micro_extend import FatalMicroExtendResourceError
 from sglang.srt.managers.micro_extend_scheduler import (
     SchedulerMicroExtendExecutor,
@@ -180,3 +181,78 @@ def test_fatal_resource_error_escapes_scheduler_failure_handling():
         executor._fail(req, error)
     with pytest.raises(FatalMicroExtendResourceError):
         _raise_if_fatal_resource_error(ExceptionGroup("cleanup", [RuntimeError("outer"), error]))
+
+
+def test_after_batch_result_does_not_swallow_fatal_resource_error():
+    executor = object.__new__(SchedulerMicroExtendExecutor)
+    executor.pending = {}
+    step = CognitiveOperationStep(
+        after_output_tokens=0,
+        mode="transient_probe",
+        token_ids=(1,),
+        candidate_token_ids=(2,),
+        operation_id="fatal-op",
+    )
+    runtime = SimpleNamespace(due_steps=lambda _count: [step])
+    req = SimpleNamespace(
+        rid="fatal-rid",
+        cognitive_runtime=runtime,
+        kv=SimpleNamespace(holds_kv=True),
+        finished=lambda: False,
+        output_ids=[],
+    )
+    batch = SimpleNamespace(
+        reqs=[req],
+        forward_mode=SimpleNamespace(is_decode=lambda: True),
+    )
+    error = FatalMicroExtendResourceError("row cleanup corrupt")
+
+    def run_step(*_args):
+        raise error
+
+    executor._run_step = run_step
+    with pytest.raises(FatalMicroExtendResourceError):
+        executor.after_batch_result(batch)
+
+
+def test_resolve_pending_does_not_swallow_fatal_resource_error():
+    import threading
+
+    executor = object.__new__(SchedulerMicroExtendExecutor)
+    runtime = SimpleNamespace(cancel_requested=threading.Event())
+    req = SimpleNamespace(
+        rid="pending-rid",
+        finished=lambda: False,
+        kv=SimpleNamespace(holds_kv=True),
+        cognitive_runtime=runtime,
+    )
+    tx = SimpleNamespace(
+        req=req,
+        step=SimpleNamespace(operation_id="pending-op"),
+        decision_not_before=0.0,
+    )
+    executor.pending = {"pending-rid": tx}
+    error = FatalMicroExtendResourceError("capacity cleanup corrupt")
+
+    def decide(_transaction):
+        raise error
+
+    executor._decide = decide
+    with pytest.raises(FatalMicroExtendResourceError):
+        executor.resolve_pending()
+
+
+def test_abort_request_retires_before_propagating_fatal_cleanup():
+    executor = object.__new__(SchedulerMicroExtendExecutor)
+    retired = []
+    executor.pending = {"abort-rid": SimpleNamespace()}
+    executor._retire_aborted_request = lambda req, **kwargs: retired.append(req.rid)
+    error = FatalMicroExtendResourceError("row release corrupt")
+
+    def discard(_transaction, _decision):
+        raise error
+
+    executor._discard = discard
+    with pytest.raises(FatalMicroExtendResourceError):
+        executor.abort_request(SimpleNamespace(rid="abort-rid"), message="abort")
+    assert retired == ["abort-rid"]
