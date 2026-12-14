@@ -64,13 +64,15 @@ def main():
             "--rid", rid,
         ]
         log = (out / f"{rid}.log").open("w")
-        processes.append((rid, subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT), log))
+        launched_at = time.time()
+        processes.append((rid, subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT), log, launched_at))
 
     results = []
-    for rid, proc, log in processes:
+    for rid, proc, log, launched_at in processes:
         code = proc.wait(timeout=args.timeout + 60)
         log.close()
         path = out / f"{rid}.json"
+        elapsed_seconds = max(0.0, path.stat().st_mtime - launched_at) if path.exists() else None
         if code != 0 or not path.exists():
             raise RuntimeError(f"request {rid} failed with exit={code}; inspect {out / f'{rid}.log'}")
         result = json.loads(path.read_text())
@@ -79,6 +81,7 @@ def main():
         observed = [op.get("operation_id") for op in ops]
         matching = len(observed) == len(expected) and set(observed) == set(expected)
         results.append({"rid": rid, "output_tokens": result.get("usage", {}).get("completion_tokens"),
+                        "elapsed_seconds": elapsed_seconds,
                         "planned_probes": len(expected), "observed_probes": len(ops),
                         "finish_reason": result.get("finish_reason"), "operation_ids_match": matching,
                         "observed_operation_ids": observed, "expected_operation_ids": expected,
@@ -89,6 +92,16 @@ def main():
               "planned_average_gap_tokens": 1 / args.probe_probability,
               "duration_seconds": time.monotonic() - start,
               "planned_probe_count": sum(map(len, plans.values())), "results": results,
+              "effective_output_tokens_per_second": (
+                  sum(r.get("output_tokens") or 0 for r in results)
+                  / max(time.monotonic() - start, 1e-9)
+              ),
+              "request_latency_seconds": {
+                  "p50": sorted(r["elapsed_seconds"] for r in results if r["elapsed_seconds"] is not None)[len(results) // 2]
+                  if results else None,
+                  "p95": sorted(r["elapsed_seconds"] for r in results if r["elapsed_seconds"] is not None)[min(len(results) - 1, int((len(results) - 1) * 0.95 + 0.5))]
+                  if results else None,
+              },
               "operation_identity_complete": all(r["operation_ids_match"] for r in results),
               "plan_file": str(out / "plans.json")}
     (out / "plans.json").write_text(json.dumps(plans, indent=2))
