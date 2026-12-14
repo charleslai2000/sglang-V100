@@ -24,8 +24,7 @@ def make_plan(tokens, operation="append"):
     return [{"after_output_tokens": 2, **templates[operation], "operation_id": f"perf-{operation}-single"}]
 
 
-def run_one(port, directory, name, *, cognitive, tokens):
-    operation = name.split("-")[1] if name.split("-")[1] in {"append", "probe", "candidate", "sequence"} else "append"
+def run_one(port, directory, name, *, cognitive, tokens, operation="append"):
     plan = make_plan(tokens, operation)
     result = directory / f"{name}.json"
     if cognitive:
@@ -57,16 +56,17 @@ def run_one(port, directory, name, *, cognitive, tokens):
             "rid": payload.get("rid"), "output_ids": ids}
 
 
-def run_group(port, directory, prefix, *, cognitive, tokens, concurrent):
+def run_group(port, directory, prefix, *, cognitive, tokens, concurrent, operation="append"):
     if not concurrent:
-        return [run_one(port, directory, f"{prefix}-rid{i}", cognitive=cognitive, tokens=tokens)
+        return [run_one(port, directory, f"{prefix}-rid{i}", cognitive=cognitive, tokens=tokens,
+                        operation=operation)
                 for i in (1, 2)]
     # Drive two SDK subprocesses at once, each timing its complete request.
     started = time.perf_counter()
     cmds = []
     for i in (1, 2):
         result = directory / f"{prefix}-rid{i}.json"
-        plan = make_plan(tokens, "append")
+        plan = make_plan(tokens, operation)
         cmd = [str(ISOLATED), str(SDK), "--base-url", f"http://127.0.0.1:{port}/v1",
                "--timeout", "300", "--output", str(result), "--scenario", "success",
                "--max-tokens", str(tokens), "--final-after-output-tokens", str(tokens), "--minimal-prompt"]
@@ -112,11 +112,13 @@ def main():
             operation_rows = []
             for operation in (operations if cognitive else ["append"]):
                 result = run_group(a.port, out, f"{mode}-{operation}-r{repeat}", cognitive=cognitive,
-                                   tokens=a.tokens, concurrent=(mode == "batched_micro_extend"))
+                                   tokens=a.tokens, concurrent=(mode == "batched_micro_extend"),
+                                   operation=operation)
                 if mode == "batched_micro_extend" and len({tuple(x["output_ids"]) for x in result}) != 1:
                     raise RuntimeError("concurrent pair output IDs differ")
                 operation_rows.extend(result)
-            rows.append({"repeat": repeat, "mode": mode, "requests": operation_rows,
+            rows.append({"repeat": repeat, "mode": mode, "operation": operation if cognitive else "decode",
+                         "requests": operation_rows,
                          "pair_wall_s": max(x["elapsed_s"] for x in result) if mode == "batched_micro_extend"
                          else sum(x["elapsed_s"] for x in result)})
     summary = {}

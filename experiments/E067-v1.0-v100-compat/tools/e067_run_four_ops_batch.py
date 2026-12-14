@@ -20,7 +20,7 @@ CAPTURE = Path(os.environ.get("E067_BATCH_FORWARD_CAPTURE_FILE", "/var/tmp/e067-
 
 def start(index, *, plan=None, max_tokens=20, final_tokens=20, scenario="success", extra_args=()):
     rid_name = f"rid{index}"
-    plan = plan or [
+    plan = plan if plan is not None else [
         {"after_output_tokens": 2, "mode": "append", "token_ids": [101, 102], "operation_id": f"{rid_name}-append"},
         {"after_output_tokens": 4, "mode": "transient_probe", "token_ids": [103], "candidate_token_ids": [104, 105], "operation_id": f"{rid_name}-probe"},
         {"after_output_tokens": 6, "mode": "sequence_score", "score_kind": "candidate", "token_ids": [108, 109], "candidate_token_ids": [104, 105], "operation_id": f"{rid_name}-candidate"},
@@ -36,7 +36,21 @@ def start(index, *, plan=None, max_tokens=20, final_tokens=20, scenario="success
     return subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
-procs = [start(1), start(2)]
+PLAN = [
+    {"after_output_tokens": 2, "mode": "append", "token_ids": [101, 102], "operation_id": "rid1-append"},
+    {"after_output_tokens": 4, "mode": "transient_probe", "token_ids": [103], "candidate_token_ids": [104, 105], "operation_id": "rid1-probe"},
+    {"after_output_tokens": 6, "mode": "sequence_score", "score_kind": "candidate", "token_ids": [108, 109], "candidate_token_ids": [104, 105], "operation_id": "rid1-candidate"},
+    {"after_output_tokens": 8, "mode": "sequence_score", "token_ids": [106, 107], "score_positions": [0, 1], "operation_id": "rid1-sequence"},
+]
+
+# Validate and summarize the already-existing run2 responses by the composite identity
+# rather than response index. The live rerun below uses one shared plan, therefore
+# unique operation IDs must be scoped by RID as the SDK does.
+
+procs = []
+for i in (1, 2):
+    rid_plan = [dict(step, operation_id=step["operation_id"].replace("rid1-", f"rid{i}-")) for step in PLAN]
+    procs.append(start(i, plan=rid_plan))
 deadline = time.monotonic() + 120
 ready_files = [OUTPUT / f"rid{i}.ready" for i in (1, 2)]
 while time.monotonic() < deadline and not all(p.exists() for p in ready_files):

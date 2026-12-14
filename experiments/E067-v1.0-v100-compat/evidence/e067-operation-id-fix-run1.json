@@ -1,0 +1,90 @@
+{
+  "run": "e067-operation-id-fix-run1",
+  "base_commit": "c3f7ccb6af559884cee4a84c225e8386197e4ba2",
+  "fix_commit": "5405f119ca3a11b5e082aabc5e2719032ea5f282",
+  "host": "v100-svr1",
+  "model": "/var/tmp/lfm3",
+  "configuration": {
+    "dtype": "float16",
+    "page_size": 256,
+    "max_running_requests": 2,
+    "max_mamba_cache_size": 4,
+    "static_memory_fraction": 0.82,
+    "non_overlap": true,
+    "radix_disabled": true,
+    "pp_size": 1,
+    "strict_busy_mem_check": true,
+    "pending_hold_ms": 1000
+  },
+  "request_ids": [
+    "e066-controller-1b5d02a0a8664028857a1e34886991d0",
+    "e066-controller-f468799d27264d109e57b0bac7c03e09"
+  ],
+  "result_files": [
+    "/data/tmp/e067-four-ops-fix-run1/rid1.json",
+    "/data/tmp/e067-four-ops-fix-run1/rid2.json"
+  ],
+  "transaction_telemetry": "/var/tmp/e067-rerun-tx.jsonl",
+  "score_input_capture": "/var/tmp/e067-rerun-scores.jsonl",
+  "forward_observer": "/var/tmp/e067-rerun-forward.jsonl",
+  "operations_per_rid": [
+    "Append",
+    "Probe",
+    "CandidateScore",
+    "SequenceScore"
+  ],
+  "per_rid_operation_results": "exactly four unique operation IDs in plan order; each returned result belongs to that RID and operation",
+  "finish_reason": "length",
+  "output_tokens_each": 20,
+  "usage_consistent": true,
+  "transaction_counts_per_rid_operation": {
+    "Append": {"pending": 1, "commit_decision": 1, "commit_snapshots": 2},
+    "Probe": {"pending": 1, "discard_decision": 1, "cleanup_snapshots": 2},
+    "CandidateScore": {"pending": 1, "discard_decision": 1, "cleanup_snapshots": 2},
+    "SequenceScore": {"pending": 1, "discard_decision": 1, "cleanup_snapshots": 2}
+  },
+  "grouped_forwards": {
+    "count": 4,
+    "batch_size": 2,
+    "operation_order": ["Append", "Probe", "CandidateScore", "SequenceScore"],
+    "rid_specific_row_slices": true
+  },
+  "oracles": {
+    "append": {
+      "artifact": "/data/tmp/e067-four-ops-fix-run1/append-row-oracle.json",
+      "pass": true,
+      "max_abs_delta": 0.008874893188476562,
+      "tolerance": 0.02
+    },
+    "rid1_score_oracle": {
+      "artifact": "/data/tmp/e067-four-ops-fix-run1/rid1-score-oracle.json",
+      "verdict": "PASS",
+      "max_abs_delta": {
+        "Probe": 0.008025169372558594,
+        "CandidateScore": 0.010416030883789062,
+        "SequenceScore": 0.002811431884765625
+      },
+      "tolerance": 0.02,
+      "reference_chunk_sizes": [256, 2048]
+    },
+    "rid2_score_oracle": {
+      "artifact": "/data/tmp/e067-four-ops-fix-run1/rid2-score-oracle.json",
+      "verdict": "PASS",
+      "max_abs_delta": {
+        "Probe": 0.008025169372558594,
+        "CandidateScore": 0.010416030883789062,
+        "SequenceScore": 0.002811431884765625
+      },
+      "tolerance": 0.02,
+      "reference_chunk_sizes": [256, 2048]
+    }
+  },
+  "idle_metrics": {
+    "sglang:token_usage": 0.0,
+    "sglang:full_token_usage": 0.0,
+    "sglang:window_token_usage": 0.0,
+    "sglang:swa_token_usage": 0.0,
+    "sglang:mamba_usage": 0.0
+  },
+  "performance": "not measured in this correctness run"
+}
