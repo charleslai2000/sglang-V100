@@ -12,17 +12,56 @@ import torch
 _ARM = os.environ.get("E067_BATCH_FORWARD_ARM_FILE")
 _OUT = os.environ.get("E067_BATCH_FORWARD_CAPTURE_FILE")
 _TARGETS = os.environ.get("E067_BATCH_FORWARD_TARGET_RIDS_FILE")
+_DECODE_OUT = os.environ.get("E067_BATCH_DECODE_CAPTURE_DIR")
 if _ARM and _OUT and _TARGETS:
     from sglang.srt.model_executor.model_runner import ModelRunner
 
     _lock = threading.Lock()
+    _decode_captured = set()
     _original_init = ModelRunner.__init__
 
     class _BatchForwardObserver:
         def after_forward(self, batch, forward_batch, logits_output, *, can_run_graph):
-            if not Path(_ARM).exists() or not forward_batch.forward_mode.is_extend():
+            if not Path(_ARM).exists():
                 return None
             reqs = list(getattr(batch, "reqs", None) or [])
+            if _DECODE_OUT and forward_batch.forward_mode.is_decode():
+                try:
+                    decode_targets = set(Path(_TARGETS).read_text().splitlines())
+                except FileNotFoundError:
+                    decode_targets = set()
+                for req in reqs:
+                    rid = str(req.rid)
+                    if rid not in decode_targets or rid in _decode_captured:
+                        continue
+                    logits = logits_output.next_token_logits
+                    if logits is None:
+                        continue
+                    pos = reqs.index(req)
+                    logits_cpu = logits[pos : pos + 1].detach().float().cpu().clone()
+                    output_dir = Path(_DECODE_OUT)
+                    output_dir.mkdir(parents=True, exist_ok=True)
+                    payload = {
+                        "rid": rid,
+                        "forward_mode": str(forward_batch.forward_mode),
+                        "is_decode": True,
+                        "can_run_graph": bool(can_run_graph),
+                        "origin_input_ids": [int(x) for x in req.origin_input_ids],
+                        "output_ids": [int(x) for x in req.output_ids],
+                        "request_history_token_ids": [int(x) for x in req.origin_input_ids] + [int(x) for x in req.output_ids],
+                        "forward_input_ids": [int(x) for x in forward_batch.input_ids.detach().cpu().tolist()][pos : pos + 1],
+                        "positions": [int(x) for x in forward_batch.positions.detach().cpu().tolist()][pos : pos + 1],
+                        "seq_lens": [int(x) for x in forward_batch.seq_lens.detach().cpu().tolist()][pos : pos + 1],
+                        "pending_token_id": int(forward_batch.input_ids[pos].item()),
+                        "logits_shape": list(logits_cpu.shape),
+                        "logits_file": str(output_dir / f"{rid}.logits.pt"),
+                    }
+                    torch.save(logits_cpu, payload["logits_file"])
+                    (output_dir / f"{rid}.json").write_text(json.dumps(payload, indent=2))
+                    _decode_captured.add(rid)
+                return None
+            if not forward_batch.forward_mode.is_extend():
+                return None
             if not reqs:
                 return None
             try:

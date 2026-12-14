@@ -214,7 +214,7 @@ class SchedulerMicroExtendExecutor:
     def _operation_group(step) -> str:
         if (
             step.inject_error
-            or step.failure_point
+            or (step.failure_point and step.failure_point != "score_readout")
             or step.cancel_at
             or step.cancel_after_ms is not None
         ):
