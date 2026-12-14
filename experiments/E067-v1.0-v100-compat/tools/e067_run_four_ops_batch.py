@@ -18,9 +18,9 @@ ARM = Path(os.environ.get("E067_BATCH_FORWARD_ARM_FILE", "/var/tmp/e067-arm"))
 CAPTURE = Path(os.environ.get("E067_BATCH_FORWARD_CAPTURE_FILE", "/var/tmp/e067-batch-forward.jsonl"))
 
 
-def start(index):
+def start(index, *, plan=None, max_tokens=20, final_tokens=20, scenario="success", extra_args=()):
     rid_name = f"rid{index}"
-    plan = [
+    plan = plan or [
         {"after_output_tokens": 2, "mode": "append", "token_ids": [101, 102], "operation_id": f"{rid_name}-append"},
         {"after_output_tokens": 4, "mode": "transient_probe", "token_ids": [103], "candidate_token_ids": [104, 105], "operation_id": f"{rid_name}-probe"},
         {"after_output_tokens": 6, "mode": "sequence_score", "score_kind": "candidate", "token_ids": [108, 109], "candidate_token_ids": [104, 105], "operation_id": f"{rid_name}-candidate"},
@@ -30,8 +30,9 @@ def start(index):
     cmd = [str(ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"), str(SDK),
            "--base-url", f"http://127.0.0.1:{PORT}/v1", "--timeout", "300",
            "--output", str(result), "--scenario", "success", "--plan-json", json.dumps(plan),
-           "--max-tokens", "20", "--final-after-output-tokens", "20", "--minimal-prompt",
-           "--barrier-file", str(BARRIER), "--ready-file", str(OUTPUT / f"{rid_name}.ready")]
+           "--max-tokens", str(max_tokens), "--final-after-output-tokens", str(final_tokens),
+           "--minimal-prompt", "--barrier-file", str(BARRIER),
+           "--ready-file", str(OUTPUT / f"{rid_name}.ready"), *extra_args]
     return subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
