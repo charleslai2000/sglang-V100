@@ -1,0 +1,68 @@
+{
+  "run": "e067-batch-failure-isolation-run4",
+  "commit_under_test": "eea004b1fe plus local lifecycle WIP at time of run",
+  "host": "v100-svr1",
+  "config": {
+    "model": "/var/tmp/lfm3",
+    "dtype": "float16",
+    "page_size": 256,
+    "strict_busy_check": true,
+    "non_overlap": true,
+    "radix_disabled": true,
+    "pp_size": 1,
+    "max_running_requests": 2
+  },
+  "scenario": "two distinct RIDs reached the same Decode result boundary; one grouped Micro-Extend Probe failed at per-row score_readout while its peer was allowed to finish",
+  "failed_rid": {
+    "rid": "e066-controller-cbcd48da2d3a4c34bbd0f147225ccd1f",
+    "operation_id": "rid1-probe",
+    "finish_reason": "abort",
+    "completion_tokens": 0,
+    "result_payload": null
+  },
+  "peer_rid": {
+    "rid": "e066-controller-fb7b1cb5a8934fb4b13c0983202f7575",
+    "operation_id": "rid2-probe",
+    "finish_reason": "length",
+    "completion_tokens": 24,
+    "operation_result_count": 1
+  },
+  "grouped_forward": {
+    "batch_size": 2,
+    "rids": [
+      "e066-controller-fb7b1cb5a8934fb4b13c0983202f7575",
+      "e066-controller-cbcd48da2d3a4c34bbd0f147225ccd1f"
+    ],
+    "extend_seq_lens": [
+      2,
+      2
+    ],
+    "captured_forward_count": 3
+  },
+  "same_rid_decode_resumption": {
+    "both_rids_observed_after_grouped_forward": true,
+    "capture_directory": "/var/tmp/e067-batch-life-decodes",
+    "capture_files": [
+      "e066-controller-cbcd48da2d3a4c34bbd0f147225ccd1f.json",
+      "e066-controller-fb7b1cb5a8934fb4b13c0983202f7575.json"
+    ],
+    "claim_scope": "real subsequent normal Decode forward on each same Req was captured; teacher-forcing parity for these two Decode logits is not yet run"
+  },
+  "strict_idle_metrics_after_completion": {
+    "token_usage": 0.0,
+    "full_token_usage": 0.0,
+    "window_token_usage": 0.0,
+    "swa_token_usage": 0.0,
+    "mamba_usage": 0.0
+  },
+  "raw_artifacts": "/data/tmp/e067-batch-failure-r4-artifacts",
+  "raw_sha256": {
+    "forward.jsonl": "36d1b711a30a90aec13dcea332d81f31630bdcf3e48dc8bac02b0f42121c7c1d",
+    "transactions.jsonl": "7f03a15788f9b520f027ea91836a417bf0dfb01f99ced10b6e61cee6cff33798",
+    "e066-controller-cbcd48da2d3a4c34bbd0f147225ccd1f.json": "d1cca87c298a449aeb973a0f6d9dcff1259b22e55ecf1c0577b1e32b6c051602",
+    "e066-controller-fb7b1cb5a8934fb4b13c0983202f7575.json": "4f1855e53842ba52da308d008d53ea8000cc443b4e2fe74c3de1d5e34efdcffc",
+    "failed-rid.json": "dfb73a15348efc72336163a4220e430bf6600b1f097bed74d54fd3c602404e64",
+    "peer-rid.json": "cd4ac3259adfbb3474437029374957182788bebca7c95477bdf84eaaddcc33a1"
+  },
+  "remaining": "Run independent teacher-forcing oracle against both captured post-batch Decode logits; capture observer scope is synthetic instrumentation only and not committed into runtime."
+}

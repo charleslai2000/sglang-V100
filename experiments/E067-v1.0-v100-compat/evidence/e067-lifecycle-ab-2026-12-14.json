@@ -122,5 +122,5 @@
     "mamba_capacity_unit_collection": "FlashInfer SM70 module lacks trtllm_mxint4_block_scale_moe; dependency not upgraded",
     "alternate_pytest_invocation": "pytest unavailable in runtime venv; system pytest collected incompatible installed modules; source-first test then hit same missing FlashInfer symbol"
   },
-  "final_acceptance": "NOT ACCEPTED: synthetic phase-staggered performance comparison is complete; production traffic not required and not claimed. Batch Abort/Decode recovery and failure-isolation scope remains to be completed or tied explicitly to existing raw evidence; architecture white-box review/final candidate diff review remains outstanding."
+  "final_acceptance": "NOT ACCEPTED: synthetic phase-staggered performance comparison and grouped readout-failure isolation with same-RID Decode capture are complete; independent Decode teacher-forcing oracle and batch-scoped cancellation/Abort isolation remain outstanding. Architecture white-box review/final candidate diff review also remains outstanding."
 }
