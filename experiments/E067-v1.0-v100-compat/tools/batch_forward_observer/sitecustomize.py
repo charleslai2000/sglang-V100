@@ -41,6 +41,8 @@ if _ARM and _OUT and _TARGETS:
                         or rid in _decode_captured
                         or runtime is None
                         or runtime.operation_seq < 1
+                        or runtime.phase.name != "DECODE"
+                        or runtime.pending_operation is not None
                         or req.finished()
                     ):
                         continue
