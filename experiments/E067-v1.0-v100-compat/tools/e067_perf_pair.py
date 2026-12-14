@@ -12,23 +12,21 @@ ROOT = Path(__file__).resolve().parents[3]
 SDK = ROOT / "experiments/E068-e066-v1-migration/tools/run_e068_sdk.py"
 PLAIN_CLIENT = ROOT / "experiments/E067-v1.0-v100-compat/tools/e067_plain_decode_client.py"
 ISOLATED = ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"
-def make_plan(tokens):
-    templates = [
-        ("append", {"mode": "append", "token_ids": [101, 102]}),
-        ("probe", {"mode": "transient_probe", "token_ids": [103], "candidate_token_ids": [104, 105]}),
-        ("candidate", {"mode": "sequence_score", "score_kind": "candidate", "token_ids": [108, 109], "candidate_token_ids": [104, 105]}),
-        ("sequence", {"mode": "sequence_score", "token_ids": [106, 107], "score_positions": [0, 1]}),
-    ]
-    plan = []
-    for i, threshold in enumerate(range(2, tokens, 4)):
-        suffix, template = templates[i % len(templates)]
-        plan.append({"after_output_tokens": threshold, **template,
-                     "operation_id": f"perf-{suffix}-{i}"})
-    return plan
+def make_plan(tokens, operation="append"):
+    templates = {
+        "append": {"mode": "append", "token_ids": [101, 102]},
+        "probe": {"mode": "transient_probe", "token_ids": [103], "candidate_token_ids": [104, 105]},
+        "candidate": {"mode": "sequence_score", "score_kind": "candidate", "token_ids": [108, 109], "candidate_token_ids": [104, 105]},
+        "sequence": {"mode": "sequence_score", "token_ids": [106, 107], "score_positions": [0, 1]},
+    }
+    if operation not in templates:
+        raise ValueError(operation)
+    return [{"after_output_tokens": 2, **templates[operation], "operation_id": f"perf-{operation}-single"}]
 
 
 def run_one(port, directory, name, *, cognitive, tokens):
-    plan = make_plan(tokens)
+    operation = name.split("-")[1] if name.split("-")[1] in {"append", "probe", "candidate", "sequence"} else "append"
+    plan = make_plan(tokens, operation)
     result = directory / f"{name}.json"
     if cognitive:
         command = [str(ISOLATED), str(SDK), "--base-url", f"http://127.0.0.1:{port}/v1",
@@ -68,7 +66,7 @@ def run_group(port, directory, prefix, *, cognitive, tokens, concurrent):
     cmds = []
     for i in (1, 2):
         result = directory / f"{prefix}-rid{i}.json"
-        plan = make_plan(tokens)
+        plan = make_plan(tokens, "append")
         cmd = [str(ISOLATED), str(SDK), "--base-url", f"http://127.0.0.1:{port}/v1",
                "--timeout", "300", "--output", str(result), "--scenario", "success",
                "--max-tokens", str(tokens), "--final-after-output-tokens", str(tokens), "--minimal-prompt"]
@@ -108,13 +106,17 @@ def main():
     rows = []
     # Round-robin modes reduce simple thermal/cache order bias; all conditions share this one V100 server.
     modes = [("pure_decode", False), ("serial_micro_extend", True), ("batched_micro_extend", True)]
+    operations = ["append", "probe", "candidate", "sequence"]
     for repeat in range(a.repeats):
         for mode, cognitive in modes:
-            result = run_group(a.port, out, f"{mode}-r{repeat}", cognitive=cognitive,
-                               tokens=a.tokens, concurrent=(mode == "batched_micro_extend"))
-            if mode == "batched_micro_extend" and len({tuple(x["output_ids"]) for x in result}) != 1:
-                raise RuntimeError("concurrent pair output IDs differ")
-            rows.append({"repeat": repeat, "mode": mode, "requests": result,
+            operation_rows = []
+            for operation in (operations if cognitive else ["append"]):
+                result = run_group(a.port, out, f"{mode}-{operation}-r{repeat}", cognitive=cognitive,
+                                   tokens=a.tokens, concurrent=(mode == "batched_micro_extend"))
+                if mode == "batched_micro_extend" and len({tuple(x["output_ids"]) for x in result}) != 1:
+                    raise RuntimeError("concurrent pair output IDs differ")
+                operation_rows.extend(result)
+            rows.append({"repeat": repeat, "mode": mode, "requests": operation_rows,
                          "pair_wall_s": max(x["elapsed_s"] for x in result) if mode == "batched_micro_extend"
                          else sum(x["elapsed_s"] for x in result)})
     summary = {}
