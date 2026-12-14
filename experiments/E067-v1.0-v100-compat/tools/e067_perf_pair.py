@@ -12,21 +12,29 @@ ROOT = Path(__file__).resolve().parents[3]
 SDK = ROOT / "experiments/E068-e066-v1-migration/tools/run_e068_sdk.py"
 PLAIN_CLIENT = ROOT / "experiments/E067-v1.0-v100-compat/tools/e067_plain_decode_client.py"
 ISOLATED = ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"
-PLAN = [
-    {"after_output_tokens": 2, "mode": "append", "token_ids": [101, 102], "operation_id": "perf-append"},
-    {"after_output_tokens": 4, "mode": "transient_probe", "token_ids": [103], "candidate_token_ids": [104, 105], "operation_id": "perf-probe"},
-    {"after_output_tokens": 6, "mode": "sequence_score", "score_kind": "candidate", "token_ids": [108, 109], "candidate_token_ids": [104, 105], "operation_id": "perf-candidate"},
-    {"after_output_tokens": 8, "mode": "sequence_score", "token_ids": [106, 107], "score_positions": [0, 1], "operation_id": "perf-sequence"},
-]
+def make_plan(tokens):
+    templates = [
+        ("append", {"mode": "append", "token_ids": [101, 102]}),
+        ("probe", {"mode": "transient_probe", "token_ids": [103], "candidate_token_ids": [104, 105]}),
+        ("candidate", {"mode": "sequence_score", "score_kind": "candidate", "token_ids": [108, 109], "candidate_token_ids": [104, 105]}),
+        ("sequence", {"mode": "sequence_score", "token_ids": [106, 107], "score_positions": [0, 1]}),
+    ]
+    plan = []
+    for i, threshold in enumerate(range(2, tokens, 4)):
+        suffix, template = templates[i % len(templates)]
+        plan.append({"after_output_tokens": threshold, **template,
+                     "operation_id": f"perf-{suffix}-{i}"})
+    return plan
 
 
 def run_one(port, directory, name, *, cognitive, tokens):
+    plan = make_plan(tokens)
     result = directory / f"{name}.json"
     if cognitive:
         command = [str(ISOLATED), str(SDK), "--base-url", f"http://127.0.0.1:{port}/v1",
                    "--timeout", "300", "--output", str(result), "--scenario", "success",
                    "--max-tokens", str(tokens), "--final-after-output-tokens", str(tokens),
-                   "--minimal-prompt", "--plan-json", json.dumps(PLAN)]
+                   "--minimal-prompt", "--plan-json", json.dumps(plan)]
     else:
         command = [str(ISOLATED), str(PLAIN_CLIENT), "--base-url", f"http://127.0.0.1:{port}/v1",
                    "--tokens", str(tokens), "--output", str(result)]
@@ -42,7 +50,7 @@ def run_one(port, directory, name, *, cognitive, tokens):
         raise RuntimeError(f"{name}: incomplete response {payload}")
     if cognitive:
         ops = payload.get("cognitive_operation_results") or []
-        expected = [step["operation_id"] for step in PLAN]
+        expected = [step["operation_id"] for step in plan]
         if [op.get("operation_id") for op in ops] != expected:
             raise RuntimeError(f"{name}: incomplete Micro-Extend operation mapping {ops}")
     return {"name": name, "elapsed_s": elapsed, "completion_tokens": len(ids),
@@ -60,12 +68,13 @@ def run_group(port, directory, prefix, *, cognitive, tokens, concurrent):
     cmds = []
     for i in (1, 2):
         result = directory / f"{prefix}-rid{i}.json"
+        plan = make_plan(tokens)
         cmd = [str(ISOLATED), str(SDK), "--base-url", f"http://127.0.0.1:{port}/v1",
                "--timeout", "300", "--output", str(result), "--scenario", "success",
                "--max-tokens", str(tokens), "--final-after-output-tokens", str(tokens), "--minimal-prompt"]
         if not cognitive:
             raise RuntimeError("concurrent pure-Decode rows are not used in this timing design")
-        cmd += ["--plan-json", json.dumps(PLAN)]
+        cmd += ["--plan-json", json.dumps(plan)]
         cmds.append((i, result, time.perf_counter(), subprocess.Popen(
             cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)))
     answers = []
@@ -79,7 +88,7 @@ def run_group(port, directory, prefix, *, cognitive, tokens, concurrent):
         if payload.get("finish_reason") != "length" or len(ids) != tokens:
             raise RuntimeError(f"{prefix}-rid{i}: incomplete response {payload}")
         ops = payload.get("cognitive_operation_results") or []
-        if [op.get("operation_id") for op in ops] != [step["operation_id"] for step in PLAN]:
+        if [op.get("operation_id") for op in ops] != [step["operation_id"] for step in plan]:
             raise RuntimeError(f"{prefix}-rid{i}: incomplete Micro-Extend operation mapping {ops}")
         answers.append({"name": f"{prefix}-rid{i}", "elapsed_s": elapsed,
                         "completion_tokens": len(ids), "effective_output_tps": len(ids)/elapsed,
