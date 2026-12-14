@@ -16,13 +16,11 @@ if _ARM and _OUT and _TARGETS:
     from sglang.srt.model_executor.model_runner import ModelRunner
 
     _lock = threading.Lock()
-    _captured = False
     _original_initialize = ModelRunner.initialize
 
     class _BatchForwardObserver:
         def after_forward(self, batch, forward_batch, logits_output, *, can_run_graph):
-            global _captured
-            if _captured or not Path(_ARM).exists() or not forward_batch.forward_mode.is_extend():
+            if not Path(_ARM).exists() or not forward_batch.forward_mode.is_extend():
                 return None
             reqs = list(getattr(batch, "reqs", None) or [])
             if not reqs:
@@ -74,18 +72,13 @@ if _ARM and _OUT and _TARGETS:
                     "input_token_logprobs": (
                         None if logprobs is None else record["input_token_logprobs"][start : start + length]
                     ),
-                    "next_token_logits": (
-                        None if logits is None else logits[i].detach().float().cpu().tolist()
-                    ),
+                    "next_token_logits": None,
                 })
             encoded = json.dumps(record, separators=(",", ":"))
             with _lock:
-                if _captured:
-                    return None
                 fd = os.open(_OUT, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
                 try:
                     os.write(fd, (encoded + "\n").encode())
-                    _captured = True
                 finally:
                     os.close(fd)
             return None
