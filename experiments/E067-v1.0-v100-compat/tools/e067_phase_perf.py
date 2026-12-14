@@ -61,6 +61,8 @@ def main():
     out=Path(a.output);out.mkdir(parents=True,exist_ok=True);rows=[]
     for r in range(a.repeats):
         phases=(8+(r%4),24+((r+1)%4))
+        for label in ("A_decode", "B_serial", "C_opportunistic"):
+            (out/f"r{r}-{label}").mkdir(parents=True, exist_ok=True)
         for label,concurrent in (("A_decode",True),("B_serial",False),("C_opportunistic",True)):
             rows.append({"repeat":r,"mode":label,"probe_phase_by_rid":list(phases) if label!="A_decode" else None,**run_pair(out/f"r{r}-{label}",a.port,label,a.tokens,phases,concurrent)})
     summary={}
