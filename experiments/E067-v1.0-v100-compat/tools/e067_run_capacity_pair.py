@@ -14,6 +14,8 @@ SDK = ROOT / "experiments/E068-e066-v1-migration/tools/run_e068_sdk.py"
 OUTPUT = Path(os.environ.get("E067_OUTPUT_DIR", "/data/tmp/e067-capacity-pair"))
 OUTPUT.mkdir(parents=True, exist_ok=True)
 PORT = int(os.environ.get("E067_PORT", "31777"))
+CAPTURE_FILE = Path(os.environ.get("E067_BATCH_FORWARD_CAPTURE_FILE", "/var/tmp/e067-batch-forward.jsonl"))
+ARM_FILE = Path(os.environ.get("E067_BATCH_FORWARD_ARM_FILE", "/var/tmp/e067-arm"))
 TX_FILE = Path(os.environ.get("SGLANG_E066_TX_EVIDENCE_FILE", "/var/tmp/e067-capacity2-tx.jsonl"))
 
 
@@ -55,6 +57,7 @@ def wait_ready(indices, barrier, operation_id, timeout=120, capture_forward=Fals
             "E067_BATCH_FORWARD_TARGET_RIDS_FILE", "/var/tmp/e067-batch-target-rids.txt"
         ))
         observer_targets.write_text("\n".join(p.read_text().strip() for p in ready_files) + "\n")
+        ARM_FILE.touch()
     barrier.write_text("release")
     return procs, ready
 
@@ -108,6 +111,8 @@ pending_rids = {
 }
 if len(pending_rids) != 2:
     raise RuntimeError(f"expected two independent pending transaction RIDs, got {pending_rids}")
+if not CAPTURE_FILE.exists() or not CAPTURE_FILE.stat().st_size:
+    raise RuntimeError("ForwardObserver did not capture the requested transaction batch")
 procs = procs_live + procs_tx
 for p in procs:
     out, _ = p.communicate(timeout=360)
@@ -137,6 +142,7 @@ if len(idle_metrics) < len(metric_names):
     raise RuntimeError(f"post-pair idle pool usage did not return to zero: {idle_metrics}")
 (OUTPUT / "idle-metrics.prom").write_text(metrics)
 print(json.dumps({"ready": ready, "health_status": health,
+                  "forward_capture": str(CAPTURE_FILE),
                   "idle_pool_usage_zero": True,
                   "idle_metrics": idle_metrics,
                   "rids": [x.get("rid") for x in results],

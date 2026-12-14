@@ -16,11 +16,13 @@ if _ARM and _OUT and _TARGETS:
     from sglang.srt.model_executor.model_runner import ModelRunner
 
     _lock = threading.Lock()
+    _captured = False
     _original_initialize = ModelRunner.initialize
 
     class _BatchForwardObserver:
         def after_forward(self, batch, forward_batch, logits_output, *, can_run_graph):
-            if not Path(_ARM).exists() or not forward_batch.forward_mode.is_extend():
+            global _captured
+            if _captured or not Path(_ARM).exists() or not forward_batch.forward_mode.is_extend():
                 return None
             reqs = list(getattr(batch, "reqs", None) or [])
             if not reqs:
@@ -32,9 +34,6 @@ if _ARM and _OUT and _TARGETS:
             rids = [str(req.rid) for req in reqs]
             if len(reqs) != 2 or set(rids) != targets:
                 return None
-            with _lock:
-                if Path(_OUT).exists() and Path(_OUT).stat().st_size:
-                    return None
             starts = [int(x) for x in forward_batch.extend_start_loc.detach().cpu().tolist()]
             lens = [int(x) for x in forward_batch.extend_seq_lens.detach().cpu().tolist()]
             cache_locs = batch.out_cache_loc.detach().cpu().tolist()
@@ -81,12 +80,12 @@ if _ARM and _OUT and _TARGETS:
                 })
             encoded = json.dumps(record, separators=(",", ":"))
             with _lock:
-                fd = os.open(_OUT, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
-                if os.fstat(fd).st_size:
-                    os.close(fd)
+                if _captured:
                     return None
+                fd = os.open(_OUT, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
                 try:
                     os.write(fd, (encoded + "\n").encode())
+                    _captured = True
                 finally:
                     os.close(fd)
             return None

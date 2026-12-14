@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Run two identical four-operation plans concurrently and verify one result per RID/operation."""
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+SDK = ROOT / "experiments/E068-e066-v1-migration/tools/run_e068_sdk.py"
+OUTPUT = Path(os.environ.get("E067_OUTPUT_DIR", "/data/tmp/e067-four-ops"))
+OUTPUT.mkdir(parents=True, exist_ok=True)
+PORT = int(os.environ.get("E067_PORT", "31777"))
+BARRIER = OUTPUT / "submit.barrier"
+BARRIER.unlink(missing_ok=True)
+
+
+def start(index):
+    rid_name = f"rid{index}"
+    plan = [
+        {"after_output_tokens": 2, "mode": "append", "token_ids": [101, 102], "operation_id": f"{rid_name}-append"},
+        {"after_output_tokens": 4, "mode": "transient_probe", "token_ids": [103], "candidate_token_ids": [104, 105], "operation_id": f"{rid_name}-probe"},
+        {"after_output_tokens": 6, "mode": "sequence_score", "score_kind": "candidate", "token_ids": [108, 109], "candidate_token_ids": [104, 105], "operation_id": f"{rid_name}-candidate"},
+        {"after_output_tokens": 8, "mode": "sequence_score", "token_ids": [106, 107], "score_positions": [0, 1], "operation_id": f"{rid_name}-sequence"},
+    ]
+    result = OUTPUT / f"{rid_name}.json"
+    cmd = [str(ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"), str(SDK),
+           "--base-url", f"http://127.0.0.1:{PORT}/v1", "--timeout", "300",
+           "--output", str(result), "--scenario", "success", "--plan-json", json.dumps(plan),
+           "--max-tokens", "20", "--final-after-output-tokens", "20", "--minimal-prompt",
+           "--barrier-file", str(BARRIER), "--ready-file", str(OUTPUT / f"{rid_name}.ready")]
+    return subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
+procs = [start(1), start(2)]
+deadline = time.monotonic() + 120
+ready_files = [OUTPUT / f"rid{i}.ready" for i in (1, 2)]
+while time.monotonic() < deadline and not all(p.exists() for p in ready_files):
+    if any(p.poll() is not None for p in procs):
+        break
+    time.sleep(.05)
+ready = all(p.exists() for p in ready_files)
+if not ready:
+    BARRIER.write_text("release")
+    for p in procs:
+        out, _ = p.communicate(timeout=360)
+        print(out, flush=True)
+    raise RuntimeError("both concurrent SDK RIDs did not reach the barrier")
+time.sleep(.25)
+BARRIER.write_text("release")
+for p in procs:
+    out, _ = p.communicate(timeout=360)
+    print(out, flush=True)
+if any(p.returncode for p in procs):
+    raise SystemExit(1)
+expected_suffixes = ("append", "probe", "candidate", "sequence")
+summary = []
+for i in (1, 2):
+    item = json.loads((OUTPUT / f"rid{i}.json").read_text())
+    if item.get("finish_reason") != "length" or not item.get("usage_consistent_with_response_token_ids"):
+        raise RuntimeError(f"invalid SDK response for RID {i}: {item}")
+    ops = item.get("cognitive_operation_results") or []
+    expected = [f"rid{i}-{suffix}" for suffix in expected_suffixes]
+    observed = [op.get("operation_id") for op in ops]
+    if observed != expected or len(set(observed)) != len(expected):
+        raise RuntimeError(f"(RID, operation_id) result mapping invalid for RID {i}: {ops}")
+    by_id = {op["operation_id"]: op for op in ops}
+    if by_id[f"rid{i}-append"].get("result") is not None:
+        raise RuntimeError(f"Append must not return score payload: {ops}")
+    for suffix in expected_suffixes[1:]:
+        scores = by_id[f"rid{i}-{suffix}"].get("result")
+        if not isinstance(scores, list) or len(scores) != 2 or not all(isinstance(x, (int, float)) for x in scores):
+            raise RuntimeError(f"score operation {suffix} returned malformed result: {ops}")
+    summary.append({"rid": item["rid"], "operation_ids": observed,
+                    "response_token_ids": item["response_token_ids"],
+                    "finish_reason": item["finish_reason"], "usage_consistent": True,
+                    "scores": {op["operation_id"]: op["result"] for op in ops if op["mode"] != "append"}})
+print(json.dumps({"ready": ready, "results": summary}, indent=2))
