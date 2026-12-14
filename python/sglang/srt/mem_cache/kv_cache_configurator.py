@@ -3428,6 +3428,10 @@ class KVCacheConfigurator:
 
         capped_by_mamba = False
         if self.mambaish_config is not None:
+            from sglang.srt.mem_cache.allocation_sizing import (
+                max_live_requests_with_transaction_quota,
+            )
+
             ratio = self._calculate_mamba_ratio()
             # A fresh live request and a transaction each acquire one working
             # state slot plus the configured tracking slots. COW retains the
@@ -3443,6 +3447,9 @@ class KVCacheConfigurator:
                 else 0
             )
             state_capacity = get_schedule().max_mamba_cache_size
+            transaction_reservation_enabled = (
+                self._micro_extend_reserved_rows(max_num_reqs) > 0
+            )
             # Existing ratio sizing covers its original other/cache ownership;
             # explicitly remove that share before reserving T complete temporary
             # working+tracking sets in the same native slot allocator.
@@ -3452,38 +3459,28 @@ class KVCacheConfigurator:
                 or get_exec().mamba.decode_state_free_radix
                 else max(0, state_capacity - max_num_reqs * ratio)
             )
-            transaction_reservation_enabled = (
-                self._micro_extend_reserved_rows(max_num_reqs) > 0
-            )
-            # Evaluate transaction headroom against each candidate concurrency.
-            # In particular, T=C must use the final feasible C, not the larger
-            # pre-Mamba estimate that is about to be clipped below. With T=0
-            # this reduces to the native live-request ratio calculation.
-            mamba_cap = 0
-            for candidate in range(max_num_reqs, 0, -1):
-                if not transaction_reservation_enabled:
-                    candidate_other_slots = other_slots
-                elif (
-                    get_memory().disable_radix_cache
-                    or get_exec().mamba.decode_state_free_radix
-                ):
-                    candidate_other_slots = 0
-                else:
-                    candidate_other_slots = max(
-                        0, state_capacity - candidate * ratio
+            # Solve the live cap and T together. In particular, T=C uses the
+            # final feasible candidate C, not the pre-Mamba estimate. With no
+            # transaction reservation this is exactly the native ratio cap.
+            mamba_cap = max_live_requests_with_transaction_quota(
+                requested_live=max_num_reqs,
+                state_capacity=state_capacity,
+                ratio=ratio,
+                slots_per_request=slots_per_request,
+                transaction_quota=(
+                    max_num_reqs if transaction_reservation_enabled else 0
+                ),
+                other_slots=(
+                    other_slots
+                    if not transaction_reservation_enabled
+                    else (
+                        0
+                        if get_memory().disable_radix_cache
+                        or get_exec().mamba.decode_state_free_radix
+                        else max(0, state_capacity - max_num_reqs * ratio)
                     )
-                transaction_rows = (
-                    self._micro_extend_reserved_rows(candidate)
-                    if transaction_reservation_enabled
-                    else 0
-                )
-                if candidate <= max(
-                    0,
-                    (state_capacity - candidate_other_slots - transaction_rows * slots_per_request)
-                    // ratio,
-                ):
-                    mamba_cap = candidate
-                    break
+                ),
+            )
             if mamba_cap < max_num_reqs:
                 capped_by_mamba = True
                 logger.warning(

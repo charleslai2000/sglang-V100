@@ -113,7 +113,6 @@ class TestMambaCapacity(unittest.TestCase):
         )
         self.assertEqual(cap, 3)
         self.assertLessEqual(cap * 1 + min(cap, 8) * 1, 6)
-
     def test_admission_matches_tracking_allocation(self):
         for extra_buffer, overlap, lazy, expected in [
             (False, False, False, 0),

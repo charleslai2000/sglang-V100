@@ -36,7 +36,6 @@ def max_live_requests_with_transaction_quota(
     slots_per_request: int,
     transaction_quota: int,
     other_slots: int = 0,
-    recompute_other_slots_with_candidate: bool = False,
 ) -> int:
     """Solve live capacity with an optional equal-size transaction quota.
 
@@ -54,14 +53,9 @@ def max_live_requests_with_transaction_quota(
         raise ValueError("invalid Mamba transaction-capacity inputs")
     for candidate in range(requested_live, 0, -1):
         quota = min(candidate, transaction_quota)
-        candidate_other_slots = (
-            max(0, state_capacity - candidate * ratio)
-            if recompute_other_slots_with_candidate
-            else other_slots
-        )
         if candidate <= max(
             0,
-            (state_capacity - candidate_other_slots - quota * slots_per_request)
+            (state_capacity - other_slots - quota * slots_per_request)
             // ratio,
         ):
             return candidate
