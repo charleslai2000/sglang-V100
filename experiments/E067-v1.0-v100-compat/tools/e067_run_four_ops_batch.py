@@ -64,7 +64,7 @@ for i in (1, 2):
             for boundary in range(phase, final_tokens, 32)
         ]
     elif plan_mode == "batch_failure":
-        rid_plan = [{"after_output_tokens": 8, "mode": "transient_probe", "token_ids": [103],
+        rid_plan = [{"after_output_tokens": int(os.environ.get("E067_FAIL_TRIGGER", "2")), "mode": "transient_probe", "token_ids": [103],
                      "candidate_token_ids": [104, 105], "operation_id": f"rid{i}-probe",
                      **({"failure_point": "score_readout"} if i == int(os.environ.get("E067_FAIL_RID", "1")) else {})}]
     else:
