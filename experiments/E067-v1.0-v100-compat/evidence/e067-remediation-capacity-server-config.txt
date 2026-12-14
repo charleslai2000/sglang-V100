@@ -1,0 +1,18 @@
+== c2C max_batch=0 log=bg_651b1d4317f3ffa6
+[2026-12-14 20:10:41 PID423884] Mamba Cache is allocated. max_mamba_cache_size: 4, conv_state size: 0.00GB, ssm_state size: 0.00GB
+[2026-12-14 20:10:46 PID423884] max_total_num_tokens=790528, chunked_prefill_size=2048, max_prefill_tokens=16384, max_running_requests=2, context_len=36864, available_gpu_mem=2.62 GB
+== c2B max_batch=1 log=bg_02a364ed5bb49eef
+[2026-12-14 20:12:38 PID424220] Mamba Cache is allocated. max_mamba_cache_size: 4, conv_state size: 0.00GB, ssm_state size: 0.00GB
+[2026-12-14 20:12:43 PID424220] max_total_num_tokens=790528, chunked_prefill_size=2048, max_prefill_tokens=16384, max_running_requests=2, context_len=36864, available_gpu_mem=2.62 GB
+== c8C max_batch=0 log=bg_448a223c381dc2a2
+[2026-12-14 20:05:55 PID422761] Mamba Cache is allocated. max_mamba_cache_size: 16, conv_state size: 0.01GB, ssm_state size: 0.00GB
+[2026-12-14 20:06:01 PID422761] max_total_num_tokens=785664, chunked_prefill_size=2048, max_prefill_tokens=16384, max_running_requests=8, context_len=36864, available_gpu_mem=2.59 GB
+== c8B max_batch=1 log=bg_7bbe3ce484c9718c
+[2026-12-14 20:08:25 PID423389] Mamba Cache is allocated. max_mamba_cache_size: 16, conv_state size: 0.01GB, ssm_state size: 0.00GB
+[2026-12-14 20:08:30 PID423389] max_total_num_tokens=785664, chunked_prefill_size=2048, max_prefill_tokens=16384, max_running_requests=8, context_len=36864, available_gpu_mem=2.59 GB
+== c32C max_batch=0 log=bg_c40e1aec4f247a0e
+[2026-12-14 19:52:39 PID418317] Mamba Cache is allocated. max_mamba_cache_size: 64, conv_state size: 0.02GB, ssm_state size: 0.00GB
+[2026-12-14 19:52:44 PID418317] max_total_num_tokens=766464, chunked_prefill_size=2048, max_prefill_tokens=16384, max_running_requests=32, context_len=36864, available_gpu_mem=2.59 GB
+== c32B max_batch=1 log=bg_5280a0ab17ebaaca
+[2026-12-14 20:01:29 PID421480] Mamba Cache is allocated. max_mamba_cache_size: 64, conv_state size: 0.02GB, ssm_state size: 0.00GB
+[2026-12-14 20:01:35 PID421480] max_total_num_tokens=766464, chunked_prefill_size=2048, max_prefill_tokens=16384, max_running_requests=32, context_len=36864, available_gpu_mem=2.59 GB

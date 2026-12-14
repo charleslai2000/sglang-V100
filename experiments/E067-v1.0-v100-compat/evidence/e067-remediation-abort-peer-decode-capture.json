@@ -1,0 +1,55 @@
+{
+  "rid": "e067-final-abort-rid2",
+  "forward_mode": "2",
+  "runtime_phase_at_observer": "DECODE",
+  "operation_seq_at_observer": 1,
+  "is_decode": true,
+  "can_run_graph": true,
+  "origin_input_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    96,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901
+  ],
+  "output_ids": [
+    597,
+    4695
+  ],
+  "request_history_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    96,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901,
+    597,
+    4695
+  ],
+  "forward_input_ids": [
+    4695
+  ],
+  "positions": [
+    12
+  ],
+  "seq_lens": [
+    13
+  ],
+  "pending_token_id": 4695,
+  "logits_shape": [
+    1,
+    128000
+  ],
+  "logits_file": "/var/tmp/e067-final-verify-decodes/e067-final-abort-rid2.logits.pt"
+}

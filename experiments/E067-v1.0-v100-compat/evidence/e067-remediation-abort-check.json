@@ -1,0 +1,62 @@
+{
+  "passed": true,
+  "rids": [
+    "e067-final-abort-rid1",
+    "e067-final-abort-rid2"
+  ],
+  "tokens_requested": 24,
+  "pending_hold_ms_configuration_note": "server must be configured with positive SGLANG_E066_HOLD_PENDING_MS",
+  "checks": {
+    "grouped_transaction_forward_size_2": true,
+    "aborted_finish_reason": "abort",
+    "aborted_response_token_ids_empty": true,
+    "aborted_operation_results_empty": true,
+    "aborted_cleanup_order": "reservation_cleanup_before_native_retire",
+    "aborted_cleanup_before_retire": true,
+    "peer_finish_reason": "length",
+    "peer_output_token_count": 24,
+    "peer_operation_results": [
+      {
+        "operation_id": "abort-probe-rid2",
+        "mode": "transient_probe",
+        "result": [
+          -12.304436683654785,
+          -14.392815589904785
+        ],
+        "score_positions": []
+      }
+    ],
+    "peer_discard_after_cleanup": true,
+    "observer_decode_files": [
+      "e067-final-abort-rid2.json"
+    ],
+    "aborted_rid_absent_from_decode_capture": true,
+    "peer_decode_capture_present": true,
+    "peer_decode_runtime_phase": "DECODE",
+    "peer_decode_operation_seq": 1,
+    "peer_decode_is_resumed_after_transaction": true,
+    "strict_idle_metrics_zero": {
+      "sglang:token_usage{": true,
+      "sglang:full_token_usage{": true,
+      "sglang:window_token_usage{": true,
+      "sglang:swa_token_usage{": true,
+      "sglang:mamba_usage{": true
+    }
+  },
+  "raw_artifacts": {
+    "sdk_results": [
+      "/data/tmp/e067-final-verify/abort/rid1.json",
+      "/data/tmp/e067-final-verify/abort/rid2.json"
+    ],
+    "transactions": "/var/tmp/e067-final-verify-tx.jsonl",
+    "forwards": "/var/tmp/e067-final-verify-forwards.jsonl",
+    "decode_dir": "/var/tmp/e067-final-verify-decodes"
+  },
+  "idle_metrics": {
+    "sglang:token_usage{": true,
+    "sglang:full_token_usage{": true,
+    "sglang:window_token_usage{": true,
+    "sglang:swa_token_usage{": true,
+    "sglang:mamba_usage{": true
+  }
+}

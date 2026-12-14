@@ -7,8 +7,8 @@
 ## 对象与边界
 
 - 对象：正式仓库 `/data/workspace/3rdparty/sglang-1.0`，候选分支 `e067-v1.0-v100-compat`；E068 accepted commit `2bf07b664842852883c39f9843b9ffb5642cedb3`。
-- 硬件/服务：V100 16 GiB，LFM3 FP16，TP=1、PP=1、page size 256、非 overlap、Radix disabled、max running requests=2。
-- 范围：验证当前候选的分页事务及独立 E067 C=2/T=2 批量路径；不代表 Radix enabled 或生产替换支持。
+- 硬件/服务：V100 16 GiB，LFM3 FP16，TP=1、PP=1、page size 256、非 overlap、Radix disabled；正确性与性能覆盖 c2/c8/c32（max_mamba_cache_size=4/16/64）。
+- 范围：验证分页事务、批量路径整改及 c2/c8/c32 合成性能对照；不代表 Radix enabled 或生产替换支持。
 
 ## 控制输入与步骤
 

@@ -1,0 +1,372 @@
+{
+  "workload": "synthetic controlled workload; not production traffic",
+  "host": "v100-svr1",
+  "model": "/var/tmp/lfm3 LFM3 FP16",
+  "runtime_code_commit": "2bebc723f1ce54455a2e39027ccea39d44c11eb7",
+  "harness_commit": "00ddde31318611510ac3998e82364080dc99d678",
+  "tokens_per_request": 64,
+  "measured_repeats": 3,
+  "warmup_repeats": 1,
+  "operations_per_request": 2,
+  "operation_schedule": "transient_probe at after_output_tokens=8 and 40",
+  "common_config": {
+    "page_size": 256,
+    "dtype": "float16",
+    "non_overlap": true,
+    "radix_disabled": true,
+    "pp_size": 1,
+    "strict_busy": true,
+    "pending_hold_ms": 0
+  },
+  "definitions": {
+    "client_wall_definition": "subprocess start to all client response JSON completion; includes prompt prefill, HTTP/submit wait, decode, transaction waits and response serialization",
+    "paired_tps_definition": "total output tokens across C requests / paired wall from first launch until all C responses complete",
+    "tpot_definition": "per-request elapsed_s*1000/(output_tokens-1), where elapsed_s is subprocess wall latency",
+    "forward_latency_definition": "transaction forward start immediately before worker.forward_batch_generation to after result.copy_done.synchronize() and torch.cuda.synchronize(); includes host dispatch and host sync, not pure GPU kernel time",
+    "operation_latency_definition": "transaction forward start to the after_cleanup evidence snapshot taken after reservation.release(); includes forward, readout, decision and reservation release, excludes final sampling-state release and tx.discard()",
+    "batch_size_control": "All requests launch concurrently. B and C require separate identical server runs with SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE=1 and the chosen max batch size, respectively; pass --mode B_batch1/C_batch and preserve the same capacity/pattern/repeats."
+  },
+  "capacities": {
+    "2": {
+      "max_running_requests": 2,
+      "max_mamba_cache_size": 4,
+      "tiers": {
+        "A": {
+          "median_paired_output_tps": 54.57730048626595,
+          "median_request_tpot_ms": 37.18621430166495,
+          "completed_operation_count": 0,
+          "completed_output_tokens": 384,
+          "observer_forwards": 0,
+          "batch_size_histogram": {},
+          "probe_count": 0,
+          "probe_forward_ms_median": null,
+          "probe_operation_ms_median": null,
+          "probe_operation_ms_p95": null,
+          "probe_operation_ms_max": null
+        },
+        "B_sync": {
+          "median_paired_output_tps": 42.52253723525505,
+          "median_request_tpot_ms": 47.74873036501323,
+          "completed_operation_count": 12,
+          "completed_output_tokens": 384,
+          "observer_forwards": 18,
+          "batch_size_histogram": {
+            "ordinary_prefill": {
+              "1": 6
+            },
+            "transaction": {
+              "1": 12
+            }
+          },
+          "probe_count": 12,
+          "probe_forward_ms_median": 52.36479997984134,
+          "probe_operation_ms_median": 93.99491050862707,
+          "probe_operation_ms_p95": 126.87966704834253,
+          "probe_operation_ms_max": 126.87966704834253
+        },
+        "B_stagger": {
+          "median_paired_output_tps": 45.16999906601097,
+          "median_request_tpot_ms": 44.498047888896146,
+          "completed_operation_count": 12,
+          "completed_output_tokens": 384,
+          "observer_forwards": 18,
+          "batch_size_histogram": {
+            "ordinary_prefill": {
+              "1": 6
+            },
+            "transaction": {
+              "1": 12
+            }
+          },
+          "probe_count": 12,
+          "probe_forward_ms_median": 51.76556852529757,
+          "probe_operation_ms_median": 58.18114851717837,
+          "probe_operation_ms_p95": 74.64257394894958,
+          "probe_operation_ms_max": 74.64257394894958
+        },
+        "C_sync": {
+          "median_paired_output_tps": 47.27756699445794,
+          "median_request_tpot_ms": 42.93786806363006,
+          "completed_operation_count": 12,
+          "completed_output_tokens": 384,
+          "observer_forwards": 12,
+          "batch_size_histogram": {
+            "ordinary_prefill": {
+              "1": 6
+            },
+            "transaction": {
+              "2": 6
+            }
+          },
+          "probe_count": 12,
+          "probe_forward_ms_median": 48.67704049684107,
+          "probe_operation_ms_median": 59.46465299348347,
+          "probe_operation_ms_p95": 67.85009003942832,
+          "probe_operation_ms_max": 67.85009003942832
+        },
+        "C_stagger": {
+          "median_paired_output_tps": 47.03243967890806,
+          "median_request_tpot_ms": 42.9451920157705,
+          "completed_operation_count": 12,
+          "completed_output_tokens": 384,
+          "observer_forwards": 18,
+          "batch_size_histogram": {
+            "ordinary_prefill": {
+              "1": 6
+            },
+            "transaction": {
+              "1": 12
+            }
+          },
+          "probe_count": 12,
+          "probe_forward_ms_median": 51.02739849826321,
+          "probe_operation_ms_median": 57.31232248945162,
+          "probe_operation_ms_p95": 58.550568006467074,
+          "probe_operation_ms_max": 58.550568006467074
+        }
+      },
+      "C_vs_B_sync_tps_ratio": 1.1118237543751397,
+      "C_vs_B_stagger_tps_ratio": 1.0412318054329674
+    },
+    "8": {
+      "max_running_requests": 8,
+      "max_mamba_cache_size": 16,
+      "tiers": {
+        "A": {
+          "median_paired_output_tps": 114.87958558574907,
+          "median_request_tpot_ms": 70.55030685770029,
+          "completed_operation_count": 0,
+          "completed_output_tokens": 1536,
+          "observer_forwards": 0,
+          "batch_size_histogram": {},
+          "probe_count": 0,
+          "probe_forward_ms_median": null,
+          "probe_operation_ms_median": null,
+          "probe_operation_ms_p95": null,
+          "probe_operation_ms_max": null
+        },
+        "B_sync": {
+          "median_paired_output_tps": 84.00836706117059,
+          "median_request_tpot_ms": 96.58776554750234,
+          "completed_operation_count": 48,
+          "completed_output_tokens": 1536,
+          "observer_forwards": 58,
+          "batch_size_histogram": {
+            "ordinary_prefill": {
+              "1": 4,
+              "2": 1,
+              "3": 3,
+              "4": 1,
+              "5": 1
+            },
+            "transaction": {
+              "1": 48
+            }
+          },
+          "probe_count": 48,
+          "probe_forward_ms_median": 49.029482033802196,
+          "probe_operation_ms_median": 270.6880150362849,
+          "probe_operation_ms_p95": 464.13250599289313,
+          "probe_operation_ms_max": 511.0591809498146
+        },
+        "B_stagger": {
+          "median_paired_output_tps": 81.79043339278299,
+          "median_request_tpot_ms": 99.08212621424657,
+          "completed_operation_count": 48,
+          "completed_output_tokens": 1536,
+          "observer_forwards": 59,
+          "batch_size_histogram": {
+            "ordinary_prefill": {
+              "1": 5,
+              "2": 2,
+              "3": 1,
+              "4": 3
+            },
+            "transaction": {
+              "1": 48
+            }
+          },
+          "probe_count": 48,
+          "probe_forward_ms_median": 50.42191201937385,
+          "probe_operation_ms_median": 90.64342200872488,
+          "probe_operation_ms_p95": 124.42122597713023,
+          "probe_operation_ms_max": 126.21230201330036
+        },
+        "C_sync": {
+          "median_paired_output_tps": 98.524766712209,
+          "median_request_tpot_ms": 82.12635618226145,
+          "completed_operation_count": 48,
+          "completed_output_tokens": 1536,
+          "observer_forwards": 16,
+          "batch_size_histogram": {
+            "ordinary_prefill": {
+              "1": 3,
+              "2": 2,
+              "3": 3,
+              "4": 2
+            },
+            "transaction": {
+              "8": 6
+            }
+          },
+          "probe_count": 48,
+          "probe_forward_ms_median": 51.63603546679951,
+          "probe_operation_ms_median": 91.69724202365614,
+          "probe_operation_ms_p95": 126.8995389691554,
+          "probe_operation_ms_max": 131.17398403119296
+        },
+        "C_stagger": {
+          "median_paired_output_tps": 90.69285982395361,
+          "median_request_tpot_ms": 88.63976786498881,
+          "completed_operation_count": 48,
+          "completed_output_tokens": 1536,
+          "observer_forwards": 33,
+          "batch_size_histogram": {
+            "ordinary_prefill": {
+              "1": 3,
+              "2": 2,
+              "3": 2,
+              "4": 1,
+              "7": 1
+            },
+            "transaction": {
+              "2": 24
+            }
+          },
+          "probe_count": 48,
+          "probe_forward_ms_median": 47.75613799574785,
+          "probe_operation_ms_median": 58.68831698899157,
+          "probe_operation_ms_p95": 68.49635997787118,
+          "probe_operation_ms_max": 69.98983304947615
+        }
+      },
+      "C_vs_B_sync_tps_ratio": 1.1727970696117485,
+      "C_vs_B_stagger_tps_ratio": 1.1088443484388744
+    },
+    "32": {
+      "max_running_requests": 32,
+      "max_mamba_cache_size": 64,
+      "tiers": {
+        "A": {
+          "median_paired_output_tps": 129.38909924355272,
+          "median_request_tpot_ms": 249.8657144287357,
+          "completed_operation_count": 0,
+          "completed_output_tokens": 6144,
+          "observer_forwards": 0,
+          "batch_size_histogram": {},
+          "probe_count": 0,
+          "probe_forward_ms_median": null,
+          "probe_operation_ms_median": null,
+          "probe_operation_ms_p95": null,
+          "probe_operation_ms_max": null
+        },
+        "B_sync": {
+          "median_paired_output_tps": 95.78146302795356,
+          "median_request_tpot_ms": 338.4230216273979,
+          "completed_operation_count": 192,
+          "completed_output_tokens": 6144,
+          "observer_forwards": 207,
+          "batch_size_histogram": {
+            "ordinary_prefill": {
+              "1": 2,
+              "2": 1,
+              "6": 1,
+              "7": 2,
+              "8": 9
+            },
+            "transaction": {
+              "1": 192
+            }
+          },
+          "probe_count": 192,
+          "probe_forward_ms_median": 48.970474483212456,
+          "probe_operation_ms_median": 1069.7363970102742,
+          "probe_operation_ms_p95": 1882.0555820129812,
+          "probe_operation_ms_max": 2125.9627810213715
+        },
+        "B_stagger": {
+          "median_paired_output_tps": 94.38286393876716,
+          "median_request_tpot_ms": 343.25557168284877,
+          "completed_operation_count": 192,
+          "completed_output_tokens": 6144,
+          "observer_forwards": 207,
+          "batch_size_histogram": {
+            "ordinary_prefill": {
+              "1": 2,
+              "2": 1,
+              "6": 1,
+              "7": 2,
+              "8": 9
+            },
+            "transaction": {
+              "1": 192
+            }
+          },
+          "probe_count": 192,
+          "probe_forward_ms_median": 50.11853500036523,
+          "probe_operation_ms_median": 300.6518435140606,
+          "probe_operation_ms_p95": 514.1908539808355,
+          "probe_operation_ms_max": 568.0371230118908
+        },
+        "C_sync": {
+          "median_paired_output_tps": 111.09345229675527,
+          "median_request_tpot_ms": 291.10812281705586,
+          "completed_operation_count": 192,
+          "completed_output_tokens": 6144,
+          "observer_forwards": 24,
+          "batch_size_histogram": {
+            "ordinary_prefill": {
+              "1": 4,
+              "6": 1,
+              "7": 2,
+              "8": 9
+            },
+            "transaction": {
+              "1": 2,
+              "31": 2,
+              "32": 4
+            }
+          },
+          "probe_count": 192,
+          "probe_forward_ms_median": 165.9628210181836,
+          "probe_operation_ms_median": 326.91099200746976,
+          "probe_operation_ms_p95": 476.8017680034973,
+          "probe_operation_ms_max": 512.9394339746796
+        },
+        "C_stagger": {
+          "median_paired_output_tps": 112.73569749169704,
+          "median_request_tpot_ms": 286.87182153225876,
+          "completed_operation_count": 192,
+          "completed_output_tokens": 6144,
+          "observer_forwards": 45,
+          "batch_size_histogram": {
+            "ordinary_prefill": {
+              "1": 3,
+              "2": 4,
+              "4": 2,
+              "6": 1,
+              "7": 1,
+              "8": 8
+            },
+            "transaction": {
+              "1": 2,
+              "7": 2,
+              "8": 22
+            }
+          },
+          "probe_count": 192,
+          "probe_forward_ms_median": 52.13482101680711,
+          "probe_operation_ms_median": 105.16945601557381,
+          "probe_operation_ms_p95": 507.160235021729,
+          "probe_operation_ms_max": 661.8808089988306
+        }
+      },
+      "C_vs_B_sync_tps_ratio": 1.1598638064688254,
+      "C_vs_B_stagger_tps_ratio": 1.1944509075803915
+    }
+  },
+  "production_runtime_commit": "9989638a89dce755e3abf3cbb1f59e97931d2e9b",
+  "perf_measurement_harness_commit": "00ddde31318611510ac3998e82364080dc99d678",
+  "observer_final_filter_commit": "07f7a69454637ad5af87ca4afb5ecba400127124",
+  "note_observer_filter": "Perf runs used the same production runtime; later 07f7a69454 only tightens the Decode observer filter to require phase DECODE and no pending operation, which all validated resumptions satisfy."
+}
