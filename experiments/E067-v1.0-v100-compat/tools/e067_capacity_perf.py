@@ -102,6 +102,7 @@ def run_case(args, root, mode, repeat, phases):
             raise RuntimeError(f"operation mapping mismatch RID {rid}: expected {expected}, got {actual}")
         requests.append({
             "rid_index": rid,
+            "rid": f"e067-cap{args.capacity}-{args.mode}-r{repeat}-rid{rid}" if mode != "A_decode" else None,
             "elapsed_s": time.perf_counter() - request_start,
             "output_tokens": len(tokens),
             "finish_reason": data.get("finish_reason"),
@@ -149,6 +150,7 @@ def main():
     p.add_argument("--port", type=int, default=31777)
     p.add_argument("--tokens", type=int, default=64)
     p.add_argument("--repeats", type=int, default=3)
+    p.add_argument("--warmup-repeats", type=int, default=1)
     p.add_argument("--max-batch-size", type=int, default=8)
     p.add_argument("--max-mamba-cache-size", type=int, required=True)
     p.add_argument("--output", required=True)
@@ -160,26 +162,39 @@ def main():
     root = Path(args.output)
     root.mkdir(parents=True, exist_ok=True)
     rows = []
-    for repeat in range(args.repeats):
+    for repeat in range(-args.warmup_repeats, args.repeats):
         if args.pattern == "sync":
             phases = [8] * args.capacity
         else:
             # Spread arrivals across the decode window; intentionally synthetic.
-            phases = [4 + ((i * 7 + repeat * 3) % 28) for i in range(args.capacity)]
-        rows.append(run_case(args, root / f"repeat{repeat}-{args.mode}", args.mode, repeat, phases))
+            phases = [4 + ((i * 7 + max(repeat, 0) * 3) % 28) for i in range(args.capacity)]
+        row = run_case(
+            args,
+            root / (f"warmup{repeat + args.warmup_repeats}-{args.mode}" if repeat < 0 else f"repeat{repeat}-{args.mode}"),
+            args.mode,
+            repeat,
+            phases,
+        )
+        if repeat >= 0:
+            rows.append(row)
     tx_path = Path(args.tx)
     tx_rows = [json.loads(line) for line in tx_path.read_text().splitlines() if line.strip()] if tx_path.exists() else []
+    expected_operations = {
+        (request.get("rid"), operation_id)
+        for row in rows
+        for request in row["requests"]
+        if request.get("rid")
+        for operation_id in request.get("operation_ids", ())
+    }
     terminal = {}
-    expected_modes = {"B_batch1": "B_batch1", "C_batch": "C_batch"}
-    target_fragment = expected_modes.get(args.mode)
     for event in tx_rows:
+        key = (event.get("rid"), event.get("operation_id"))
         if (
             event.get("decision") == "discard"
             and event.get("snapshot_stage") == "after_cleanup"
-            and target_fragment
-            and target_fragment in str(event.get("rid", ""))
+            and key in expected_operations
         ):
-            terminal[(event.get("rid"), event.get("operation_id"))] = event
+            terminal[key] = event
     probes = [x for x in terminal.values() if x.get("mode") == "transient_probe"]
     probe_latency_by_mode = {}
     for event in probes:
@@ -222,7 +237,12 @@ def main():
         "configured_micro_extend_max_batch_size": 0 if args.mode == "A_decode" else (1 if args.mode == "B_batch1" else args.max_batch_size),
         "rid_identity_prefix": f"e067-cap{args.capacity}-{args.mode}-",
         "batch_size_control": "All requests launch concurrently. B and C require separate identical server runs with SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE=1 and the chosen max batch size, respectively; pass --mode B_batch1/C_batch and preserve the same capacity/pattern/repeats.",
-        "timing_includes": "client wall time including prompt prefill, request submit/wait, decode, transaction orchestration and serialization",
+        "warmup_repeats": args.warmup_repeats,
+        "client_wall_definition": "subprocess start to all client response JSON completion; includes prompt prefill, HTTP/submit wait, decode, transaction waits and response serialization",
+        "paired_tps_definition": "total output tokens across C requests / paired wall from first launch until all C responses complete",
+        "tpot_definition": "per-request elapsed_s*1000/(output_tokens-1), where elapsed_s is subprocess wall latency",
+        "forward_latency_definition": "transaction forward start immediately before worker.forward_batch_generation to after result.copy_done.synchronize() and torch.cuda.synchronize(); includes host dispatch and host sync, not pure GPU kernel time",
+        "operation_latency_definition": "transaction forward start to the after_cleanup evidence snapshot taken after reservation.release(); includes forward, readout, decision and reservation release, excludes final sampling-state release and tx.discard()",
         "probe_count": len(probes),
         "probe_forward_ms_median": statistics.median([x["forward_latency_ms"] for x in probes]) if probes else None,
         "probe_operation_ms_p95": sorted([x["operation_latency_ms"] for x in probes])[max(0, math.ceil(.95 * len(probes)) - 1)] if probes else None,
