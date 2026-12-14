@@ -145,6 +145,23 @@ class MicroExtendTransaction:
             raise RuntimeError(f"transaction is already {self._state.name.lower()}")
 
 
+class FatalMicroExtendResourceError(RuntimeError):
+    """Unrecoverable row/KV/state resource accounting failure.
+
+    The scheduler must let this reach its existing fatal path rather than
+    treating it as one request's recoverable operation failure.
+    """
+
+
+def is_fatal_resource_error(exc: BaseException) -> bool:
+    """Whether ``exc`` (possibly grouped) is a fatal resource error."""
+    if isinstance(exc, FatalMicroExtendResourceError):
+        return True
+    if isinstance(exc, BaseExceptionGroup):
+        return any(is_fatal_resource_error(item) for item in exc.exceptions)
+    return False
+
+
 @dataclass
 class TemporaryKVReservation:
     """Temporary private cache row plus incremental KV and recurrent state.
@@ -210,7 +227,6 @@ class TemporaryKVReservation:
             storage=storage,
             state_sub_pool=state_sub_pool,
             _prefix=prefix_len,
-            _planned_stop=planned_stop,
             _transaction_capacity_claimed=True,
         )
         try:
@@ -220,19 +236,30 @@ class TemporaryKVReservation:
             reservation.row = int(rows[0])
             pool.mark_transaction_row_acquired()
             reservation._transaction_row_acquired = True
-        except BaseException:
-            row_acquired = temp_req.kv.req_pool_idx is not None
-            if row_acquired:
+        except BaseException as original_error:
+            # If acquire bound a row before failing, release that physical row
+            # first. The capacity claim is only returned after the row is
+            # confirmed free; otherwise leave the counts intact and take the
+            # scheduler's fatal path.
+            row_bound = temp_req.kv.req_pool_idx is not None
+            if row_bound:
                 try:
                     storage.release_row(temp_req)
-                finally:
-                    reservation._transaction_row_acquired = True
-            if row_acquired:
-                pool.mark_transaction_row_acquired()
-            pool.release_transaction_capacity(row_acquired=row_acquired)
+                except BaseException as release_error:
+                    raise FatalMicroExtendResourceError(
+                        "transaction row rollback failed after acquire error"
+                    ) from release_error
+            try:
+                pool.release_transaction_capacity(
+                    row_acquired=reservation._transaction_row_acquired
+                )
+            except BaseException as release_error:
+                raise FatalMicroExtendResourceError(
+                    "transaction capacity rollback failed after acquire error"
+                ) from release_error
             reservation._transaction_capacity_claimed = False
             reservation._transaction_row_acquired = False
-            raise
+            raise original_error
         try:
             table = storage.requests.req_to_token
             allocator = _storage_allocator(storage)
@@ -294,10 +321,7 @@ class TemporaryKVReservation:
         if self._released and self._owned_full_page_ids is not None:
             full_ids = self._owned_full_page_ids
         else:
-            stop = max(
-                int(self.temp_req.kv.kv_allocated_len),
-                self._planned_stop or self._prefix,
-            )
+            stop = int(self.temp_req.kv.kv_allocated_len)
             first_new = ((self._prefix + page_size - 1) // page_size) * page_size
             page_starts = list(range(first_new, stop, page_size))
             if not page_starts:
@@ -376,23 +400,33 @@ class TemporaryKVReservation:
         req.kv.kv_allocated_len = span.stop
         req.kv.kv_committed_len = span.stop
         # Ownership has crossed to the live request. Cleanup below must never
-        # free committed KV.
+        # free committed KV. The transaction capacity quota is returned only
+        # after every physical resource owned by the private row is confirmed
+        # released; otherwise keep the quota claimed and fail fatally.
         self._released = True
         errors = []
+        state_released = True
+        row_released = True
         try:
             self._release_state(self.temp_req)
         except BaseException as exc:
+            state_released = False
             errors.append(exc)
-        try:
-            self.storage.release_row(self.temp_req)
-        except BaseException as exc:
-            errors.append(exc)
-        try:
-            self._release_transaction_capacity()
-        except BaseException as exc:
-            errors.append(exc)
+        if self.temp_req.kv.req_pool_idx is not None:
+            try:
+                self.storage.release_row(self.temp_req)
+            except BaseException as exc:
+                row_released = False
+                errors.append(exc)
+        if state_released and row_released:
+            try:
+                self._release_transaction_capacity()
+            except BaseException as exc:
+                errors.append(exc)
         if errors:
-            raise ExceptionGroup("committed reservation cleanup failed", errors)
+            raise FatalMicroExtendResourceError(
+                "committed reservation cleanup failed"
+            ) from ExceptionGroup("committed reservation cleanup failed", errors)
 
     def release(self) -> None:
         """Give back the private suffix ids, state slot and row."""
@@ -400,14 +434,20 @@ class TemporaryKVReservation:
             return
         self._released = True
         errors = []
+        tokens_released = True
+        mapping_released = True
+        state_released = True
+        row_released = True
         try:
-            stop = max(
-                int(self.temp_req.kv.kv_allocated_len),
-                self._planned_stop or self._prefix,
-            )
+            # Native allocation records its real frontier on temp_req.kv.  A
+            # planned span is not ownership evidence: before allocation
+            # succeeds (or if it fails before set_row_len) the row length stays
+            # at the borrowed prefix and nothing is freed.
+            stop = int(self.temp_req.kv.kv_allocated_len)
             ids = self._ids
             if ids is None and stop > self._prefix:
-                # prepare_for_extend may fail after native allocation wrote the row.
+                # prepare_for_extend may fail after native allocation returned
+                # or wrote the row, before adopt_suffix recorded the tensor.
                 ids = self.storage.requests.req_to_token[
                     self.row, self._prefix:stop
                 ].clone()
@@ -432,48 +472,58 @@ class TemporaryKVReservation:
                     )
                     owned_page_slots = (page_bases[:, None] + offsets).reshape(-1)
                     self.storage.free_tokens(owned_page_slots)
-            if self._borrowed_mapping_indices is not None:
-                allocator = _storage_allocator(self.storage)
-                full_allocator = getattr(allocator, "full_attn_allocator", allocator)
-                page_size = int(full_allocator.page_size)
-                borrowed_page = int(self._borrowed_mapping_indices[0].item()) // page_size
-                free_pages = full_allocator.get_all_free_pages()
-                page_already_released = bool(
-                    torch.any(free_pages == borrowed_page).item()
-                )
-                page_already_released = page_already_released or any(
-                    torch.any(staged == borrowed_page).item()
-                    for staged in getattr(full_allocator, "staged_pages", ())
-                )
-                mapping = allocator.full_to_swa_index_mapping
-                if not page_already_released:
-                    mapping[self._borrowed_mapping_indices] = (
-                        self._borrowed_mapping_values
+            try:
+                if self._borrowed_mapping_indices is not None:
+                    allocator = _storage_allocator(self.storage)
+                    full_allocator = getattr(allocator, "full_attn_allocator", allocator)
+                    page_size = int(full_allocator.page_size)
+                    borrowed_page = int(self._borrowed_mapping_indices[0].item()) // page_size
+                    free_pages = full_allocator.get_all_free_pages()
+                    page_already_released = bool(
+                        torch.any(free_pages == borrowed_page).item()
                     )
-                    self._borrowed_mapping_snapshot = mapping[
-                        self._borrowed_mapping_indices
-                    ].clone()
-                elif not torch.any(mapping[self._borrowed_mapping_indices]):
-                    self._borrowed_mapping_snapshot = mapping[
-                        self._borrowed_mapping_indices
-                    ].clone()
+                    page_already_released = page_already_released or any(
+                        torch.any(staged == borrowed_page).item()
+                        for staged in getattr(full_allocator, "staged_pages", ())
+                    )
+                    mapping = allocator.full_to_swa_index_mapping
+                    if not page_already_released:
+                        mapping[self._borrowed_mapping_indices] = (
+                            self._borrowed_mapping_values
+                        )
+                        self._borrowed_mapping_snapshot = mapping[
+                            self._borrowed_mapping_indices
+                        ].clone()
+                    elif not torch.any(mapping[self._borrowed_mapping_indices]):
+                        self._borrowed_mapping_snapshot = mapping[
+                            self._borrowed_mapping_indices
+                        ].clone()
+            except BaseException as exc:
+                mapping_released = False
+                errors.append(exc)
         except BaseException as exc:
+            tokens_released = False
             errors.append(exc)
         try:
             self._release_state(self.temp_req)
         except BaseException as exc:
+            state_released = False
             errors.append(exc)
-        try:
-            if self.temp_req.kv.req_pool_idx is not None:
+        if self.temp_req.kv.req_pool_idx is not None:
+            try:
                 self.storage.release_row(self.temp_req)
-        except BaseException as exc:
-            errors.append(exc)
-        try:
-            self._release_transaction_capacity()
-        except BaseException as exc:
-            errors.append(exc)
+            except BaseException as exc:
+                row_released = False
+                errors.append(exc)
+        if tokens_released and mapping_released and state_released and row_released:
+            try:
+                self._release_transaction_capacity()
+            except BaseException as exc:
+                errors.append(exc)
         if errors:
-            raise ExceptionGroup("temporary KV reservation release failed", errors)
+            raise FatalMicroExtendResourceError(
+                "temporary KV reservation release failed"
+            ) from ExceptionGroup("temporary KV reservation release failed", errors)
 
     def _release_transaction_capacity(self) -> None:
         if not self._transaction_capacity_claimed:

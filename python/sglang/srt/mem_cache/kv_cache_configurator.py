@@ -891,7 +891,7 @@ class KVCacheConfigurator:
         draft_owns_state = False
         if req_to_token_pool is None:
             req_to_token_pool = self._build_req_to_token_pool(
-                max_num_reqs=self._req_pool_rows(sizes.max_running_requests)
+                max_num_reqs=sizes.max_running_requests
             )
         else:
             # Draft worker shares req_to_token_pool with the target worker.
@@ -1616,14 +1616,26 @@ class KVCacheConfigurator:
             return max_running_requests
         return 0
 
-    def _req_pool_rows(self, max_running_requests: int) -> int:
-        """Physical rows include transaction headroom without partitioning the allocator."""
-        rows = max_running_requests + self._micro_extend_reserved_rows(max_running_requests)
+    def _req_pool_base_rows(self, max_running_requests: int) -> int:
+        """Ordinary request-row capacity before Micro-Extend transaction headroom.
+
+        UOCR v2 document splitting keeps a second row per running document;
+        that is still ordinary ownership, not transaction quota T.
+        """
         if is_unlimited_ocr_v2(self.model_config.hf_config) and get_mm().uocr_doc_split:
-            return 2 * max_running_requests + self._micro_extend_reserved_rows(
-                max_running_requests
-            )
-        return rows
+            return 2 * max_running_requests
+        return max_running_requests
+
+    def _req_pool_rows(self, max_running_requests: int) -> int:
+        """Total physical rows = ordinary base rows + transaction quota T.
+
+        The hybrid pool builder takes the ordinary base as ``size`` and adds
+        T once via ``transaction_reserved_rows``; budget consumers use this
+        physical total where a flat row count is required.
+        """
+        return self._req_pool_base_rows(max_running_requests) + (
+            self._micro_extend_reserved_rows(max_running_requests)
+        )
 
     def _req_pool_pre_alloc_size(self) -> int:
         """Pre-alloc rows of a PD decode req pool (0 for any other pool)."""
@@ -1637,19 +1649,29 @@ class KVCacheConfigurator:
         return 0
 
     def _build_req_to_token_pool(self, *, max_num_reqs: int) -> ReqToTokenPool:
+        """Build the request-row table from logical live capacity C.
+
+        The hybrid target pool keeps C as ``size`` and T as
+        ``transaction_reserved_rows``; its constructor forms the single
+        physical C+T+1 allocation. UOCR's split base rows and PD decode's
+        pre-allocation remain explicit non-transaction headroom.
+        """
         req_to_token_headroom = get_req_to_token_headroom()
 
         disagg = get_disagg()
         if disagg.disaggregation_mode == "decode" or disagg.enable_pd_role_switch:
             pre_alloc_size = self._req_pool_pre_alloc_size()
+            # Decode-side pools have no Micro-Extend transaction quota; keep
+            # their physical row budget flat (including any legacy headroom).
+            physical_rows = self._req_pool_rows(max_num_reqs)
             if self.mambaish_config:
                 return self._build_hybrid_mamba_decode_req_pool(
-                    max_num_reqs=max_num_reqs,
+                    max_num_reqs=physical_rows,
                     req_to_token_headroom=req_to_token_headroom,
                     pre_alloc_size=pre_alloc_size,
                 )
             return self._build_decode_req_pool(
-                max_num_reqs=max_num_reqs,
+                max_num_reqs=physical_rows,
                 req_to_token_headroom=req_to_token_headroom,
                 pre_alloc_size=pre_alloc_size,
             )
@@ -1660,7 +1682,7 @@ class KVCacheConfigurator:
                 req_to_token_headroom=req_to_token_headroom,
             )
         return self._build_default_req_pool(
-            max_num_reqs=max_num_reqs,
+            max_num_reqs=self._req_pool_rows(max_num_reqs),
             req_to_token_headroom=req_to_token_headroom,
         )
 
@@ -1771,11 +1793,12 @@ class KVCacheConfigurator:
         max_num_reqs: int,
         req_to_token_headroom: int,
     ) -> ReqToTokenPool:
+        base_rows = self._req_pool_base_rows(max_num_reqs)
         transaction_rows = self._micro_extend_reserved_rows(max_num_reqs)
         req_to_token_pool = HybridReqToTokenPool(
-            size=max_num_reqs,
+            size=base_rows,
             mamba_size=get_schedule().max_mamba_cache_size,
-            mamba_spec_state_size=max_num_reqs,
+            mamba_spec_state_size=base_rows,
             max_context_len=self.model_config.context_len + req_to_token_headroom,
             device=self.device,
             enable_memory_saver=get_exec().features.enable_memory_saver,

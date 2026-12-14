@@ -26,11 +26,13 @@ from sglang.srt.managers.cognitive_runtime import (
     CognitiveRuntimeState,
 )
 from sglang.srt.managers.micro_extend import (
+    FatalMicroExtendResourceError,
     MicroExtendMode,
     MicroExtendTransaction,
     RequestTokenCursor,
     TemporaryKVReservation,
     _storage_allocator,
+    is_fatal_resource_error,
     sequence_score_rows,
 )
 from sglang.srt.layers.logits_processor import LogitsProcessorOutput
@@ -47,6 +49,28 @@ _EVIDENCE_ENV = "SGLANG_E066_TX_EVIDENCE_FILE"
 _HOLD_ENV = "SGLANG_E066_HOLD_PENDING_MS"
 
 logger = logging.getLogger(__name__)
+
+
+def _raise_if_fatal_resource_error(exc: BaseException) -> None:
+    """Never downgrade corrupt row/KV/state ownership to a request failure."""
+    if isinstance(exc, FatalMicroExtendResourceError):
+        raise exc
+    if isinstance(exc, BaseExceptionGroup):
+        for item in exc.exceptions:
+            _raise_if_fatal_resource_error(item)
+
+
+@dataclass(frozen=True)
+class _ExtendBatchGeometry:
+    batch_size: int
+    token_starts: tuple[int, ...]
+    token_stops: tuple[int, ...]
+    logprob_offsets: tuple[int, ...]
+    logprob_counts: tuple[int, ...]
+    total_input_logprobs: int
+    extend_lens: tuple[int, ...]
+    prefix_lens: tuple[int, ...]
+    logprob_start_lens: tuple[int, ...]
 
 
 @dataclass
@@ -216,6 +240,7 @@ class SchedulerMicroExtendExecutor:
                     try:
                         self._run_step(req, step, batch)
                     except BaseException as exc:
+                        _raise_if_fatal_resource_error(exc)
                         self._fail(req, exc)
                     continue
                 self._run_group(group, batch)
@@ -278,6 +303,7 @@ class SchedulerMicroExtendExecutor:
                 operation["step"] = step
                 rows.append(self._begin_transaction(req, operation))
             except BaseException as exc:
+                _raise_if_fatal_resource_error(exc)
                 self._fail(req, exc)
         if not rows:
             return
@@ -292,6 +318,7 @@ class SchedulerMicroExtendExecutor:
         try:
             outputs = self._prepare_group(rows)
         except BaseException as exc:
+            _raise_if_fatal_resource_error(exc)
             for row in rows:
                 self._fail(row.req, exc)
             return
@@ -300,10 +327,12 @@ class SchedulerMicroExtendExecutor:
                 try:
                     self._release_prepared(row)
                 except BaseException as cleanup_error:
+                    _raise_if_fatal_resource_error(cleanup_error)
                     output = ExceptionGroup(
                         "Micro-Extend row readout and cleanup failed",
                         [output, cleanup_error],
                     )
+                _raise_if_fatal_resource_error(output)
                 self._fail(row.req, output)
                 continue
             try:
@@ -337,10 +366,12 @@ class SchedulerMicroExtendExecutor:
                 try:
                     self._release_prepared(row)
                 except BaseException as cleanup_error:
+                    _raise_if_fatal_resource_error(cleanup_error)
                     exc = ExceptionGroup(
                         "Micro-Extend transaction setup and cleanup failed",
                         [exc, cleanup_error],
                     )
+                _raise_if_fatal_resource_error(exc)
                 self._fail(row.req, exc)
 
     def resolve_pending(self) -> None:
@@ -367,6 +398,7 @@ class SchedulerMicroExtendExecutor:
             except BaseException as exc:
                 import traceback
 
+                _raise_if_fatal_resource_error(exc)
                 logger.exception("Cognitive runtime decision failed")
                 try:
                     self._abort_transaction(
@@ -376,7 +408,8 @@ class SchedulerMicroExtendExecutor:
                         f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}",
                         decision="failure",
                     )
-                except BaseException:
+                except BaseException as abort_error:
+                    _raise_if_fatal_resource_error(abort_error)
                     logger.exception("Cognitive abort failed")
 
     # -- step execution --
@@ -625,6 +658,23 @@ class SchedulerMicroExtendExecutor:
             batch = self._build_batch([row.temp_req for row in prepared_rows])
             if batch.multimodal_inputs is None:
                 batch.multimodal_inputs = [None] * len(prepared_rows)
+            # Adopt ownership immediately after native allocation returns. If
+            # prepare_for_extend raised after binding a row, release() uses the
+            # row's real kv_allocated_len and table contents instead of planned
+            # span metadata.
+            row_starts = [0]
+            for extend_len in batch.extend_lens:
+                row_starts.append(row_starts[-1] + int(extend_len))
+            if len(row_starts) != len(prepared_rows) + 1:
+                raise RuntimeError("native Extend row length count mismatch")
+            if batch.out_cache_loc.numel() != row_starts[-1]:
+                raise RuntimeError("native Extend out_cache_loc length mismatch")
+            for index, row in enumerate(prepared_rows):
+                start = row_starts[index]
+                stop = row_starts[index + 1]
+                if stop - start != row.span.length:
+                    raise RuntimeError("native Extend row length differs from transaction span")
+                row.reservation.adopt_suffix(batch.out_cache_loc[start:stop], row.span)
             for row, req_pool_idx in zip(
                 prepared_rows, batch.req_pool_indices_cpu.tolist()
             ):
@@ -649,15 +699,6 @@ class SchedulerMicroExtendExecutor:
             self._release_sampling_state(batch)
             batch.sampling_info = self._build_sampling_info(batch, prepared_rows)
             scheduler.resolve_forward_inputs(batch, scheduler.future_map)
-            row_starts = [0]
-            for extend_len in batch.extend_lens:
-                row_starts.append(row_starts[-1] + int(extend_len))
-            for index, row in enumerate(prepared_rows):
-                start = row_starts[index]
-                stop = row_starts[index + 1]
-                if stop - start != row.span.length:
-                    raise RuntimeError("native Extend row length differs from transaction span")
-                row.reservation.adopt_suffix(batch.out_cache_loc[start:stop], row.span)
             for row in prepared_rows:
                 row.req.cognitive_runtime.raise_if_cancelled()
                 if row.operation.get("failure_point") in {"prepare", "forward"}:
@@ -672,6 +713,9 @@ class SchedulerMicroExtendExecutor:
             forward_batch = ForwardBatch.init_new(
                 batch, model_runner, return_hidden_states_before_norm=False
             )
+            geometry = self._compute_extend_geometry(
+                forward_batch, batch, len(prepared_rows)
+            )
             started = time.monotonic()
             with scheduler._forward_isolation(batch, overlap=False):
                 result = worker.forward_batch_generation(batch, is_verify=True)
@@ -684,11 +728,9 @@ class SchedulerMicroExtendExecutor:
             outputs = []
             for index, row in enumerate(prepared_rows):
                 try:
-                    begin = int(forward_batch.extend_start_loc[index].item())
-                    end = begin + int(forward_batch.extend_seq_lens[index].item())
-                    row_result = self._slice_batch_result(result, begin, end, index)
+                    row_result = self._slice_batch_result(result, geometry, index)
                     row_forward_batch = self._slice_forward_batch(
-                        forward_batch, batch, row, index
+                        forward_batch, batch, row, index, geometry
                     )
                     outputs.append({
                         "tx": row.tx,
@@ -732,107 +774,440 @@ class SchedulerMicroExtendExecutor:
             raise
 
     @staticmethod
-    def _build_sampling_info(batch, prepared_rows):
-        """Build standard per-row sampler state from the final batch."""
-        from sglang.srt.sampling.sampling_batch_info import SamplingBatchInfo
+    def _compute_extend_geometry(forward_batch, batch, expected_batch_size: int) -> _ExtendBatchGeometry:
+        """Validate the actual Extend row metadata before slicing any output."""
+        batch_size = int(forward_batch.batch_size)
+        if batch_size <= 0 or batch_size != expected_batch_size:
+            raise RuntimeError(
+                f"Micro-Extend batch size mismatch: forward={batch_size} "
+                f"expected={expected_batch_size}"
+            )
 
-        info = SamplingBatchInfo.from_schedule_batch(batch, batch.model_config.vocab_size)
-        orchestrator = info.penalizer_orchestrator
-        for index, row in enumerate(prepared_rows):
-            history = tuple(int(token) for token in row.req.output_ids[:-1])
-            if orchestrator is None:
-                continue
-            for token_id in history:
-                token = int(token_id)
-                for kind, penalizer in orchestrator.penalizers.items():
-                    if not penalizer.is_prepared():
-                        continue
-                    name = kind.__name__
-                    if name == "BatchedRepetitionPenalizer":
-                        penalizer.cumulated_repetition_penalties[index, token] = (
-                            penalizer.repetition_penalties[index, 0]
-                        )
-                    elif name == "BatchedFrequencyPenalizer":
-                        penalizer.cumulated_frequency_penalties[index, token] += (
-                            penalizer.frequency_penalties[index, 0]
-                        )
-                    elif name == "BatchedPresencePenalizer":
-                        penalizer.cumulated_presence_penalties[index, token] = (
-                            penalizer.presence_penalties[index, 0]
-                        )
-                    elif name == "BatchedMinNewTokensPenalizer":
-                        penalizer.len_output_tokens[index] += 1
-        return info
+        def int_list(value, name):
+            if value is None:
+                raise RuntimeError(f"Micro-Extend missing {name}")
+            if torch.is_tensor(value):
+                if value.ndim != 1 or value.shape[0] != batch_size:
+                    raise RuntimeError(
+                        f"Micro-Extend {name} shape mismatch: {tuple(value.shape)}"
+                    )
+                result = [int(x) for x in value.detach().cpu().tolist()]
+            else:
+                result = [int(x) for x in value]
+            if len(result) != batch_size:
+                raise RuntimeError(
+                    f"Micro-Extend {name} length mismatch: {len(result)} vs {batch_size}"
+                )
+            return result
+
+        extend_lens = int_list(
+            forward_batch.extend_seq_lens_cpu, "extend_seq_lens_cpu"
+        )
+        prefix_lens = int_list(
+            forward_batch.extend_prefix_lens_cpu, "extend_prefix_lens_cpu"
+        )
+        logprob_starts = int_list(
+            forward_batch.extend_logprob_start_lens_cpu,
+            "extend_logprob_start_lens_cpu",
+        )
+        batch_extend_lens = int_list(batch.extend_lens, "batch.extend_lens")
+        batch_prefix_lens = int_list(batch.prefix_lens, "batch.prefix_lens")
+        if batch_extend_lens != extend_lens:
+            raise RuntimeError(
+                "Micro-Extend batch.extend_lens differs from forward metadata"
+            )
+        if batch_prefix_lens != prefix_lens:
+            raise RuntimeError(
+                "Micro-Extend batch.prefix_lens differs from forward metadata"
+            )
+        for name, tensor in (
+            ("extend_seq_lens", forward_batch.extend_seq_lens),
+            ("extend_prefix_lens", forward_batch.extend_prefix_lens),
+            ("extend_start_loc", forward_batch.extend_start_loc),
+        ):
+            if (
+                not torch.is_tensor(tensor)
+                or tensor.ndim != 1
+                or tensor.shape[0] != batch_size
+            ):
+                raise RuntimeError(f"Micro-Extend {name} tensor shape mismatch")
+        starts = [
+            int(x) for x in forward_batch.extend_start_loc.detach().cpu().tolist()
+        ]
+        token_starts = []
+        token_stops = []
+        logprob_offsets = []
+        logprob_counts = []
+        token_cursor = 0
+        logprob_cursor = 0
+        for index in range(batch_size):
+            extend_len = extend_lens[index]
+            prefix_len = prefix_lens[index]
+            logprob_start = logprob_starts[index]
+            if extend_len <= 0 or prefix_len < 0:
+                raise RuntimeError(
+                    f"Micro-Extend invalid row geometry at row {index}: "
+                    f"extend={extend_len} prefix={prefix_len}"
+                )
+            if not 0 <= logprob_start <= extend_len:
+                raise RuntimeError(
+                    f"Micro-Extend invalid logprob start at row {index}: "
+                    f"{logprob_start} vs extend {extend_len}"
+                )
+            if starts[index] != token_cursor:
+                raise RuntimeError(
+                    f"Micro-Extend extend_start_loc mismatch at row {index}: "
+                    f"{starts[index]} vs {token_cursor}"
+                )
+            token_starts.append(token_cursor)
+            token_cursor += extend_len
+            token_stops.append(token_cursor)
+            count = extend_len - logprob_start
+            logprob_offsets.append(logprob_cursor)
+            logprob_counts.append(count)
+            logprob_cursor += count
+        if (
+            forward_batch.extend_num_tokens is None
+            or int(forward_batch.extend_num_tokens) != token_cursor
+        ):
+            raise RuntimeError(
+                "Micro-Extend extend_num_tokens mismatch: "
+                f"{forward_batch.extend_num_tokens} vs {token_cursor}"
+            )
+        return _ExtendBatchGeometry(
+            batch_size=batch_size,
+            token_starts=tuple(token_starts),
+            token_stops=tuple(token_stops),
+            logprob_offsets=tuple(logprob_offsets),
+            logprob_counts=tuple(logprob_counts),
+            total_input_logprobs=logprob_cursor,
+            extend_lens=tuple(extend_lens),
+            prefix_lens=tuple(prefix_lens),
+            logprob_start_lens=tuple(logprob_starts),
+        )
 
     @staticmethod
-    def _slice_forward_batch(forward_batch, batch, row, index):
+    def _slice_forward_batch(
+        forward_batch,
+        batch,
+        row,
+        index: int,
+        geometry: _ExtendBatchGeometry,
+    ):
         import dataclasses
 
+        if geometry.batch_size != int(forward_batch.batch_size):
+            raise RuntimeError("Micro-Extend geometry batch size mismatch")
+        if not 0 <= index < geometry.batch_size:
+            raise RuntimeError(f"Micro-Extend row index out of range: {index}")
         one = row.sampling_state_batch
+        if one is None or one.sampling_info is None:
+            raise RuntimeError("Micro-Extend resume sampling state is missing")
+        token_start = geometry.token_starts[index]
+        token_stop = geometry.token_stops[index]
+        total_tokens = geometry.token_stops[-1]
+        logprob_offset = geometry.logprob_offsets[index]
+        logprob_count = geometry.logprob_counts[index]
+
+        def flat_tensor(name, tensor):
+            if (
+                not torch.is_tensor(tensor)
+                or tensor.ndim != 1
+                or tensor.shape[0] != total_tokens
+            ):
+                shape = tuple(tensor.shape) if torch.is_tensor(tensor) else None
+                raise RuntimeError(
+                    f"Micro-Extend {name} layout mismatch: {shape} "
+                    f"vs [{total_tokens}]"
+                )
+            return tensor[token_start:token_stop]
+
+        def per_seq_tensor(name, tensor, *, optional=False):
+            if tensor is None:
+                if optional:
+                    return None
+                raise RuntimeError(f"Micro-Extend missing {name}")
+            if (
+                not torch.is_tensor(tensor)
+                or tensor.ndim < 1
+                or tensor.shape[0] != geometry.batch_size
+            ):
+                shape = tuple(tensor.shape) if torch.is_tensor(tensor) else None
+                raise RuntimeError(
+                    f"Micro-Extend {name} layout mismatch: {shape} "
+                    f"vs [{geometry.batch_size}]"
+                )
+            return tensor[index : index + 1]
+
+        def per_seq_list(name, value, *, optional=False):
+            if value is None:
+                if optional:
+                    return None
+                raise RuntimeError(f"Micro-Extend missing {name}")
+            if len(value) != geometry.batch_size:
+                raise RuntimeError(
+                    f"Micro-Extend {name} length mismatch: {len(value)} "
+                    f"vs {geometry.batch_size}"
+                )
+            return list(value[index : index + 1])
+
+        def reject_if_present(name):
+            value = getattr(forward_batch, name, None)
+            if value is not None:
+                raise RuntimeError(
+                    f"Micro-Extend forward slice does not support {name}"
+                )
+
+        for name in (
+            "spec_info",
+            "beam",
+            "input_embeds",
+            "replace_embeds",
+            "replace_positions",
+            "token_type_ids",
+            "encoder_lens",
+            "encoder_out_cache_loc",
+            "mm_token_modalities",
+            "ragged_verify_layout",
+        ):
+            reject_if_present(name)
+
+        input_ids = flat_tensor("input_ids", forward_batch.input_ids)
+        positions = flat_tensor("positions", forward_batch.positions)
+        out_cache_loc = flat_tensor("out_cache_loc", forward_batch.out_cache_loc)
+        origin_out_cache_loc = forward_batch.origin_out_cache_loc
+        if origin_out_cache_loc is not None:
+            origin_out_cache_loc = flat_tensor(
+                "origin_out_cache_loc", origin_out_cache_loc
+            )
+        seq_lens = per_seq_tensor("seq_lens", forward_batch.seq_lens)
+        seq_lens_cpu = per_seq_tensor(
+            "seq_lens_cpu", forward_batch.seq_lens_cpu, optional=True
+        )
+        seq_lens_cpu_value = forward_batch.seq_lens_cpu
+        if seq_lens_cpu_value is None:
+            seq_lens_sum = int(batch.seq_lens_cpu[index])
+        elif torch.is_tensor(seq_lens_cpu_value):
+            if seq_lens_cpu_value.ndim != 1 or seq_lens_cpu_value.shape[0] != geometry.batch_size:
+                raise RuntimeError("Micro-Extend seq_lens_cpu layout mismatch")
+            seq_lens_sum = int(seq_lens_cpu_value[index].item())
+        else:
+            if len(seq_lens_cpu_value) != geometry.batch_size:
+                raise RuntimeError("Micro-Extend seq_lens_cpu length mismatch")
+            seq_lens_sum = int(seq_lens_cpu_value[index])
+
         updates = {
             "sampling_info": one.sampling_info,
             "batch_size": 1,
-            "req_pool_indices": batch.req_pool_indices[index : index + 1],
-            "req_pool_indices_cpu": batch.req_pool_indices_cpu[index : index + 1],
-            "seq_lens": batch.seq_lens[index : index + 1],
-            "seq_lens_cpu": batch.seq_lens_cpu[index : index + 1],
-            "orig_seq_lens": batch.orig_seq_lens[index : index + 1],
-            "positions": forward_batch.positions[
-                sum(batch.extend_lens[:index]) : sum(batch.extend_lens[: index + 1])
-            ],
-            "out_cache_loc": batch.out_cache_loc[
-                sum(batch.extend_lens[:index]) : sum(batch.extend_lens[: index + 1])
-            ],
-            "extend_seq_lens": forward_batch.extend_seq_lens[index : index + 1],
-            "extend_prefix_lens": forward_batch.extend_prefix_lens[index : index + 1],
+            "input_ids": input_ids,
+            "req_pool_indices": per_seq_tensor(
+                "req_pool_indices", forward_batch.req_pool_indices
+            ),
+            "req_pool_indices_cpu": per_seq_tensor(
+                "req_pool_indices_cpu",
+                forward_batch.req_pool_indices_cpu,
+                optional=True,
+            ),
+            "seq_lens": seq_lens,
+            "seq_lens_cpu": seq_lens_cpu,
+            "seq_lens_sum": seq_lens_sum,
+            "orig_seq_lens": per_seq_tensor(
+                "orig_seq_lens", forward_batch.orig_seq_lens, optional=True
+            ),
+            "positions": positions,
+            "out_cache_loc": out_cache_loc,
+            "origin_out_cache_loc": origin_out_cache_loc,
+            "extend_num_tokens": token_stop - token_start,
+            "extend_seq_lens": per_seq_tensor(
+                "extend_seq_lens", forward_batch.extend_seq_lens
+            ),
+            "extend_prefix_lens": per_seq_tensor(
+                "extend_prefix_lens", forward_batch.extend_prefix_lens
+            ),
             "extend_start_loc": torch.zeros(
                 1,
                 dtype=forward_batch.extend_start_loc.dtype,
                 device=forward_batch.extend_start_loc.device,
             ),
-            "extend_prefix_lens_cpu": [int(batch.prefix_lens[index])],
-            "extend_seq_lens_cpu": [int(batch.extend_lens[index])],
+            "extend_prefix_lens_cpu": [int(geometry.prefix_lens[index])],
+            "extend_seq_lens_cpu": [int(geometry.extend_lens[index])],
             "extend_logprob_start_lens_cpu": [
-                int(forward_batch.extend_logprob_start_lens_cpu[index])
+                int(geometry.logprob_start_lens[index])
             ],
             "return_logprob": False,
             "top_logprobs_nums": [0],
             "token_ids_logprobs": [None],
             "rids": [row.req.rid],
         }
+        if forward_batch.extend_input_logprob_token_ids_gpu is not None:
+            values = forward_batch.extend_input_logprob_token_ids_gpu
+            if (
+                not torch.is_tensor(values)
+                or values.ndim != 1
+                or values.shape[0] != geometry.total_input_logprobs
+            ):
+                raise RuntimeError(
+                    "Micro-Extend extend_input_logprob_token_ids_gpu layout mismatch"
+                )
+            updates["extend_input_logprob_token_ids_gpu"] = values[
+                logprob_offset : logprob_offset + logprob_count
+            ]
+        for name in (
+            "lora_ids",
+            "mm_inputs",
+            "watermark_prompt_tail_ids",
+            "watermark_context_hash_history",
+            "extend_is_final_cpu",
+        ):
+            value = getattr(forward_batch, name, None)
+            if value is not None:
+                updates[name] = per_seq_list(name, value)
+        for name in (
+            "mamba_track_indices",
+            "mamba_track_mask",
+            "mamba_track_seqlens",
+            "mamba_cow_src_indices",
+            "mamba_cow_dst_indices",
+            "mamba_clear_indices",
+        ):
+            value = getattr(forward_batch, name, None)
+            if value is not None:
+                updates[name] = per_seq_tensor(name, value)
+        for name in ("mamba_prefill_track_mask_cpu", "mamba_track_seqlens_cpu"):
+            value = getattr(forward_batch, name, None)
+            if value is not None:
+                updates[name] = per_seq_list(name, value)
+        updates["attention_kv_len_lower_bound"] = None
         return dataclasses.replace(forward_batch, **updates)
 
     @staticmethod
-    def _slice_batch_result(result, start: int, stop: int, row: int):
+    def _slice_batch_result(result, geometry: _ExtendBatchGeometry, row: int):
         import dataclasses
 
         from sglang.srt.layers.logits_processor import LogitsProcessorOutput
 
+        if not 0 <= row < geometry.batch_size:
+            raise RuntimeError(f"Micro-Extend result row out of range: {row}")
         logits = result.logits_output
         if not isinstance(logits, LogitsProcessorOutput):
             raise RuntimeError("Micro-Extend expected LogitsProcessorOutput")
+        if getattr(logits, "input_logprobs_copy_done", None) is not None:
+            logits.finalize_input_logprobs()
+
+        unsupported = (
+            "hidden_states",
+            "hidden_states_token_indices",
+            "next_token_logits_vocab_shard",
+            "last_hidden_states",
+            "sampling_mask_output",
+            "full_logits",
+            "beam",
+            "beam_normalizer",
+            "customized_info",
+            "mm_input_embeds",
+            "auxiliary_device_output",
+        )
+        for name in unsupported:
+            if getattr(logits, name, None) is not None:
+                raise RuntimeError(
+                    f"Micro-Extend result slice does not support {name}"
+                )
+
         next_logits = logits.next_token_logits
-        if next_logits is not None and next_logits.shape[0] != 1:
+        if next_logits is not None:
+            if not torch.is_tensor(next_logits) or next_logits.ndim != 2:
+                raise RuntimeError("LogitsProcessor next_token_logits must be [batch, vocab]")
+            if next_logits.shape[0] != geometry.batch_size:
+                raise RuntimeError(
+                    "LogitsProcessor next_token_logits row count mismatch: "
+                    f"{next_logits.shape[0]} vs {geometry.batch_size}"
+                )
             next_logits = next_logits[row : row + 1]
+
+        next_token_logprobs = logits.next_token_logprobs
+        if next_token_logprobs is not None:
+            if (
+                not torch.is_tensor(next_token_logprobs)
+                or next_token_logprobs.ndim < 1
+                or next_token_logprobs.shape[0] != geometry.batch_size
+            ):
+                raise RuntimeError(
+                    "LogitsProcessor next_token_logprobs row count mismatch"
+                )
+            next_token_logprobs = next_token_logprobs[row : row + 1]
+
         input_values = logits.input_token_logprobs
-        if input_values is not None and input_values.numel() != stop - start:
-            input_values = input_values[start:stop]
-        values = {}
-        for field in dataclasses.fields(logits):
-            value = getattr(logits, field.name)
-            if field.name == "next_token_logits" and value is not None:
-                values[field.name] = next_logits
-            elif field.name == "next_token_logprobs" and value is not None:
-                values[field.name] = value[row : row + 1] if value.shape[0] != 1 else value
-            elif field.name == "input_token_logprobs" and value is not None:
-                values[field.name] = input_values
-            elif field.name in {
-                "input_top_logprobs_val",
-                "input_top_logprobs_idx",
-                "input_token_ids_logprobs_val",
-                "input_token_ids_logprobs_idx",
-            } and value is not None:
-                values[field.name] = value[row : row + 1]
+        if geometry.total_input_logprobs:
+            if input_values is None:
+                raise RuntimeError(
+                    "Micro-Extend expected input_token_logprobs but none were returned"
+                )
+            if not torch.is_tensor(input_values) or input_values.ndim != 1:
+                raise RuntimeError(
+                    "LogitsProcessor input_token_logprobs must be a flat tensor"
+                )
+            if input_values.numel() != geometry.total_input_logprobs:
+                raise RuntimeError(
+                    "LogitsProcessor input_token_logprobs length mismatch: "
+                    f"{input_values.numel()} vs {geometry.total_input_logprobs}"
+                )
+            offset = geometry.logprob_offsets[row]
+            count = geometry.logprob_counts[row]
+            sliced_input_values = input_values[offset : offset + count]
+        else:
+            if input_values is not None:
+                if (
+                    not torch.is_tensor(input_values)
+                    or input_values.ndim != 1
+                    or input_values.numel() != 0
+                ):
+                    raise RuntimeError(
+                        "LogitsProcessor unexpected non-empty input_token_logprobs"
+                    )
+                sliced_input_values = input_values[0:0]
+            else:
+                sliced_input_values = None
+
+        def slice_sequence_field(name, value):
+            if value is None:
+                return None
+            if torch.is_tensor(value):
+                if value.ndim < 1 or value.shape[0] != geometry.batch_size:
+                    raise RuntimeError(
+                        f"LogitsProcessor {name} row count mismatch"
+                    )
+                return value[row : row + 1]
+            if isinstance(value, (list, tuple)):
+                if len(value) != geometry.batch_size:
+                    raise RuntimeError(
+                        f"LogitsProcessor {name} row count mismatch"
+                    )
+                return list(value[row : row + 1])
+            raise RuntimeError(
+                f"LogitsProcessor {name} has unsupported layout: {type(value).__name__}"
+            )
+
+        values = {
+            "next_token_logits": next_logits,
+            "next_token_logprobs": next_token_logprobs,
+            "input_token_logprobs": sliced_input_values,
+        }
+        for name in (
+            "next_token_top_logprobs_val",
+            "next_token_top_logprobs_idx",
+            "next_token_token_ids_logprobs_val",
+            "next_token_token_ids_logprobs_idx",
+            "next_token_sampling_mask_idx",
+            "next_token_sampling_logprobs",
+            "next_token_sampling_mask_status",
+            "input_top_logprobs_val",
+            "input_top_logprobs_idx",
+            "input_token_ids_logprobs_val",
+            "input_token_ids_logprobs_idx",
+        ):
+            value = getattr(logits, name)
+            if value is not None:
+                values[name] = slice_sequence_field(name, value)
         sliced_logits = dataclasses.replace(logits, **values)
         return dataclasses.replace(result, logits_output=sliced_logits)
 
@@ -1138,6 +1513,7 @@ class SchedulerMicroExtendExecutor:
             raise ExceptionGroup("Micro-Extend Discard cleanup failed", errors)
 
     def _fail(self, req, exc: BaseException) -> None:
+        _raise_if_fatal_resource_error(exc)
         runtime = getattr(req, "cognitive_runtime", None)
         if runtime is None:
             return
