@@ -41,7 +41,6 @@ if _ARM and _OUT and _TARGETS:
                         or rid in _decode_captured
                         or runtime is None
                         or runtime.operation_seq < 1
-                        or runtime.phase.name != "DECODE"
                         or req.finished()
                     ):
                         continue
@@ -55,6 +54,8 @@ if _ARM and _OUT and _TARGETS:
                     payload = {
                         "rid": rid,
                         "forward_mode": str(forward_batch.forward_mode),
+                        "runtime_phase_at_observer": runtime.phase.name,
+                        "operation_seq_at_observer": runtime.operation_seq,
                         "is_decode": True,
                         "can_run_graph": bool(can_run_graph),
                         "origin_input_ids": [int(x) for x in req.origin_input_ids],

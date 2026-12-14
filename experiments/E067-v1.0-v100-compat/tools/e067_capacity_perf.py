@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Capacity-scaled synthetic A/B/C Micro-Extend performance runs.
 
-A: ordinary Decode; B: same two Probe operations submitted serially; C: all
-RIDs submitted concurrently, with either synchronized or phase-staggered plans.
+A: ordinary Decode. B/C: identical concurrently submitted requests and Probe
+plans; B forces Micro-Extend group size 1 and C allows opportunistic grouping.
 This is a controlled synthetic workload, not production traffic.
 """
 from __future__ import annotations
@@ -53,19 +53,39 @@ def run_case(args, root, mode, repeat, phases):
     targets_path = Path(args.targets)
     arm_path = Path(args.arm)
     capture_path = Path(args.capture)
-    target_rids = [f"e067-cap{args.capacity}-{args.mode}-r{repeat}-rid{i}" for i in range(1, args.capacity + 1)]
-    targets_path.write_text("\n".join(target_rids) + "\n")
     capture_path.unlink(missing_ok=True)
-    arm_path.touch()
 
     procs = []
     start = time.perf_counter()
+    launch_gate = root / "launch.gate"
+    ready_dir = root / "ready"
+    ready_dir.mkdir(exist_ok=True)
+    launch_gate.unlink(missing_ok=True)
     for rid in range(1, args.capacity + 1):
         phase = phases[rid - 1]
         output = root / f"rid{rid}.json"
         cmd = request_command(args, mode, repeat, rid, phase, output)
+        if mode != "A_decode":
+            cmd += ["--barrier-file", str(launch_gate), "--ready-file", str(ready_dir / f"rid{rid}.ready")]
         proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs.append((rid, phase, output, proc, time.perf_counter()))
+    if mode != "A_decode":
+        deadline = time.monotonic() + 180
+        while time.monotonic() < deadline and len(list(ready_dir.glob("*.ready"))) < args.capacity:
+            if any(proc.poll() is not None for _, _, _, proc, _ in procs):
+                break
+            time.sleep(0.05)
+        if len(list(ready_dir.glob("*.ready"))) != args.capacity:
+            raise RuntimeError(f"not all {args.capacity} {mode} clients reached the launch barrier")
+        target_rids = [str((ready_dir / f"rid{i}.ready").read_text()).strip() for i in range(1, args.capacity + 1)]
+        targets_path.write_text("\n".join(target_rids) + "\n")
+        arm_path.touch()
+        time.sleep(0.25)
+        launch_gate.touch()
+    else:
+        target_rids = []
+        targets_path.write_text("\n")
+        arm_path.unlink(missing_ok=True)
     requests = []
     for rid, phase, output, proc, request_start in procs:
         if proc is not None:
@@ -149,14 +169,21 @@ def main():
     tx_path = Path(args.tx)
     tx_rows = [json.loads(line) for line in tx_path.read_text().splitlines() if line.strip()] if tx_path.exists() else []
     terminal = {}
+    expected_modes = {"B_batch1": "B_batch1", "C_batch": "C_batch"}
+    target_fragment = expected_modes.get(args.mode)
     for event in tx_rows:
-        if event.get("decision") == "discard" and event.get("snapshot_stage") == "after_cleanup":
+        if (
+            event.get("decision") == "discard"
+            and event.get("snapshot_stage") == "after_cleanup"
+            and target_fragment
+            and target_fragment in str(event.get("rid", ""))
+        ):
             terminal[(event.get("rid"), event.get("operation_id"))] = event
     probes = [x for x in terminal.values() if x.get("mode") == "transient_probe"]
     probe_latency_by_mode = {}
     for event in probes:
         rid = str(event.get("rid", ""))
-        mode = "A_decode" if "A_decode" in rid else "B_batch1" if "B_batch1" in rid else f"C_{args.pattern}" if f"C_{args.pattern}" in rid else "unclassified"
+        mode = "A_decode" if "A_decode" in rid else "B_batch1" if "B_batch1" in rid else "C_batch" if "C_batch" in rid else "unclassified"
         bucket = probe_latency_by_mode.setdefault(mode, {"per_rid": {}, "operation_latency_ms": [], "forward_latency_ms": []})
         rid_bucket = bucket["per_rid"].setdefault(rid, {"operation_latency_ms": [], "forward_latency_ms": []})
         for key in ("operation_latency_ms", "forward_latency_ms"):
@@ -178,7 +205,13 @@ def main():
             "completed_operation_count": sum(x["completed_operation_count"] for x in group),
             "completed_output_tokens": sum(x["completed_output_tokens"] for x in group),
             "observer_forwards": sum(x["observer_forward_count"] for x in group),
-            "batch_size_histogram": {str(n): sum(int(k) == n for row in group for k, v in row["forward_batch_sizes"].items() for _ in range(v)) for n in sorted({int(k) for row in group for k in row["forward_batch_sizes"]})},
+            "batch_size_histogram": {
+                kind: {
+                    str(n): sum(v for row in group for k, v in row["forward_batch_sizes"].get(kind, {}).items() if int(k) == n)
+                    for n in sorted({int(k) for row in group for k in row["forward_batch_sizes"].get(kind, {})})
+                }
+                for kind in sorted({kind for row in group for kind in row["forward_batch_sizes"]})
+            },
         }
     report = {
         "workload": "synthetic controlled workload; not production traffic",

@@ -23,6 +23,7 @@ export SGLANG_ENABLE_TREE_CACHE_SANITY_CHECK=1
 export SGLANG_CHECK_KV_PAGE_INVARIANTS=1
 export SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY="${SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY:-1}"
 export M01_SESSION_BOUNDARY_PROBE_DIR="$(dirname "$0")/batch_forward_observer"
+export PYTHONPATH="$M01_SESSION_BOUNDARY_PROBE_DIR:${PYTHONPATH:-}"
 exec "$M01/tools/run_isolated.sh" -m sglang.launch_server \
   --model-path /var/tmp/lfm3 --trust-remote-code \
   --dtype float16 --attention-backend triton --sampling-backend pytorch \
