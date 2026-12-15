@@ -38,12 +38,13 @@ def main() -> int:
     args = p.parse_args()
     out = Path(args.output_dir)
     out.mkdir(parents=True, exist_ok=True)
+    run_id = out.name
     decode_dir = Path(args.decode_dir)
     decode_dir.mkdir(parents=True, exist_ok=True)
     target = Path(args.targets)
     arm = Path(args.arm)
-    rids = ["e067-final-abort-rid1", "e067-final-abort-rid2"]
-    operations = ["abort-probe-rid1", "abort-probe-rid2"]
+    rids = [f"{run_id}-abort-rid{i}" for i in (1, 2)]
+    operations = [f"{rid}-probe" for rid in rids]
     for name in ("barrier",):
         (out / name).unlink(missing_ok=True)
     barrier = out / "submit.barrier"
