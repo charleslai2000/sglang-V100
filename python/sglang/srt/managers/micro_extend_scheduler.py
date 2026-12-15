@@ -111,6 +111,7 @@ class ReadyMicroExtendOperation:
     req: object
     step: object
     ready_sequence: int
+    decode_boundary: int
     waited_decode_steps: int = 0
     ready_at_monotonic: float = field(default_factory=time.monotonic)
 
@@ -237,7 +238,11 @@ class SchedulerMicroExtendExecutor:
             self.ready = {}
             self._ready_dispatch_metadata = {}
             self._ready_sequence = 0
+            self._decode_boundary_sequence = 0
+        if not hasattr(self, "_decode_boundary_sequence"):
+            self._decode_boundary_sequence = 0
         if is_decode:
+            self._decode_boundary_sequence += 1
             # A Decode result advances only the ready entries that existed at
             # the start of this boundary. Newly-triggered operations start at 0.
             for entry in self.ready.values():
@@ -269,7 +274,10 @@ class SchedulerMicroExtendExecutor:
         runtime.record(req, f"micro_extend_ready:{step.operation_id}")
         self._ready_sequence += 1
         self.ready[req.rid] = ReadyMicroExtendOperation(
-            req=req, step=step, ready_sequence=self._ready_sequence
+            req=req,
+            step=step,
+            ready_sequence=self._ready_sequence,
+            decode_boundary=self._decode_boundary_sequence,
         )
         self._pause(req, source_batch)
 
@@ -295,6 +303,10 @@ class SchedulerMicroExtendExecutor:
 
         max_batch_size = int(get_schedule().max_micro_extend_batch_size)
         max_wait_steps = int(get_schedule().micro_extend_max_wait_steps)
+        same_step_mode = envs.SGLANG_TEST_MICRO_EXTEND_SAME_STEP.get()
+        test_wait_cap = envs.SGLANG_TEST_MICRO_EXTEND_MAX_WAIT_STEPS.get()
+        if test_wait_cap >= 0:
+            max_wait_steps = test_wait_cap
         test_batch_cap = envs.SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE.get()
         if test_batch_cap > 0:
             max_batch_size = min(max_batch_size, test_batch_cap)
@@ -320,9 +332,12 @@ class SchedulerMicroExtendExecutor:
             available = self._transaction_slots_available()
             if available <= 0:
                 return
-            groups: dict[str, list[ReadyMicroExtendOperation]] = {}
+            groups: dict[object, list[ReadyMicroExtendOperation]] = {}
             for entry in self.ready.values():
-                groups.setdefault(self._operation_group(entry.step), []).append(entry)
+                group_key = self._operation_group(entry.step)
+                if same_step_mode:
+                    group_key = (group_key, entry.decode_boundary)
+                groups.setdefault(group_key, []).append(entry)
             ordered_groups = sorted(
                 groups.values(), key=lambda group: min(x.ready_sequence for x in group)
             )
@@ -333,9 +348,15 @@ class SchedulerMicroExtendExecutor:
             ]
             reason = None
             selected = None
-            if overdue:
+            if same_step_mode:
+                selected = ordered_groups[0]
+                reason = "full" if len(selected) >= max_batch_size else "same_step"
+            elif overdue:
                 oldest = min(overdue, key=lambda item: item.ready_sequence)
-                selected = groups[self._operation_group(oldest.step)]
+                selected_key = self._operation_group(oldest.step)
+                if same_step_mode:
+                    selected_key = (selected_key, oldest.decode_boundary)
+                selected = groups[selected_key]
                 reason = (
                     "full"
                     if len(selected) >= max_batch_size

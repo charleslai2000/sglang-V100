@@ -41,6 +41,7 @@ def main():
     parser.add_argument("--probe-probability", type=float, default=1 / 32)
     parser.add_argument("--seed", type=int, default=20261214)
     parser.add_argument("--timeout", type=int, default=900)
+    parser.add_argument("--plans-file", help="Replay exact per-request randomized plans from a prior run")
     args = parser.parse_args()
     if args.requests < 1 or args.tokens < 1 or not 0 < args.probe_probability <= 1:
         parser.error("requests/tokens must be positive and probability in (0, 1]")
@@ -50,11 +51,20 @@ def main():
     rng = random.Random(args.seed)
     processes = []
     plans = {}
+    if args.plans_file:
+        source_plans = json.loads(Path(args.plans_file).read_text())
+        if len(source_plans) != args.requests:
+            parser.error(f"plans file contains {len(source_plans)} requests, expected {args.requests}")
+        for index, source_plan in enumerate(source_plans.values()):
+            rid = f"e067-rand-{args.seed}-{index:03d}"
+            plans[rid] = [dict(step, operation_id=f"{rid}-probe-{i}") for i, step in enumerate(source_plan)]
     start = time.monotonic()
     for i in range(args.requests):
         rid = f"e067-rand-{args.seed}-{i:03d}"
-        plan = make_plan(rid, args.tokens, args.probe_probability, rng)
-        plans[rid] = plan
+        plan = plans.get(rid)
+        if plan is None:
+            plan = make_plan(rid, args.tokens, args.probe_probability, rng)
+            plans[rid] = plan
         cmd = [
             str(RUN_ISOLATED), str(SDK), "--base-url", args.base_url,
             "--timeout", str(args.timeout), "--output", str(out / f"{rid}.json"),

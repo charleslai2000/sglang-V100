@@ -54,7 +54,7 @@ def _executor(ready, *, max_batch=8, max_wait=16, available=8, has_decode=True):
     executor._ready_dispatch_metadata = {}
     for sequence, (req, step, waited) in enumerate(ready, start=1):
         executor.ready[req.rid] = ReadyMicroExtendOperation(
-            req=req, step=step, ready_sequence=sequence, waited_decode_steps=waited
+            req=req, step=step, ready_sequence=sequence, decode_boundary=sequence, waited_decode_steps=waited
         )
     executor._operation_group = SchedulerMicroExtendExecutor._operation_group
     executor._operation_for_step = lambda req, step: {
