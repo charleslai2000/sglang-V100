@@ -162,6 +162,9 @@ class SchedulerMicroExtendExecutor:
         self._ready_dispatch_metadata: dict[tuple[str, str], dict] = {}
         self._lock = threading.RLock()
         self._evidence_path = os.environ.get(_EVIDENCE_ENV)
+        self._resource_peak = {"formal_requests": 0, "transaction_capacity": 0,
+                               "transaction_req_rows": 0, "transaction_state_slots": 0}
+        self._resource_peak_written = False
 
     # -- request admission --
 
@@ -742,6 +745,27 @@ class SchedulerMicroExtendExecutor:
             self._release_prepared(prepared)
             raise
 
+    def _sample_resource_peak(self, active_state_slots: int = 0) -> None:
+        pool = self.scheduler.req_to_token_pool
+        running = len(getattr(self.scheduler, "running_reqs", ()))
+        capacity = int(getattr(pool, "_transaction_capacity_in_use", 0))
+        rows = int(getattr(pool, "_transaction_rows_in_use", 0))
+        self._resource_peak["formal_requests"] = max(self._resource_peak["formal_requests"], running)
+        self._resource_peak["transaction_capacity"] = max(self._resource_peak["transaction_capacity"], capacity)
+        self._resource_peak["transaction_req_rows"] = max(self._resource_peak["transaction_req_rows"], rows)
+        self._resource_peak["transaction_state_slots"] = max(self._resource_peak["transaction_state_slots"], active_state_slots)
+
+    def _write_resource_peak(self) -> None:
+        if self._resource_peak_written or not self._evidence_path:
+            return
+        try:
+            with open(self._evidence_path, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"event": "resource_peak", **self._resource_peak}) + "\n")
+                handle.flush()
+            self._resource_peak_written = True
+        except OSError:
+            pass
+
     def _begin_transaction(self, req, operation: dict) -> _PreparedMicroExtend:
         """Acquire a per-Req reservation without preparing or forwarding a batch."""
         scheduler = self.scheduler
@@ -792,6 +816,13 @@ class SchedulerMicroExtendExecutor:
             window_evict_floor=req.kv.window_evict_floor,
         )
         tx.own(reservation.release)
+        self._sample_resource_peak(
+            1 if reservation.temp_req.kv.mamba_pool_idx is not None else 0
+        )
+        state_slots = 1 if reservation.temp_req.kv.mamba_pool_idx is not None else 0
+        if reservation.temp_req.kv.mamba_ping_pong_track_buffer is not None:
+            state_slots += int(reservation.temp_req.kv.mamba_ping_pong_track_buffer.numel())
+        self._sample_resource_peak(state_slots)
         return _PreparedMicroExtend(
             req=req,
             step=operation.get("step"),
@@ -1722,6 +1753,8 @@ class SchedulerMicroExtendExecutor:
         runtime.safe_point_at = time.monotonic()
         if errors:
             raise ExceptionGroup("Micro-Extend Discard cleanup failed", errors)
+        if not self.pending and not self.ready:
+            self._write_resource_peak()
 
     def _fail(self, req, exc: BaseException) -> None:
         _raise_if_fatal_resource_error(exc)

@@ -81,7 +81,8 @@ def main():
                     result = run_dir / f"rid-{i:03d}.json"
                     command = [str(RUN_ISOLATED), str(PLAIN_CLIENT), "--base-url", args.base_url,
                                "--tokens", str(args.tokens), "--timeout", str(args.timeout),
-                               "--output", str(result)]
+                               "--output", str(result), "--rid", f"e067-rand-{seed}-{i:03d}",
+                               "--user-text", f"independent randomized request {i}"]
                     log_handle = (run_dir / f"rid-{i:03d}.log").open("w")
                     proc_rows.append((i, result, log_handle, subprocess.Popen(command, cwd=ROOT, env=env,
                                      stdout=log_handle, stderr=subprocess.STDOUT)))
@@ -93,6 +94,7 @@ def main():
                     results.append(json.loads(result.read_text()))
                 report = {"seed": seed, "requests": args.requests, "tokens_per_request": args.tokens,
                           "results": results, "planned_probe_count": 0}
+                (run_dir / "transactions.jsonl").write_text("")
                 (run_dir / "load-report.json").write_text(json.dumps(report, indent=2))
                 duration = time.monotonic() - started
             else:
