@@ -85,12 +85,17 @@ if _ARM and _OUT and _TARGETS:
                 for req in reqs:
                     rid = str(req.rid)
                     runtime = getattr(req, "cognitive_runtime", None)
+                    capture_key = (
+                        (rid, int(runtime.operation_seq))
+                        if runtime is not None
+                        else None
+                    )
                     # Capture only a resumed native Decode, after a transaction
                     # reached its terminal decision. Initial Decode is not
                     # recovery evidence; completed/aborted requests are excluded.
                     if (
                         rid not in decode_targets
-                        or rid in _decode_captured
+                        or capture_key in _decode_captured
                         or runtime is None
                         or runtime.operation_seq < 1
                         or runtime.phase.name != "DECODE"
@@ -105,6 +110,7 @@ if _ARM and _OUT and _TARGETS:
                     logits_cpu = logits[pos : pos + 1].detach().float().cpu().clone()
                     output_dir = Path(_DECODE_OUT)
                     output_dir.mkdir(parents=True, exist_ok=True)
+                    capture_name = f"{rid}-seq{capture_key[1]:03d}"
                     payload = {
                         "rid": rid,
                         "forward_mode": str(forward_batch.forward_mode),
@@ -121,12 +127,14 @@ if _ARM and _OUT and _TARGETS:
                         "seq_lens": [int(x) for x in forward_batch.seq_lens.detach().cpu().tolist()][pos : pos + 1],
                         "pending_token_id": int(forward_batch.input_ids[pos].item()),
                         "logits_shape": list(logits_cpu.shape),
-                        "logits_file": str(output_dir / f"{rid}.logits.pt"),
+                        "logits_file": str(output_dir / f"{capture_name}.logits.pt"),
                         "pool_snapshot": _pool_snapshot(self.runner, batch),
                     }
                     torch.save(logits_cpu, payload["logits_file"])
-                    (output_dir / f"{rid}.json").write_text(json.dumps(payload, indent=2))
-                    _decode_captured.add(rid)
+                    (output_dir / f"{capture_name}.json").write_text(json.dumps(payload, indent=2))
+                    if capture_key[1] == 1:
+                        (output_dir / f"{rid}.json").write_text(json.dumps(payload, indent=2))
+                    _decode_captured.add(capture_key)
                 return None
             if not forward_batch.forward_mode.is_extend():
                 return None
