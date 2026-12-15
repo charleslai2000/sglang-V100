@@ -5,32 +5,38 @@ M01="$ROOT/experiments/M01-v100-v100-compat"
 PORT="${E067_PORT:-31767}"
 EVIDENCE="${SGLANG_E066_TX_EVIDENCE_FILE:-/var/tmp/e067-paged-tx-evidence.jsonl}"
 export SGLANG_E066_TX_EVIDENCE_FILE="$EVIDENCE"
-export SGLANG_E066_HOLD_PENDING_MS="${SGLANG_E066_HOLD_PENDING_MS:-5000}"
-export SGLANG_E068_SCORE_INPUTS_FILE="${SGLANG_E068_SCORE_INPUTS_FILE:-/var/tmp/e067-paged-score-inputs.jsonl}"
-export E067_BATCH_FORWARD_ARM_FILE="${E067_BATCH_FORWARD_ARM_FILE:-/var/tmp/e067-arm}"
-export E067_BATCH_FORWARD_CAPTURE_FILE="${E067_BATCH_FORWARD_CAPTURE_FILE:-/var/tmp/e067-batch-forward.jsonl}"
-export E067_BATCH_FORWARD_TARGET_RIDS_FILE="${E067_BATCH_FORWARD_TARGET_RIDS_FILE:-/var/tmp/e067-batch-target-rids.txt}"
-export E067_BATCH_DECODE_CAPTURE_DIR="${E067_BATCH_DECODE_CAPTURE_DIR:-/var/tmp/e067-batch-decodes}"
+export SGLANG_E066_HOLD_PENDING_MS="${SGLANG_E066_HOLD_PENDING_MS:-0}"
 export SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE="${SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE:-0}"
-export E067_BATCH_FORWARD_ARM_FILE="${E067_BATCH_FORWARD_ARM_FILE}"
-export E067_BATCH_FORWARD_CAPTURE_FILE="${E067_BATCH_FORWARD_CAPTURE_FILE}"
-export E067_BATCH_FORWARD_TARGET_RIDS_FILE="${E067_BATCH_FORWARD_TARGET_RIDS_FILE}"
-export E067_BATCH_DECODE_CAPTURE_DIR="${E067_BATCH_DECODE_CAPTURE_DIR}"
+if [[ "${SGLANG_E067_LIGHTWEIGHT_EVIDENCE:-0}" == "1" ]]; then
+  export SGLANG_E068_SCORE_INPUTS_FILE=/dev/null
+  unset E067_BATCH_FORWARD_ARM_FILE E067_BATCH_FORWARD_CAPTURE_FILE
+  unset E067_BATCH_FORWARD_TARGET_RIDS_FILE E067_BATCH_DECODE_CAPTURE_DIR
+  unset M01_SESSION_BOUNDARY_PROBE_DIR
+else
+  export SGLANG_E068_SCORE_INPUTS_FILE="${SGLANG_E068_SCORE_INPUTS_FILE:-/var/tmp/e067-paged-score-inputs.jsonl}"
+  export E067_BATCH_FORWARD_ARM_FILE="${E067_BATCH_FORWARD_ARM_FILE:-/var/tmp/e067-arm}"
+  export E067_BATCH_FORWARD_CAPTURE_FILE="${E067_BATCH_FORWARD_CAPTURE_FILE:-/var/tmp/e067-batch-forward.jsonl}"
+  export E067_BATCH_FORWARD_TARGET_RIDS_FILE="${E067_BATCH_FORWARD_TARGET_RIDS_FILE:-/var/tmp/e067-batch-target-rids.txt}"
+  export E067_BATCH_DECODE_CAPTURE_DIR="${E067_BATCH_DECODE_CAPTURE_DIR:-/var/tmp/e067-batch-decodes}"
+  export M01_SESSION_BOUNDARY_PROBE_DIR="$(dirname "$0")/batch_forward_observer"
+  export PYTHONPATH="$M01_SESSION_BOUNDARY_PROBE_DIR:${PYTHONPATH:-}"
+fi
 export SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK=1
 export SGLANG_SKIP_FLASHINFER_VERSION_CHECK=1
 export SGLANG_ENABLE_RUNNING_REQS_CHECK=1
 export SGLANG_ENABLE_TREE_CACHE_SANITY_CHECK=1
 export SGLANG_CHECK_KV_PAGE_INVARIANTS=1
 export SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY="${SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY:-1}"
-export M01_SESSION_BOUNDARY_PROBE_DIR="$(dirname "$0")/batch_forward_observer"
-export PYTHONPATH="$M01_SESSION_BOUNDARY_PROBE_DIR:${PYTHONPATH:-}"
 exec "$M01/tools/run_isolated.sh" -m sglang.launch_server \
   --model-path /var/tmp/lfm3 --trust-remote-code \
   --dtype float16 --attention-backend triton --sampling-backend pytorch \
   --host 127.0.0.1 --port "$PORT" \
-  --mem-fraction-static 0.82 --max-running-requests "${E067_MAX_RUNNING_REQUESTS:-2}" \
+  --mem-fraction-static 0.82 --max-running-requests "${E067_MAX_RUNNING_REQUESTS:-32}" \
   --page-size 256 --context-length 36864 \
   --disable-overlap-schedule --disable-radix-cache \
-  --max-mamba-cache-size "${E067_MAX_MAMBA_CACHE_SIZE:-4}" \
+  --max-mamba-cache-size "${E067_MAX_MAMBA_CACHE_SIZE:-64}" \
+  --micro-extend-transaction-capacity "${E067_TRANSACTION_CAPACITY:-8}" \
+  --max-micro-extend-batch-size "${E067_MAX_BATCH_SIZE:-8}" \
+  --micro-extend-max-wait-steps "${E067_MAX_WAIT_STEPS:-16}" \
   --enable-metrics --return-output-ids --return-input-ids \
   --admin-api-key m01-local-profiler

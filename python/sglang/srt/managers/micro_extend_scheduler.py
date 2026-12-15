@@ -271,6 +271,8 @@ class SchedulerMicroExtendExecutor:
         self._dispatch_ready(source_batch=batch)
 
     def _enqueue_ready(self, req, step, source_batch) -> None:
+        # Permit another cumulative resource snapshot after the next drain.
+        self._resource_peak_written = False
         runtime = req.cognitive_runtime
         runtime.phase = CognitiveReqPhase.PAUSED_FOR_MICRO_EXTEND
         runtime.pending_operation = step.operation_id
@@ -381,16 +383,32 @@ class SchedulerMicroExtendExecutor:
 
             selected = sorted(selected, key=lambda item: item.ready_sequence)
             members = selected[: min(max_batch_size, available)]
+            self._forward_batch_sequence = getattr(
+                self, "_forward_batch_sequence", 0
+            ) + 1
+            run_id = os.environ.get("E067_RUN_ID", f"pid-{os.getpid()}")
+            forward_batch_id = (
+                f"{run_id}-forward-{self._forward_batch_sequence:06d}"
+            )
+            forward_members = [
+                {"rid": entry.req.rid, "operation_id": entry.step.operation_id}
+                for entry in members
+            ]
+            dispatch_at = time.monotonic()
             for entry in members:
                 self.ready.pop(entry.req.rid, None)
                 self._ready_dispatch_metadata[(entry.req.rid, entry.step.operation_id)] = {
                     "_ready_wait_steps": entry.waited_decode_steps,
                     "_ready_started_at": entry.ready_at_monotonic,
+                    "_dispatch_at": dispatch_at,
                     "_ready_wait_seconds": max(
-                        0.0, time.monotonic() - entry.ready_at_monotonic
+                        0.0, dispatch_at - entry.ready_at_monotonic
                     ),
                     "_dispatch_reason": reason,
                     "_execution_batch_size": len(members),
+                    "_execution_batch_id": forward_batch_id,
+                    "_execution_batch_members": forward_members,
+                    "_decode_boundary": entry.decode_boundary,
                 }
             try:
                 if len(members) == 1:
@@ -754,7 +772,14 @@ class SchedulerMicroExtendExecutor:
     def _sample_resource_peak(self, active_state_slots: int = 0) -> None:
         scheduler = getattr(self, "scheduler", None)
         pool = getattr(scheduler, "req_to_token_pool", None)
-        running = len(getattr(scheduler, "running_reqs", ()))
+        formal_reqs = {
+            req.rid: req
+            for req in (
+                list(getattr(scheduler, "running_reqs", ()))
+                + list(getattr(self, "paused", ()))
+            )
+        }
+        running = len(formal_reqs)
         capacity = int(getattr(pool, "_transaction_capacity_in_use", 0))
         rows = int(getattr(pool, "_transaction_rows_in_use", 0))
         peak = getattr(self, "_resource_peak", None)
@@ -769,13 +794,64 @@ class SchedulerMicroExtendExecutor:
         peak["transaction_capacity"] = max(peak["transaction_capacity"], capacity)
         peak["transaction_req_rows"] = max(peak["transaction_req_rows"], rows)
         peak["transaction_state_slots"] = max(peak["transaction_state_slots"], active_state_slots)
+        if pool is not None:
+            state_allocator = getattr(pool, "mamba_allocator", None)
+            state_capacity = int(getattr(state_allocator, "size", 0))
+            state_available = (
+                int(state_allocator.available_size())
+                if state_allocator is not None
+                else state_capacity
+            )
+            kv_allocator = getattr(scheduler, "token_to_kv_pool_allocator", None)
+            snapshot = {
+                "formal_requests": running,
+                "running_requests": len(getattr(scheduler, "running_reqs", ())),
+                "paused_requests": len(getattr(self, "paused", ())),
+                "transaction_capacity_in_use": capacity,
+                "transaction_req_rows_in_use": rows,
+                "req_pool_size": int(getattr(pool, "size", 0)),
+                "req_pool_alloc_size": int(getattr(pool, "_alloc_size", 0)),
+                "req_pool_available_rows": (
+                    int(pool.available_size())
+                    if callable(getattr(pool, "available_size", None))
+                    else None
+                ),
+                "mamba_capacity": state_capacity,
+                "mamba_active_slots": state_capacity - state_available,
+                "transaction_state_slots_in_use": active_state_slots,
+                "kv_available_tokens": (
+                    int(kv_allocator.available_size())
+                    if callable(getattr(kv_allocator, "available_size", None))
+                    else None
+                ),
+                "full_kv_available_tokens": (
+                    int(kv_allocator.full_available_size())
+                    if callable(getattr(kv_allocator, "full_available_size", None))
+                    else None
+                ),
+                "swa_kv_available_tokens": (
+                    int(kv_allocator.swa_available_size())
+                    if callable(getattr(kv_allocator, "swa_available_size", None))
+                    else None
+                ),
+                "sampled_monotonic": time.monotonic(),
+            }
+            score = (capacity, running, rows, active_state_slots)
+            old_score = getattr(self, "_resource_snapshot_score", None)
+            if old_score is None or score > old_score:
+                self._resource_snapshot_score = score
+                self._resource_peak_snapshot = snapshot
 
     def _write_resource_peak(self) -> None:
         if getattr(self, "_resource_peak_written", False) or not getattr(self, "_evidence_path", None):
             return
         try:
             with open(self._evidence_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps({"event": "resource_peak", **self._resource_peak}) + "\n")
+                handle.write(json.dumps({
+                    "event": "resource_peak",
+                    **self._resource_peak,
+                    **getattr(self, "_resource_peak_snapshot", {}),
+                }) + "\n")
                 handle.flush()
             self._resource_peak_written = True
         except OSError:
@@ -2039,6 +2115,59 @@ class SchedulerMicroExtendExecutor:
             return
         req = transaction.req
         now = time.monotonic()
+        if os.environ.get("SGLANG_E067_LIGHTWEIGHT_EVIDENCE") == "1":
+            operation = transaction.operation
+            record = {
+                "event": "micro_extend",
+                "run_id": os.environ.get("E067_RUN_ID"),
+                "rid": req.rid,
+                "operation_id": transaction.step.operation_id,
+                "mode": operation.get("mode"),
+                "snapshot_stage": snapshot_stage,
+                "decision": decision,
+                "forward_batch_id": operation.get("_execution_batch_id"),
+                "forward_batch_members": operation.get(
+                    "_execution_batch_members"
+                ),
+                "execution_batch_size": operation.get("_execution_batch_size", 1),
+                "decode_boundary": operation.get("_decode_boundary"),
+                "ready_monotonic": operation.get("_ready_started_at"),
+                "dispatch_monotonic": operation.get("_dispatch_at"),
+                "ready_wait_decode_steps": operation.get("_ready_wait_steps", 0),
+                "ready_dispatch_reason": operation.get(
+                    "_dispatch_reason", "immediate"
+                ),
+                "forward_start_monotonic": transaction.created_at,
+                "forward_complete_monotonic": transaction.forward_completed_at,
+                "decision_monotonic": now,
+                "cleanup_complete_monotonic": (
+                    now if snapshot_stage == "after_cleanup" else None
+                ),
+                "forward_span": [
+                    int(transaction.span.start), int(transaction.span.stop)
+                ],
+                "forward_tokens": int(transaction.span.length),
+                "transaction_req_row": (
+                    int(transaction.reservation.row)
+                    if transaction.reservation is not None
+                    else None
+                ),
+                "main_req_row": (
+                    int(req.kv.req_pool_idx)
+                    if req.kv.req_pool_idx is not None
+                    else None
+                ),
+                "transaction_owned": bool(
+                    transaction.reservation is not None
+                    and not transaction.reservation._released
+                ),
+            }
+            try:
+                with open(self._evidence_path, "a", encoding="utf-8") as handle:
+                    handle.write(json.dumps(record) + "\n")
+            except OSError:
+                pass
+            return
         reservation = transaction.reservation
         full_page_ids, swa_page_mappings = (
             reservation.physical_page_ownership()
@@ -2061,11 +2190,28 @@ class SchedulerMicroExtendExecutor:
             reservation._borrowed_mapping_snapshot if reservation is not None else None
         )
         record = {
+            "event": "micro_extend",
+            "run_id": os.environ.get("E067_RUN_ID"),
             "rid": req.rid,
             "operation_id": transaction.step.operation_id,
             "mode": transaction.operation.get("mode"),
             "decision": decision,
             "snapshot_stage": snapshot_stage,
+            "forward_batch_id": transaction.operation.get(
+                "_execution_batch_id"
+            ),
+            "forward_batch_members": transaction.operation.get(
+                "_execution_batch_members"
+            ),
+            "decode_boundary": transaction.operation.get("_decode_boundary"),
+            "ready_monotonic": transaction.operation.get("_ready_started_at"),
+            "dispatch_monotonic": transaction.operation.get("_dispatch_at"),
+            "forward_start_monotonic": transaction.created_at,
+            "forward_complete_monotonic": transaction.forward_completed_at,
+            "decision_monotonic": now,
+            "cleanup_complete_monotonic": (
+                now if snapshot_stage == "after_cleanup" else None
+            ),
             "reservation_full_page_ids": list(full_page_ids),
             "reservation_full_to_swa_page_ids": [
                 list(pair) for pair in swa_page_mappings
@@ -2237,6 +2383,8 @@ class SchedulerMicroExtendExecutor:
         return snapshot
 
     def _write_score_inputs(self, transaction: PendingCognitiveTransaction) -> None:
+        if os.environ.get("SGLANG_E067_LIGHTWEIGHT_EVIDENCE") == "1":
+            return
         path = os.environ.get("SGLANG_E068_SCORE_INPUTS_FILE")
         if not path:
             return
