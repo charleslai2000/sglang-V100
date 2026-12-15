@@ -1,0 +1,3240 @@
+diff --git a/experiments/E067-v1.0-v100-compat/environment.md b/experiments/E067-v1.0-v100-compat/environment.md
+new file mode 100644
+index 0000000000..850e4bddd2
+--- /dev/null
++++ b/experiments/E067-v1.0-v100-compat/environment.md
+@@ -0,0 +1,25 @@
++# E067 V100 runtime restoration
++
++## Identity and retained assets
++
++- Host/GPU: `v100-svr1`, Tesla V100-SXM2-16GB, UUID `GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189`, driver `580.196.07`.
++- CUDA toolkit: `/data/t011/toolkit/cuda-12.8.1`, `nvcc 12.8.93`.
++- Model: `/var/tmp/lfm3` is a symlink to `/data/t011/models_lfm3/lfm3`; the model is unchanged and was reused read-only.
++- Shared base runtime: `/data/t011/venv/sglang/lib/python3.12/site-packages` retains Python 3.12 packages including Torch `2.9.1+cu128`, Triton `3.5.1`, SM70 `sgl_kernel 0.4.3`, FlashInfer cubin `0.6.11.post1`, and FlashInfer Python `0.6.12` wheel source.
++- Missing paths at takeover: `/var/tmp/e067-venv/py312` and `/var/tmp/e067-v29-overlay`. Their contents were not found in Git, local artifact directories, or the examined `/var/tmp` and `/data/tmp` manifest/install-record search. Historical service logs and checked-in E067/E068 evidence remain present. No disk recovery or rollback was attempted.
++
++The previous overlay's exact file inventory and build/install recipe were not recoverable. Logs show it shadowed Python modules under `torch`, `triton`, `sgl_kernel`, and dependency packages, so it is not represented as byte-identical. The replacement below reconstructs the recorded package versions and validates the selected imports and real V100 paths. This difference is recorded as a restoration limitation.
++
++## Reconstructed persistent environment
++
++- Venv: `/data/t011/venv/e067-py312`, Python `3.12.3`, created with `--system-site-packages`. It is outside the repository and must be retained for subsequent E067 runs.
++- Isolated packages installed into this venv: `transformers 5.19.0`, `tokenizers 0.23.2`, `xgrammar 0.2.7`, `huggingface-hub 1.33.0`, `flashinfer-python 0.6.12`, matching `flashinfer-cubin 0.6.12`, `cuda-python 12.8.0`, `cuda-bindings 12.8.0`, and `cuda-tile 1.8.1`.
++- FlashInfer Python wheel: `/data/t011/wheels/flashinfer_python-0.6.12-py3-none-any.whl`, SHA-256 `0c7a01e586b4796810d974cbf13a9c0eb2ade6a94d12e3220cf7782a1c09b8d3`.
++- Retained base wheels: Torch `2.9.1+cu128`, SHA-256 `7cb4018f4ce68b61fd3ef87dc1c4ca520731c7b5b200e360ad47b612d7844063`; Triton `3.5.1`, SHA-256 `d2c6b915a03888ab931a9fd3e55ba36785e1fe70cbea0b40c6ef93b20fc85232`; SM70 kernel wheel `sglang_kernel 0.4.3`, SHA-256 `8e416837545bf58f4d451389e20da3d83cfecdc2a06594f9f762b4887955e950`.
++- `flashinfer-cubin 0.6.12` was installed from the pinned PyPI version because the shared base's `0.6.11.post1` did not match `flashinfer-python 0.6.12`; the base installation was not modified.
++- `cuda-python`/`cuda-bindings 12.8.0` match the installed CUDA 12.8 toolkit. FlashInfer 0.6.12 imports `cuda.tile` through its `comm` package, so its declared `cuda-tile` Python module (`1.8.1`) is also present. No CUDA 13 Python/toolkit package was installed.
++- Launcher: `experiments/M01-v100-v100-compat/tools/run_isolated.sh`. It places the current repository `python/` first, then the E067 venv packages, then the shared base packages, and sets CUDA 12.8.1 runtime library paths. Confirm with `experiments/M01-v100-v100-compat/tools/run_isolated.sh -c 'import sglang, torch, triton, sgl_kernel, transformers, tokenizers, xgrammar, flashinfer; print(sglang.__file__)'`.
++
++Observed imports: SGLang from the current worktree; Torch `2.9.1+cu128`, Triton `3.5.1`, `sgl_kernel 0.4.3`, Transformers `5.19.0`, Tokenizers `0.23.2`, XGrammar `0.2.7`, FlashInfer `0.6.12`, `cuda.bindings`, and `cuda.tile`. CUDA reports V100 compute capability `(7, 0)` and includes `sm_70` in the compiled architecture list. The standalone Triton add kernel and CUDA Graph replay both passed on this V100.
++
++The original environment could not be restored byte-for-byte because its overlay was deleted. Final environment acceptance therefore depends on the recorded LFM3 server, Micro-Extend, and Oracle runs on this reconstructed stack, not on the import smoke alone.
+diff --git a/experiments/E067-v1.0-v100-compat/results.md b/experiments/E067-v1.0-v100-compat/results.md
+index e6072b75fb..ad6d8bc321 100644
+--- a/experiments/E067-v1.0-v100-compat/results.md
++++ b/experiments/E067-v1.0-v100-compat/results.md
+@@ -1,5 +1,28 @@
+ # E067 — v1.0 V100 paged Micro-Extend closeout
+ 
++## 2026-12-15 takeover milestone update
++
++This section records the current `e067-v1.0-v100-compat` candidate work after takeover at `c665eea9d90d114685e1dd21079036ba09127eb0`. It supersedes the historical environment-location and limited-capacity statements below where they conflict. The historical evidence and prior conclusions remain unchanged.
++
++- **Environment:** restored a persistent isolated Python 3.12 environment at `/data/t011/venv/e067-py312`; the shared Torch 2.9.1+cu128, Triton 3.5.1, SM70 `sglang-kernel 0.4.3`, CUDA 12.8.1 toolkit, and `/var/tmp/lfm3` model were reused. FlashInfer 0.6.12, Transformers 5.19.0, Tokenizers 0.23.2, XGrammar 0.2.7, and matching CUDA 12.8 Python modules were added only to the isolated venv. SM70 Triton compute, CUDA Graph replay, imports, actual LFM3 load, and real Decode passed. The deleted `/var/tmp/e067-venv/py312` and `/var/tmp/e067-v29-overlay` were not recoverable; the prior overlay is not claimed to be byte-identical. Restoration recipe and wheel hashes are in `environment.md` and `tools/restore_e067_env.sh`.
++- **Scheduler fix:** after Scheduler Abort intake and pending decisions, due Ready work now receives its synchronous dispatch opportunity before the next normal Decode. The B=8/W=16 unit regression checks 15 completed Decode steps do not dispatch and the 16th does. Focused scheduler, reservation, and remediation suite: **28 passed**.
++- **Controlled A/B/C:** the resource-snapshot correction was followed by a new final-code run `20261215T202505Z-1aa6f6d98d` with unique condition/repeat/RID/operation/Forward identities, matching plan digests, independent warmup, one client process with 32 concurrent SDK calls, 256 outputs/request, and no artificial Pending hold. The server resolved C32/T8/B8/W16/page256/non-overlap/Radix-off. Raw outputs, Scheduler ledgers, server logs and native telemetry are in `evidence/dynamic-c32-t8-acceptance/20261215T202505Z-1aa6f6d98d/`; `experiment-summary.json` records data validity and `analysis.json` is derived solely from this run's ledgers. Earlier run `20261215T200024Z-a8b85be0f6` is retained as a performance cross-check; its resource peak timestamp stayed at warmup, so it is not used for resource conclusions.
++
++| Condition | Three effective Output TPS | Median | Native stable gen TPS median* |
++| --- | --- | ---: | ---: |
++| A pure Decode | 666.25, 667.02, 634.56 | 666.25 | No stable log rows under the recorded 10 s ramp / 5 s drain exclusion; all in-window raw Decode rows are retained |
++| B same-step | 250.44, 247.23, 203.29 | 247.23 | 234.82, 252.88, 192.39 |
++| C dynamic | 287.04, 301.64, 302.02 | 301.64 | 313.24, 323.10, 247.15 |
++
++`*` Native `gen throughput` windows include synchronous Micro-Extend work and are reported as logged. CUDA Graph hit rate was 0 for all logged Decode batches. C recovered throughput relative to B by grouping an average 7.57 Operations per actual Forward (105 forwards / 795 operations over three rounds; B: 515 forwards / 795 operations, mean 1.54). C executed 96 full-8 forwards (91.4%), 4 16-step forced forwards (3.8%), and 5 no-Decode-work early forwards (4.8%). C Ready-to-cleanup latency: median per-round P50 501.10 ms, median per-round P95 891.84 ms, worst 1827.41 ms. C is about 22% above B at the median but 55% below A; this workload has a substantial total Probe cost. A's native stable interval is unavailable because the short 12–13 s generation window is shorter than the exclusion rule; client effective TPS remains measured consistently.
++
++The same-time C resource snapshot shows **32 formal requests = 24 running + 8 paused**, transaction capacity and temporary Req rows both **8**, Req pool logical capacity 32 with 41 allocator rows (40 usable plus native padding), 40 actual Mamba slots active of 64, and KV availability recorded in the same event. This is a real 32+8 coexistence point, not a sum of unrelated maxima. The measured C analysis contains 70 current-window resource snapshots; the matching peak line is in the C transaction ledger.
++
++- **Current-candidate real path / independent Oracle:** final-code run `evidence/candidate-correctness/20261215T203345Z-correct-f1434f91/` contains 8 distinct RIDs, two native grouped forwards of batch size 8, 16 matched operation rows with different histories/spans, Probe Discard, Append Commit, same-RID resumed Decode captures, pool snapshot and independent teacher forcing at tolerance 0.02. All returned candidate score results pass (maximum score delta 0.016997), while 5/16 diagnostic input-span rows exceed 0.02 (maximum 0.049065). The combined row Oracle therefore remains **not a full pass**. Separately, resumed-Decode Oracle checks after Probe Discard and Append Commit both pass on the same RID (deltas `3.58e-7` and `0.000581`). No threshold was changed. The earlier independent run `20261215T201220Z-correct-b15fb682` is retained; it also showed candidate score deltas below 0.02 and input-span failures.
++- **Abort and failure isolation:** Ready Abort passed in `20261215T204709Z-readyabort-ec4c8879`: the server logged the exact target `micro_extend_ready` event, external Abort arrived 14.6 ms later, the RID had no transaction event / no transaction reservation, it returned `abort`, its ordinary Decode peer completed 32 tokens, and token/FULL/window/SWA/Mamba idle metrics were zero. Pending Abort passed in `20261215T203852Z-abort-7c359bba` with a correctness-only 5000 ms pending hold: the actual grouped Forward had two members, reservation cleanup preceded native retirement, peer Discard and resumed Decode completed, and all idle metrics returned to zero. Single-row `score_readout` failure isolation passed in `20261215T204128Z-rowfail-fda54388`: one grouped member aborted with no response/decode capture while its peer completed and resumed Decode.
++- **Architect-identified historical samples:** `evidence/e067-historical-sample-oracle.json` recomputes the exact prompt + formal output prefix + Probe input for B and C independently. Sample `...000-probe-1` passes for both conditions (max deltas B 0.01322, C 0.00912). Sample `...003-probe-9` passes for B (max 0.01745) and fails for C candidate token 1020 (delta 0.04190). Historical A/B/C performance artifacts remain invalid and are not used as current benchmark results.
++- **Limits / status:** the new A/B/C records are internally identity-consistent; the current-candidate transaction Oracle has unresolved input-span deltas above 0.02 even though returned candidate scores and resumed Decode Oracles pass. The historical Strict BUSY failure remains unclassified. This candidate remains **NOT ACCEPTED; production NO-GO**. See the evidence paths above before interpreting performance as acceptance.
++
+ ## Scope and identity
+ 
+ - Formal development repository: `/data/workspace/3rdparty/sglang-1.0`, branch `e067-v1.0-v100-compat`; based on E068 accepted tag `e068-v1.0-v100-accepted`, peeled commit `2bf07b664842852883c39f9843b9ffb5642cedb3`.
+@@ -49,6 +72,14 @@ The earlier strict BUSY failure at `evidence/e067-busy-mem-check-failure.txt` re
+ - Timing definitions: client wall includes prefill/HTTP/decode/transaction/serialization; TPOT=elapsed/(outputs-1); paired TPS=outputs/paired wall; transaction forward includes host dispatch plus `copy_done.synchronize()` and `torch.cuda.synchronize()` (not pure GPU kernel time); operation latency stops at the `after_cleanup` snapshot after reservation release, before final sampling-state release and `tx.discard()`.
+ - Limits: synthetic workload, not production distribution; c32 existing decode CUDA graph captures bs `[1,2,4,8]` (larger batches eager); abort check used `SGLANG_E066_HOLD_PENDING_MS=1000` (perf runs used 0); missing `datasets` still blocks broad invariant pytest collection; historical strict BUSY failure remains unclassified; E068 accepted scope unchanged. Candidate Tag: `e067-v1.0-v100-batch-candidate`; independent architect whitebox review remains pending, so opportunistic batch is not marked ACCEPTED.
+ 
++## Dynamic cross-Decode-step batching WIP checkpoint
++
++- Branch `e067-v1.0-v100-compat`, latest pushed checkpoint `1aaaced261`; prior candidate tag `e067-v1.0-v100-batch-remediation2-candidate` remains unchanged at `9fd30e577b8eb518fd882f3f605df5dffc056eb4`. Not ACCEPTED; production replacement remains NO-GO pending independent architect review.
++- Adds configurable independent transaction capacity T, maximum native transaction batch 8, and ready-wait limit of 16 completed Decode Steps. Ready operations hold no transaction Req Row/KV/Conv allocation; dispatch reserves only available transaction capacity, batches compatible operations, prioritizes overdue entries, and dispatches on full batch/timeout/idle decode conditions. Focused regression: **38 passed, 15 subtests passed**; compileall and `git diff --check` passed.
++- Corrected real V100 no-artificial-hold run: C=32/T=8, LFM3 FP16, 32 concurrent requests × 256 output tokens, seed `6732105`, independent per-output-token Probe probability 1/32; 262/262 planned operations observed. V100 local server returned to 0 MiB after run. Evidence is in `evidence/dynamic-batching-c32-t8/*-corrected.*`.
++- Actual transaction batch distribution: 248 operations in batch 8, 7 in batch 7, 6 in batch 6, 1 in batch 1; full batch rate 94.66%. Dispatch reasons: 248 full, 14 timeout, none early/idle. Wait in completed Decode Steps: mean 4.23, p50 4, p95 10, max 16. Ready-to-completion Probe latency (fixed to start at ready enqueue): p50 391 ms, p95 895 ms, max 1,564 ms. Client request latency p50 34.86 s/p95 36.83 s; aggregate output throughput 218.66 tokens/s (synthetic workload only).
++- This establishes that the configured batching works under this randomized synthetic C32 load, not that it improves service performance: a matched no-Probe/pure-Decode A/B throughput comparison and broader C/T resource-saturation verification are still required. Earlier artificial-hold evidence is separate and is not used for these statistics.
++
+ ## Second whitebox remediation candidate
+ 
+ - **Req Pool wiring:** `_build_req_to_token_pool` now receives logical C; hybrid builders pass `size=base(C)` and `transaction_reserved_rows=T` once, so `_alloc_size=C+T+1`; T=0 preserves native capacity. Live observer snapshots/row records confirm c2/c8/c32: `size=2/8/32`, `T=2/8/32`, `_alloc_size=5/17/65`, physical rows `4/16/64`, observed maximum rows `4/16/64`, with all 16 rows owned during c8 batch-8 transactions (`evidence/e067-remediation2-capacity-pool-evidence.json`).
+diff --git a/experiments/E067-v1.0-v100-compat/tools/batch_forward_observer/sitecustomize.py b/experiments/E067-v1.0-v100-compat/tools/batch_forward_observer/sitecustomize.py
+index 156a656c9b..77048ab396 100644
+--- a/experiments/E067-v1.0-v100-compat/tools/batch_forward_observer/sitecustomize.py
++++ b/experiments/E067-v1.0-v100-compat/tools/batch_forward_observer/sitecustomize.py
+@@ -85,12 +85,17 @@ if _ARM and _OUT and _TARGETS:
+                 for req in reqs:
+                     rid = str(req.rid)
+                     runtime = getattr(req, "cognitive_runtime", None)
++                    capture_key = (
++                        (rid, int(runtime.operation_seq))
++                        if runtime is not None
++                        else None
++                    )
+                     # Capture only a resumed native Decode, after a transaction
+                     # reached its terminal decision. Initial Decode is not
+                     # recovery evidence; completed/aborted requests are excluded.
+                     if (
+                         rid not in decode_targets
+-                        or rid in _decode_captured
++                        or capture_key in _decode_captured
+                         or runtime is None
+                         or runtime.operation_seq < 1
+                         or runtime.phase.name != "DECODE"
+@@ -105,6 +110,7 @@ if _ARM and _OUT and _TARGETS:
+                     logits_cpu = logits[pos : pos + 1].detach().float().cpu().clone()
+                     output_dir = Path(_DECODE_OUT)
+                     output_dir.mkdir(parents=True, exist_ok=True)
++                    capture_name = f"{rid}-seq{capture_key[1]:03d}"
+                     payload = {
+                         "rid": rid,
+                         "forward_mode": str(forward_batch.forward_mode),
+@@ -121,12 +127,14 @@ if _ARM and _OUT and _TARGETS:
+                         "seq_lens": [int(x) for x in forward_batch.seq_lens.detach().cpu().tolist()][pos : pos + 1],
+                         "pending_token_id": int(forward_batch.input_ids[pos].item()),
+                         "logits_shape": list(logits_cpu.shape),
+-                        "logits_file": str(output_dir / f"{rid}.logits.pt"),
++                        "logits_file": str(output_dir / f"{capture_name}.logits.pt"),
+                         "pool_snapshot": _pool_snapshot(self.runner, batch),
+                     }
+                     torch.save(logits_cpu, payload["logits_file"])
+-                    (output_dir / f"{rid}.json").write_text(json.dumps(payload, indent=2))
+-                    _decode_captured.add(rid)
++                    (output_dir / f"{capture_name}.json").write_text(json.dumps(payload, indent=2))
++                    if capture_key[1] == 1:
++                        (output_dir / f"{rid}.json").write_text(json.dumps(payload, indent=2))
++                    _decode_captured.add(capture_key)
+                 return None
+             if not forward_batch.forward_mode.is_extend():
+                 return None
+diff --git a/experiments/E067-v1.0-v100-compat/tools/e067_analyze_ab.py b/experiments/E067-v1.0-v100-compat/tools/e067_analyze_ab.py
+new file mode 100644
+index 0000000000..764b20e483
+--- /dev/null
++++ b/experiments/E067-v1.0-v100-compat/tools/e067_analyze_ab.py
+@@ -0,0 +1,222 @@
++#!/usr/bin/env python3
++"""Derive the only accepted E067 A/B/C summary from raw responses and ledger."""
++from __future__ import annotations
++
++import argparse
++import collections
++import json
++import statistics
++from pathlib import Path
++
++
++def _read_json(path):
++    return json.loads(path.read_text())
++
++
++def _read_ledger(path):
++    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
++
++
++def _percentile(values, p):
++    values = sorted(values)
++    if not values:
++        return None
++    return values[min(len(values) - 1, int((len(values) - 1) * p + 0.5))]
++
++
++def _validate_round(report, rows, condition, repeat):
++    request_rows = report["results"]
++    if len(request_rows) != 32:
++        raise RuntimeError(f"{condition}/r{repeat}: expected 32 client rows, got {len(request_rows)}")
++    expected = {
++        (request["rid"], operation["operation_id"])
++        for request in request_rows
++        for operation in request["planned_operations"]
++    }
++    observed_responses = {
++        (request["rid"], operation["operation_id"])
++        for request in request_rows
++        for operation in request["observed_operations"]
++    }
++    if condition == "A":
++        if expected or observed_responses:
++            raise RuntimeError(f"A/r{repeat}: pure Decode carried cognitive plans/results")
++        return {"planned_operations": 0, "forwards": [], "latencies_ms": [], "events": []}
++    if observed_responses != expected:
++        raise RuntimeError(
++            f"{condition}/r{repeat}: client operation coverage mismatch "
++            f"expected={len(expected)} observed={len(observed_responses)}"
++        )
++
++    measured_rids = {request["rid"] for request in request_rows}
++    ledger = [row for row in rows if row.get("rid") in measured_rids]
++    pending = [
++        row for row in ledger
++        if row.get("decision") == "pending" and row.get("event") == "micro_extend"
++    ]
++    ledger_ids = [(row["rid"], row["operation_id"]) for row in pending]
++    if len(ledger_ids) != len(set(ledger_ids)):
++        raise RuntimeError(f"{condition}/r{repeat}: duplicate pending operation records")
++    if set(ledger_ids) != expected:
++        raise RuntimeError(
++            f"{condition}/r{repeat}: server Forward coverage mismatch "
++            f"expected={len(expected)} ledger={len(ledger_ids)}"
++        )
++
++    cleanup = [
++        row for row in ledger
++        if row.get("snapshot_stage") == "after_cleanup" and row.get("event") == "micro_extend"
++    ]
++    cleanup_ids = [(row["rid"], row["operation_id"]) for row in cleanup]
++    if len(cleanup_ids) != len(set(cleanup_ids)) or set(cleanup_ids) != expected:
++        raise RuntimeError(f"{condition}/r{repeat}: operation cleanup coverage mismatch")
++    if any(row.get("transaction_owned") for row in cleanup):
++        raise RuntimeError(f"{condition}/r{repeat}: transaction remains owned after cleanup")
++    if any(row.get("decision") != "discard" for row in cleanup):
++        raise RuntimeError(f"{condition}/r{repeat}: randomized Probe did not Discard")
++
++    batches = collections.defaultdict(list)
++    for row in pending:
++        batch_id = row.get("forward_batch_id")
++        if not batch_id:
++            raise RuntimeError(f"{condition}/r{repeat}: missing unique Forward batch ID")
++        batches[batch_id].append(row)
++    forwards = []
++    for batch_id, members in batches.items():
++        first = members[0]
++        actual_members = sorted((row["rid"], row["operation_id"]) for row in members)
++        declared = sorted(
++            (item["rid"], item["operation_id"])
++            for item in first.get("forward_batch_members", [])
++        )
++        size = int(first.get("execution_batch_size", -1))
++        if size != len(members) or actual_members != declared:
++            raise RuntimeError(
++                f"{condition}/r{repeat}: Forward {batch_id} member mismatch "
++                f"size={size}, actual={len(members)}"
++            )
++        if any(
++            row.get("forward_start_monotonic") != first.get("forward_start_monotonic")
++            or row.get("forward_complete_monotonic") != first.get("forward_complete_monotonic")
++            for row in members
++        ):
++            raise RuntimeError(f"{condition}/r{repeat}: inconsistent shared Forward timing")
++        ready_waits = [
++            max(0.0, (row["dispatch_monotonic"] - row["ready_monotonic"]) * 1000)
++            for row in members
++        ]
++        latencies = [
++            max(0.0, (row["cleanup_complete_monotonic"] - row["ready_monotonic"]) * 1000)
++            for row in cleanup
++            if (row["rid"], row["operation_id"]) in set(actual_members)
++        ]
++        forwards.append({
++            "forward_batch_id": batch_id,
++            "batch_size": size,
++            "members": actual_members,
++            "dispatch_reason": first.get("ready_dispatch_reason"),
++            "decode_boundary": first.get("decode_boundary"),
++            "wait_decode_steps": max(int(row.get("ready_wait_decode_steps", 0)) for row in members),
++            "ready_to_dispatch_ms_mean": statistics.fmean(ready_waits),
++            "forward_elapsed_ms": max(
++                0.0,
++                (first["forward_complete_monotonic"] - first["forward_start_monotonic"]) * 1000,
++            ),
++            "probe_ready_to_cleanup_ms": latencies,
++        })
++
++    reasons = collections.Counter(row["dispatch_reason"] for row in forwards)
++    by_forward = collections.Counter(row["batch_size"] for row in forwards)
++    by_operation = collections.Counter(
++        row["batch_size"] for row in forwards for _ in range(row["batch_size"])
++    )
++    operation_latency = [
++        latency
++        for forward in forwards
++        for latency in forward["probe_ready_to_cleanup_ms"]
++    ]
++    wait_steps = [row["wait_decode_steps"] for row in forwards for _ in range(row["batch_size"])]
++    all_cleanup_decisions = collections.Counter(row["decision"] for row in cleanup)
++    if len(pending) != sum(by_operation.values()):
++        raise RuntimeError(f"{condition}/r{repeat}: operation count does not reconcile to forwards")
++
++    return {
++        "planned_operations": len(expected),
++        "observed_successful_operations": len(pending),
++        "forward_count": len(forwards),
++        "batch_size_distribution_by_forward": dict(sorted(by_forward.items())),
++        "batch_size_distribution_by_operation": dict(sorted(by_operation.items())),
++        "operations_per_forward_mean": len(pending) / len(forwards) if forwards else 0,
++        "full8_forward_rate": sum(n for size, n in by_forward.items() if size == 8) / len(forwards) if forwards else 0,
++        "forced_16_step_forward_rate": sum(row["wait_decode_steps"] >= 16 for row in forwards) / len(forwards) if forwards else 0,
++        "no_executable_decode_early_forward_rate": reasons.get("idle", 0) / len(forwards) if forwards else 0,
++        "dispatch_reason_by_forward": dict(reasons),
++        "wait_decode_steps": {
++            "mean": statistics.fmean(wait_steps) if wait_steps else 0,
++            "p50": _percentile(wait_steps, 0.5),
++            "p95": _percentile(wait_steps, 0.95),
++            "max": max(wait_steps, default=0),
++        },
++        "ready_to_cleanup_probe_ms": {
++            "p50": _percentile(operation_latency, 0.5),
++            "p95": _percentile(operation_latency, 0.95),
++            "max": max(operation_latency, default=0),
++        },
++        "shared_forward_time_ms_once_per_forward": sum(row["forward_elapsed_ms"] for row in forwards),
++        "cleanup_decisions": dict(all_cleanup_decisions),
++        "forwards": forwards,
++        "resource_snapshots": [
++            row for row in rows
++            if row.get("event") == "resource_peak"
++            and report["client_start_monotonic"] <= row.get("sampled_monotonic", -1)
++            <= report["client_end_monotonic"]
++        ],
++    }
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--run-dir", required=True)
++    parser.add_argument("--output", required=True)
++    args = parser.parse_args()
++    root = Path(args.run_dir)
++    experiment = _read_json(root / "experiment-summary.json")
++    if not experiment.get("valid") or not experiment.get("plan_digest_identity_verified"):
++        raise RuntimeError("experiment driver did not mark all A/B/C runs valid")
++    final = {"experiment_id": experiment["experiment_id"], "config": experiment["config"], "conditions": {}}
++    for condition in "ABC":
++        directory = root / f"service-{condition}"
++        ledger_path = directory / "transactions.jsonl"
++        ledger = _read_ledger(ledger_path) if ledger_path.exists() else []
++        repeats = []
++        for repeat in range(3):
++            path = directory / f"{condition}-r{repeat}.json"
++            report = _read_json(path)
++            derived = _validate_round(report, ledger, condition, repeat)
++            summary_row = experiment["conditions"][condition][repeat]
++            derived.update({
++                key: summary_row[key]
++                for key in (
++                    "seed", "effective_output_tps", "client_window_seconds",
++                    "output_tokens", "operation_count", "request_elapsed_p50_seconds",
++                    "request_elapsed_p95_seconds", "native_decode_telemetry",
++                    "server_step_time_delta",
++                )
++            })
++            repeats.append(derived)
++        final["conditions"][condition] = {
++            "median_effective_output_tps": statistics.median(
++                row["effective_output_tps"] for row in repeats
++            ),
++            "median_request_elapsed_p50_seconds": statistics.median(
++                row["request_elapsed_p50_seconds"] for row in repeats
++            ),
++            "repeats": repeats,
++        }
++    output = Path(args.output)
++    output.write_text(json.dumps(final, indent=2))
++    print(json.dumps({"output": str(output), "valid": True}, indent=2))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/experiments/E067-v1.0-v100-compat/tools/e067_controlled_abort_smoke.py b/experiments/E067-v1.0-v100-compat/tools/e067_controlled_abort_smoke.py
+new file mode 100644
+index 0000000000..c2d8da5b41
+--- /dev/null
++++ b/experiments/E067-v1.0-v100-compat/tools/e067_controlled_abort_smoke.py
+@@ -0,0 +1,80 @@
++#!/usr/bin/env python3
++"""Run current-candidate Pending Abort and peer recovery on one controlled V100 service."""
++from __future__ import annotations
++
++import json
++import os
++import subprocess
++import sys
++import time
++import uuid
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[3]
++TOOLS = Path(__file__).resolve().parent
++RUNNER = ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"
++SERVER = TOOLS / "run_paged_server.sh"
++sys.path.insert(0, str(TOOLS))
++from e067_dynamic_ab import _gpu_is_idle, _stop_server, _wait_ready  # noqa: E402
++
++
++def main() -> int:
++    run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-abort-" + uuid.uuid4().hex[:8]
++    out = ROOT / "experiments/E067-v1.0-v100-compat/evidence/candidate-correctness" / run_id
++    out.mkdir(parents=True, exist_ok=False)
++    port = 31769
++    tx, forwards = out / "transactions.jsonl", out / "forwards.jsonl"
++    targets, arm, decode_dir = out / "targets.txt", out / "armed", out / "decodes"
++    log_path = out / "server.log"
++    env = dict(os.environ)
++    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
++        env.pop(key, None)
++    env.update({
++        "E067_PORT": str(port), "E067_MAX_RUNNING_REQUESTS": "32",
++        "E067_MAX_MAMBA_CACHE_SIZE": "64", "E067_TRANSACTION_CAPACITY": "8",
++        "E067_MAX_BATCH_SIZE": "8", "E067_MAX_WAIT_STEPS": "16",
++        "SGLANG_E066_HOLD_PENDING_MS": "5000",
++        "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY": "1",
++        "SGLANG_E066_TX_EVIDENCE_FILE": str(tx),
++        "SGLANG_E068_SCORE_INPUTS_FILE": "/dev/null",
++        "E067_BATCH_FORWARD_ARM_FILE": str(arm),
++        "E067_BATCH_FORWARD_CAPTURE_FILE": str(forwards),
++        "E067_BATCH_FORWARD_TARGET_RIDS_FILE": str(targets),
++        "E067_BATCH_DECODE_CAPTURE_DIR": str(decode_dir),
++    })
++    arm.touch()
++    proc = None
++    try:
++        _gpu_is_idle()
++        with log_path.open("w") as log:
++            proc = subprocess.Popen(
++                [str(SERVER)], cwd=ROOT, env=env, stdout=log,
++                stderr=subprocess.STDOUT, start_new_session=True,
++            )
++            _wait_ready(proc, port, log_path, 600)
++            run = subprocess.run([
++                str(RUNNER), str(TOOLS / "e067_remediation_abort_check.py"),
++                "--port", str(port), "--output-dir", str(out),
++                "--tx", str(tx), "--capture", str(forwards),
++                "--decode-dir", str(decode_dir), "--targets", str(targets),
++                "--arm", str(arm), "--tokens", "24", "--timeout", "300",
++            ], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
++               stderr=subprocess.STDOUT, timeout=600)
++            (out / "abort-check.log").write_text(run.stdout)
++            if run.returncode:
++                raise RuntimeError(f"Pending Abort/peer check failed: {run.stdout[-4000:]}")
++    except BaseException as exc:
++        (out / "invalid.json").write_text(json.dumps({"run_id": run_id, "error": f"{type(exc).__name__}: {exc}"}, indent=2))
++        raise
++    finally:
++        if proc is not None:
++            _stop_server(proc)
++        _gpu_is_idle()
++    report = json.loads((out / "abort-remediation-check.json").read_text())
++    report["run_id"] = run_id
++    print(json.dumps(report, indent=2))
++    return 0 if report.get("passed") else 1
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/experiments/E067-v1.0-v100-compat/tools/e067_controlled_ready_abort_smoke.py b/experiments/E067-v1.0-v100-compat/tools/e067_controlled_ready_abort_smoke.py
+new file mode 100644
+index 0000000000..b965528238
+--- /dev/null
++++ b/experiments/E067-v1.0-v100-compat/tools/e067_controlled_ready_abort_smoke.py
+@@ -0,0 +1,186 @@
++#!/usr/bin/env python3
++"""Abort a request while it is Ready and verify the Decode peer continues."""
++from __future__ import annotations
++
++import concurrent.futures
++import json
++import os
++import subprocess
++import sys
++import threading
++import time
++import uuid
++from pathlib import Path
++
++import httpx
++import requests
++from openai import OpenAI
++
++ROOT = Path(__file__).resolve().parents[3]
++TOOLS = Path(__file__).resolve().parent
++RUNNER = ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"
++SERVER = TOOLS / "run_paged_server.sh"
++sys.path.insert(0, str(TOOLS))
++from e067_dynamic_ab import _gpu_is_idle, _stop_server, _wait_ready  # noqa: E402
++
++
++def main() -> int:
++    run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-readyabort-" + uuid.uuid4().hex[:8]
++    out = ROOT / "experiments/E067-v1.0-v100-compat/evidence/candidate-correctness" / run_id
++    out.mkdir(parents=True, exist_ok=False)
++    port = 31771
++    target_rid, peer_rid = f"{run_id}-target", f"{run_id}-decode-peer"
++    target_op = f"{target_rid}-probe"
++    tx, log_path = out / "transactions.jsonl", out / "server.log"
++    env = dict(os.environ)
++    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
++        env.pop(key, None)
++    env.update({
++        "E067_PORT": str(port), "E067_MAX_RUNNING_REQUESTS": "32",
++        "E067_MAX_MAMBA_CACHE_SIZE": "64", "E067_TRANSACTION_CAPACITY": "8",
++        "E067_MAX_BATCH_SIZE": "8", "E067_MAX_WAIT_STEPS": "16",
++        "SGLANG_E066_HOLD_PENDING_MS": "0",
++        "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY": "1",
++        "SGLANG_E066_TX_EVIDENCE_FILE": str(tx),
++        "SGLANG_E068_SCORE_INPUTS_FILE": "/dev/null",
++        "SGLANG_E067_LIGHTWEIGHT_EVIDENCE": "1",
++    })
++    session = requests.Session()
++    session.trust_env = False
++    proc = None
++    abort_sent_at = None
++    ready_event_line = None
++    try:
++        _gpu_is_idle()
++        with log_path.open("w") as log:
++            proc = subprocess.Popen(
++                [str(SERVER)], cwd=ROOT, env=env, stdout=log,
++                stderr=subprocess.STDOUT, start_new_session=True,
++            )
++            _wait_ready(proc, port, log_path, 600)
++            base_url = f"http://127.0.0.1:{port}/v1"
++            client = OpenAI(
++                base_url=base_url, api_key="not-required", timeout=300,
++                max_retries=0, http_client=httpx.Client(trust_env=False, timeout=300),
++            )
++            gate = threading.Event()
++
++            def request(rid, *, cognitive):
++                gate.wait()
++                extra = {"rid": rid, "return_token_ids": True, "return_prompt_token_ids": True}
++                if cognitive:
++                    plan = [{
++                        "after_output_tokens": 2, "mode": "transient_probe",
++                        "token_ids": [103], "candidate_token_ids": [104, 105],
++                        "operation_id": target_op,
++                    }]
++                    extra["cognitive_operation"] = {
++                        "operation_id": f"{target_rid}-runtime",
++                        "output_type": "CognitiveReasoning",
++                        "output_protocol": "CognitiveOutput",
++                        "constraint_level": "basic", "max_new_tokens": 32,
++                        "context": {
++                            "source_system_file": "experiments/prompts/system-01.md",
++                            "source_user_file": "experiments/prompts/user-01.md",
++                            "runtime_test_plan": plan, "final_after_output_tokens": 32,
++                        },
++                    }
++                response = client.chat.completions.create(
++                    model="lfm3",
++                    messages=[{"role": "system", "content": ""},
++                              {"role": "user", "content": f"ready abort {rid}"}],
++                    max_tokens=32, temperature=0, stream=False, extra_body=extra,
++                )
++                choice = response.choices[0]
++                return {
++                    "rid": rid, "finish_reason": choice.finish_reason,
++                    "output_token_ids": list(choice.response_token_ids or []),
++                    "operation_results": getattr(choice, "cognitive_operation_results", None)
++                    or (getattr(choice, "model_extra", None) or {}).get("cognitive_operation_results"),
++                }
++
++            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
++                futures = [
++                    pool.submit(request, target_rid, cognitive=True),
++                    pool.submit(request, peer_rid, cognitive=False),
++                ]
++                gate.set()
++                deadline = time.monotonic() + 60
++                while time.monotonic() < deadline:
++                    events = [json.loads(x) for x in tx.read_text().splitlines()] if tx.exists() else []
++                    if any(e.get("rid") == target_rid and e.get("decision") == "pending" for e in events):
++                        raise RuntimeError("target reached Pending before the Ready Abort was issued")
++                    ready_prefix = f"Cognitive lifecycle {{'event': 'micro_extend_ready:{target_op}'"
++                    ready_event_line = next(
++                        (line for line in log_path.read_text().splitlines() if ready_prefix in line),
++                        None,
++                    )
++                    if ready_event_line is not None:
++                        result = session.post(
++                            f"http://127.0.0.1:{port}/abort_request",
++                            headers={"Authorization": "Bearer m01-local-profiler"},
++                            json={"rid": target_rid}, timeout=10,
++                        )
++                        result.raise_for_status()
++                        abort_sent_at = time.monotonic()
++                        break
++                    time.sleep(0.01)
++                if abort_sent_at is None:
++                    raise RuntimeError("did not observe a paused Ready request before timeout")
++                results = [future.result(timeout=300) for future in futures]
++            metric_names = (
++                "sglang:token_usage{", "sglang:full_token_usage{",
++                "sglang:window_token_usage{", "sglang:swa_token_usage{",
++                "sglang:mamba_usage{",
++            )
++            idle_metrics = {}
++            deadline = time.monotonic() + 60
++            while time.monotonic() < deadline:
++                metrics = session.get(f"http://127.0.0.1:{port}/metrics", timeout=5).text
++                idle_metrics = {
++                    line.split("{", 1)[0] + "{": float(line.rsplit(" ", 1)[-1]) == 0.0
++                    for line in metrics.splitlines()
++                    if line.startswith(metric_names)
++                }
++                if len(idle_metrics) >= len(metric_names) and all(idle_metrics.values()):
++                    break
++                time.sleep(0.2)
++            (out / "responses.json").write_text(json.dumps(results, indent=2))
++            client.close()
++    except BaseException as exc:
++        (out / "invalid.json").write_text(json.dumps({"run_id": run_id, "error": f"{type(exc).__name__}: {exc}"}, indent=2))
++        raise
++    finally:
++        if proc is not None:
++            _stop_server(proc)
++        _gpu_is_idle()
++        session.close()
++
++    by_rid = {row["rid"]: row for row in results}
++    events = [json.loads(x) for x in tx.read_text().splitlines()] if tx.exists() else []
++    target_events = [e for e in events if e.get("rid") == target_rid]
++    passed = (
++        ready_event_line is not None
++        and by_rid[target_rid]["finish_reason"] == "abort"
++        and not by_rid[target_rid]["output_token_ids"]
++        and not target_events
++        and by_rid[peer_rid]["finish_reason"] == "length"
++        and len(by_rid[peer_rid]["output_token_ids"]) == 32
++        and len(idle_metrics) >= 5
++        and all(idle_metrics.values())
++    )
++    report = {
++        "run_id": run_id, "ready_event": ready_event_line,
++        "abort_sent_monotonic": abort_sent_at, "target_rid": target_rid,
++        "peer_rid": peer_rid, "target_transaction_events": target_events,
++        "responses": results, "strict_idle_metrics_zero": idle_metrics,
++        "passed": passed,
++        "server_log": str(log_path), "transactions": str(tx),
++    }
++    (out / "ready-abort-check.json").write_text(json.dumps(report, indent=2))
++    print(json.dumps(report, indent=2))
++    return 0 if passed else 1
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/experiments/E067-v1.0-v100-compat/tools/e067_controlled_row_failure_smoke.py b/experiments/E067-v1.0-v100-compat/tools/e067_controlled_row_failure_smoke.py
+new file mode 100644
+index 0000000000..e94c5bfa7d
+--- /dev/null
++++ b/experiments/E067-v1.0-v100-compat/tools/e067_controlled_row_failure_smoke.py
+@@ -0,0 +1,78 @@
++#!/usr/bin/env python3
++"""Run a grouped score-readout failure and verify peer isolation on V100."""
++from __future__ import annotations
++
++import json
++import os
++import subprocess
++import sys
++import time
++import uuid
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[3]
++TOOLS = Path(__file__).resolve().parent
++RUNNER = ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"
++SERVER = TOOLS / "run_paged_server.sh"
++sys.path.insert(0, str(TOOLS))
++from e067_dynamic_ab import _gpu_is_idle, _stop_server, _wait_ready  # noqa: E402
++
++
++def main() -> int:
++    run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-rowfail-" + uuid.uuid4().hex[:8]
++    out = ROOT / "experiments/E067-v1.0-v100-compat/evidence/candidate-correctness" / run_id
++    out.mkdir(parents=True, exist_ok=False)
++    port = 31770
++    env = dict(os.environ)
++    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
++        env.pop(key, None)
++    env.update({
++        "E067_PORT": str(port), "E067_MAX_RUNNING_REQUESTS": "32",
++        "E067_MAX_MAMBA_CACHE_SIZE": "64", "E067_TRANSACTION_CAPACITY": "8",
++        "E067_MAX_BATCH_SIZE": "8", "E067_MAX_WAIT_STEPS": "16",
++        "E067_OUTPUT_DIR": str(out), "E067_PLAN_MODE": "batch_failure",
++        "E067_FAIL_RID": "1", "E067_FAIL_TRIGGER": "2",
++        "E067_FINAL_TOKENS": "32", "E067_MAX_TOKENS": "32",
++        "SGLANG_E066_HOLD_PENDING_MS": "0",
++        "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY": "1",
++        "SGLANG_E066_TX_EVIDENCE_FILE": str(out / "transactions.jsonl"),
++        "SGLANG_E068_SCORE_INPUTS_FILE": "/dev/null",
++        "E067_BATCH_FORWARD_ARM_FILE": str(out / "armed"),
++        "E067_BATCH_FORWARD_CAPTURE_FILE": str(out / "forwards.jsonl"),
++        "E067_BATCH_FORWARD_TARGET_RIDS_FILE": str(out / "targets.txt"),
++        "E067_BATCH_DECODE_CAPTURE_DIR": str(out / "decodes"),
++    })
++    Path(env["E067_BATCH_FORWARD_ARM_FILE"]).touch()
++    log_path = out / "server.log"
++    proc = None
++    try:
++        _gpu_is_idle()
++        with log_path.open("w") as log:
++            proc = subprocess.Popen(
++                [str(SERVER)], cwd=ROOT, env=env, stdout=log,
++                stderr=subprocess.STDOUT, start_new_session=True,
++            )
++            _wait_ready(proc, port, log_path, 600)
++            run = subprocess.run(
++                [str(RUNNER), str(TOOLS / "e067_run_four_ops_batch.py")],
++                cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
++                stderr=subprocess.STDOUT, timeout=600,
++            )
++            (out / "row-failure-check.log").write_text(run.stdout)
++            if run.returncode:
++                raise RuntimeError(f"grouped row failure isolation failed: {run.stdout[-4000:]}")
++    except BaseException as exc:
++        (out / "invalid.json").write_text(json.dumps({"run_id": run_id, "error": f"{type(exc).__name__}: {exc}"}, indent=2))
++        raise
++    finally:
++        if proc is not None:
++            _stop_server(proc)
++        _gpu_is_idle()
++    report = json.loads((out / "summary.json").read_text())
++    report["run_id"] = run_id
++    print(json.dumps(report, indent=2))
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/experiments/E067-v1.0-v100-compat/tools/e067_correctness_smoke.py b/experiments/E067-v1.0-v100-compat/tools/e067_correctness_smoke.py
+new file mode 100644
+index 0000000000..3e531249d6
+--- /dev/null
++++ b/experiments/E067-v1.0-v100-compat/tools/e067_correctness_smoke.py
+@@ -0,0 +1,154 @@
++#!/usr/bin/env python3
++"""Run a bounded native grouped Probe/Append correctness pass on the V100."""
++from __future__ import annotations
++
++import json
++import os
++import subprocess
++import sys
++import time
++import uuid
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[3]
++TOOLS = Path(__file__).resolve().parent
++RUNNER = ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"
++SERVER = TOOLS / "run_paged_server.sh"
++sys.path.insert(0, str(TOOLS))
++from e067_dynamic_ab import _gpu_is_idle, _stop_server, _wait_ready  # noqa: E402
++
++
++def main() -> int:
++    run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-correct-" + uuid.uuid4().hex[:8]
++    out = ROOT / "experiments/E067-v1.0-v100-compat/evidence/candidate-correctness" / run_id
++    out.mkdir(parents=True, exist_ok=False)
++    port = 31768
++    seed = int(time.time()) % 1000000000
++    rids = [f"e067-rand-{seed}-{i:03d}" for i in range(8)]
++    plans = {}
++    for i, rid in enumerate(rids):
++        plans[rid] = [
++            {
++                "after_output_tokens": 2 + i // 2,
++                "mode": "transient_probe",
++                "token_ids": [101 + i, 201 + i] if i % 2 else [101 + i],
++                "candidate_token_ids": [1001 + i, 1101 + i],
++            },
++            {
++                "after_output_tokens": 12,
++                "mode": "append",
++                "token_ids": [301 + i, 401 + i],
++            },
++        ]
++    plans_path = out / "plans.json"
++    plans_path.write_text(json.dumps(plans, indent=2))
++    targets = out / "targets.txt"
++    targets.write_text("\n".join(rids) + "\n")
++    arm = out / "armed"
++    arm.touch()
++    tx = out / "transactions.jsonl"
++    forwards = out / "forwards.jsonl"
++    decode_dir = out / "decodes"
++    pool_snapshot = out / "pool-snapshot.json"
++    log_path = out / "server.log"
++    env = dict(os.environ)
++    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
++        env.pop(key, None)
++    env.update({
++        "E067_PORT": str(port),
++        "E067_MAX_RUNNING_REQUESTS": "32",
++        "E067_MAX_MAMBA_CACHE_SIZE": "64",
++        "E067_TRANSACTION_CAPACITY": "8",
++        "E067_MAX_BATCH_SIZE": "8",
++        "E067_MAX_WAIT_STEPS": "16",
++        "SGLANG_E066_HOLD_PENDING_MS": "0",
++        "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY": "1",
++        "SGLANG_E066_TX_EVIDENCE_FILE": str(tx),
++        "SGLANG_E068_SCORE_INPUTS_FILE": "/dev/null",
++        "E067_BATCH_FORWARD_ARM_FILE": str(arm),
++        "E067_BATCH_FORWARD_CAPTURE_FILE": str(forwards),
++        "E067_BATCH_FORWARD_TARGET_RIDS_FILE": str(targets),
++        "E067_BATCH_DECODE_CAPTURE_DIR": str(decode_dir),
++        "E067_POOL_SNAPSHOT_FILE": str(pool_snapshot),
++        "SGLANG_RECORD_STEP_TIME": "1",
++    })
++    proc = None
++    try:
++        _gpu_is_idle()
++        with log_path.open("w") as log:
++            proc = subprocess.Popen(
++                [str(SERVER)], cwd=ROOT, env=env, stdout=log,
++                stderr=subprocess.STDOUT, start_new_session=True,
++            )
++            _wait_ready(proc, port, log_path, 600)
++            info = json.loads(subprocess.check_output([
++                str(RUNNER), "-c",
++                "import json,requests; s=requests.Session();s.trust_env=False;print(json.dumps(s.get('http://127.0.0.1:%d/server_info').json()))" % port,
++            ], cwd=ROOT, env=env, text=True))
++            cfg = info.get("server_args", info)
++            expected = {
++                "max_running_requests": 32,
++                "micro_extend_transaction_capacity": 8,
++                "max_micro_extend_batch_size": 8,
++                "micro_extend_max_wait_steps": 16,
++                "page_size": 256,
++                "disable_overlap_schedule": True,
++                "disable_radix_cache": True,
++            }
++            mismatches = {k: (cfg.get(k), v) for k, v in expected.items() if cfg.get(k) != v}
++            if mismatches:
++                raise RuntimeError(f"server config mismatch: {mismatches}")
++            result = subprocess.run([
++                str(RUNNER), str(TOOLS / "e067_random_probe_load.py"),
++                "--base-url", f"http://127.0.0.1:{port}/v1",
++                "--output-dir", str(out / "clients"), "--requests", "8",
++                "--tokens", "32", "--seed", str(seed),
++                "--plans-file", str(plans_path), "--timeout", "300",
++            ], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
++            (out / "client-run.log").write_text(result.stdout)
++            if result.returncode:
++                raise RuntimeError(f"correctness clients failed: {result.stdout[-4000:]}")
++    except BaseException as exc:
++        (out / "invalid.json").write_text(json.dumps({"error": f"{type(exc).__name__}: {exc}"}, indent=2))
++        raise
++    finally:
++        if proc is not None:
++            _stop_server(proc)
++        _gpu_is_idle()
++
++    sdk_results = sorted((out / "clients").glob("e067-rand-*.json"))
++    if len(sdk_results) != 8 or not tx.exists() or not forwards.exists():
++        raise RuntimeError("missing current-run SDK, transaction, or native Forward evidence")
++    oracle_path = out / "batch-row-oracle.json"
++    oracle = subprocess.run([
++        str(RUNNER), str(TOOLS / "e067_batch_row_oracle.py"),
++        "--capture", str(forwards), "--tx", str(tx),
++        "--sdk-results", *map(str, sdk_results),
++        "--runner-port", "29874", "--tolerance", "0.02",
++        "--min-grouped-rows", "2", "--output", str(oracle_path),
++    ], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1800)
++    (out / "batch-row-oracle.log").write_text(oracle.stdout)
++    if oracle.returncode:
++        oracle_data = json.loads(oracle_path.read_text()) if oracle_path.exists() else None
++        result = {"run_id": run_id, "output_dir": str(out), "sdk_results": len(sdk_results),
++                  "transaction_lines": sum(1 for _ in tx.open()),
++                  "forward_lines": sum(1 for _ in forwards.open()),
++                  "pool_snapshot": json.loads(pool_snapshot.read_text()) if pool_snapshot.exists() else None,
++                  "batch_row_oracle": str(oracle_path), "oracle_pass": False,
++                  "oracle_errors": oracle_data.get("errors") if oracle_data else oracle.stdout[-4000:],
++                  "passed": False}
++        (out / "correctness-summary.json").write_text(json.dumps(result, indent=2))
++        print(json.dumps(result, indent=2))
++        return 1
++    result = {"run_id": run_id, "output_dir": str(out), "sdk_results": len(sdk_results),
++              "transaction_lines": sum(1 for _ in tx.open()),
++              "forward_lines": sum(1 for _ in forwards.open()),
++              "pool_snapshot": json.loads(pool_snapshot.read_text()) if pool_snapshot.exists() else None,
++              "batch_row_oracle": str(oracle_path), "oracle_pass": True, "passed": True}
++    (out / "correctness-summary.json").write_text(json.dumps(result, indent=2))
++    print(json.dumps(result, indent=2))
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/experiments/E067-v1.0-v100-compat/tools/e067_dynamic_ab.py b/experiments/E067-v1.0-v100-compat/tools/e067_dynamic_ab.py
+new file mode 100644
+index 0000000000..0ede523e4b
+--- /dev/null
++++ b/experiments/E067-v1.0-v100-compat/tools/e067_dynamic_ab.py
+@@ -0,0 +1,571 @@
++#!/usr/bin/env python3
++"""Run isolated, server-side controlled A/B/C trials for E067."""
++from __future__ import annotations
++
++import argparse
++import concurrent.futures
++import datetime as dt
++import hashlib
++import json
++import os
++import re
++import signal
++import statistics
++import subprocess
++import threading
++import time
++import uuid
++from pathlib import Path
++
++import requests
++import httpx
++from openai import OpenAI
++
++ROOT = Path(__file__).resolve().parents[3]
++TOOLS = ROOT / "experiments/E067-v1.0-v100-compat/tools"
++SERVER = TOOLS / "run_paged_server.sh"
++RUN_ISOLATED = ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"
++DEFAULT_PLANS = ROOT / "experiments/E067-v1.0-v100-compat/evidence/dynamic-ab-c32-t8-2026-12-15"
++
++# The host exports a corporate HTTP proxy. SDK calls to the local server must
++# bypass it explicitly; NO_PROXY CIDR parsing differs between HTTP stacks.
++LOCAL_HTTP = requests.Session()
++LOCAL_HTTP.trust_env = False
++
++
++def _extra(choice, name):
++    value = getattr(choice, name, None)
++    if value is not None:
++        return value
++    return (getattr(choice, "model_extra", None) or {}).get(name)
++
++
++def _canonical(value) -> str:
++    return json.dumps(value, sort_keys=True, separators=(",", ":"))
++
++
++def _plan_digest(plan) -> str:
++    content = [
++        {k: v for k, v in step.items() if k != "operation_id"}
++        for step in plan
++    ]
++    return hashlib.sha256(_canonical(content).encode()).hexdigest()
++
++
++def _load_plans(directory: Path, repeat: int, requests_count: int) -> dict[str, list[dict]]:
++    path = directory / f"plans-r{repeat}.json"
++    raw = json.loads(path.read_text())
++    if len(raw) != requests_count:
++        raise RuntimeError(f"{path}: {len(raw)} plans, expected {requests_count}")
++    plans = {}
++    for index, plan in enumerate(raw.values()):
++        copied = [
++            {key: value for key, value in step.items() if key != "operation_id"}
++            for step in plan
++        ]
++        plans[f"logical-{index:03d}"] = copied
++    return plans
++
++
++def _request_payload(client, *, rid, logical_id, plan, tokens, mode):
++    context = {
++        "source_system_file": "experiments/prompts/system-01.md",
++        "source_user_file": "experiments/prompts/user-01.md",
++        "runtime_test_plan": plan,
++        "final_after_output_tokens": tokens,
++    }
++    extra = {
++        "rid": rid,
++        "return_token_ids": True,
++        "return_prompt_token_ids": True,
++    }
++    if mode != "A":
++        extra["cognitive_operation"] = {
++            "operation_id": f"{rid}-runtime",
++            "output_type": "CognitiveReasoning",
++            "output_protocol": "CognitiveOutput",
++            "constraint_level": "basic",
++            "max_new_tokens": max(128, tokens),
++            "context": context,
++        }
++    sent_at = time.monotonic()
++    sent_epoch = time.time()
++    response = client.chat.completions.create(
++        model="lfm3",
++        messages=[
++            {"role": "system", "content": ""},
++            {"role": "user", "content": f"independent randomized request {logical_id}"},
++        ],
++        max_tokens=tokens,
++        temperature=0,
++        stream=False,
++        extra_body=extra,
++    )
++    completed_at = time.monotonic()
++    completed_epoch = time.time()
++    choice = response.choices[0]
++    output_ids = list(choice.response_token_ids or [])
++    prompt_ids = list(choice.prompt_token_ids or [])
++    operations = _extra(choice, "cognitive_operation_results") or []
++    expected_ids = [step["operation_id"] for step in plan]
++    observed_ids = [op.get("operation_id") for op in operations]
++    valid = (
++        len(output_ids) == tokens
++        and response.usage is not None
++        and response.usage.completion_tokens == tokens
++        and choice.finish_reason == "length"
++        and (mode == "A" or observed_ids == expected_ids)
++    )
++    if not valid:
++        raise RuntimeError(
++            f"invalid response rid={rid}: finish={choice.finish_reason}, "
++            f"output={len(output_ids)}, observed_ops={len(observed_ids)}, "
++            f"expected_ops={len(expected_ids)}"
++        )
++    return {
++        "rid": rid,
++        "logical_request_id": logical_id,
++        "prompt_token_ids": prompt_ids,
++        "response_token_ids": output_ids,
++        "completion_tokens": response.usage.completion_tokens,
++        "prompt_tokens": response.usage.prompt_tokens,
++        "finish_reason": choice.finish_reason,
++        "started_monotonic": sent_at,
++        "completed_monotonic": completed_at,
++        "started_epoch": sent_epoch,
++        "completed_epoch": completed_epoch,
++        "elapsed_seconds": completed_at - sent_at,
++        "planned_operations": plan if mode != "A" else [],
++        "observed_operations": operations,
++        "operation_ids_match": mode == "A" or observed_ids == expected_ids,
++    }
++
++
++def _run_round(client, *, run_id, condition, repeat_label, plans, seed, tokens, warmup):
++    prepared = []
++    for index, (logical_id, template) in enumerate(plans.items()):
++        rid = f"{run_id}-{condition}-{repeat_label}-q{index:03d}"
++        plan = [
++            {**step, "operation_id": f"{rid}-probe-{op_index}"}
++            for op_index, step in enumerate(template)
++        ]
++        prepared.append((logical_id, rid, plan))
++
++    gate = threading.Event()
++    def request_one(item):
++        gate.wait()
++        return _request_payload(
++            client,
++            rid=item[1],
++            logical_id=item[0],
++            plan=item[2],
++            tokens=tokens,
++            mode=condition,
++        )
++
++    with concurrent.futures.ThreadPoolExecutor(max_workers=len(prepared)) as executor:
++        futures = [executor.submit(request_one, item) for item in prepared]
++        gate.set()
++        results = [future.result(timeout=900) for future in futures]
++    wall_start = min(row["started_epoch"] for row in results)
++    wall_end = max(row["completed_epoch"] for row in results)
++    starts = [row["started_monotonic"] for row in results]
++    ends = [row["completed_monotonic"] for row in results]
++    duration = max(ends) - min(starts)
++    total_outputs = sum(row["completion_tokens"] for row in results)
++    return {
++        "condition": condition,
++        "repeat": repeat_label,
++        "seed": seed,
++        "run_id": run_id,
++        "warmup": warmup,
++        "wall_start_epoch": wall_start,
++        "wall_end_epoch": wall_end,
++        "client_window_seconds": duration,
++        "client_start_monotonic": min(starts),
++        "client_end_monotonic": max(ends),
++        "output_tokens": total_outputs,
++        "effective_output_tps": total_outputs / duration,
++        "request_elapsed_seconds": [row["elapsed_seconds"] for row in results],
++        "request_elapsed_p50_seconds": statistics.median(
++            row["elapsed_seconds"] for row in results
++        ),
++        "request_elapsed_p95_seconds": sorted(
++            row["elapsed_seconds"] for row in results
++        )[int((len(results) - 1) * 0.95 + 0.5)],
++        "tpod_reported": False,
++        "latency_label": "end-to-end response time; first-token time unavailable",
++        "operation_count": sum(len(row["observed_operations"]) for row in results),
++        "plan_digests": {
++            logical_id: _plan_digest(plan)
++            for logical_id, _, plan in prepared
++        },
++        "results": results,
++    }
++
++
++def _server_info(base_url):
++    response = LOCAL_HTTP.get(base_url.rsplit("/v1", 1)[0] + "/server_info", timeout=30)
++    response.raise_for_status()
++    return response.json()
++
++
++def _step_time_delta(before_states, after_states):
++    def collect(states):
++        out = {}
++        for state in states or []:
++            for batch_size, values in state.get("step_time_dict", {}).items():
++                out.setdefault(str(batch_size), []).extend(float(x) for x in values)
++        return out
++
++    before = collect(before_states)
++    after = collect(after_states)
++    delta = {}
++    for batch_size, values in after.items():
++        prior = before.get(batch_size, [])
++        new_values = values[len(prior) :] if values[: len(prior)] == prior else values
++        delta[batch_size] = {
++            "sample_count": len(new_values),
++            "step_seconds_mean": statistics.fmean(new_values) if new_values else None,
++            "step_seconds_p50": statistics.median(new_values) if new_values else None,
++            "step_seconds_samples": new_values,
++        }
++    return delta
++
++
++def _wait_ready(proc, port, log_path, timeout):
++    url = f"http://127.0.0.1:{port}/ready"
++    deadline = time.monotonic() + timeout
++    while time.monotonic() < deadline:
++        code = proc.poll()
++        if code is not None:
++            raise RuntimeError(f"server exited {code}; see {log_path}")
++        try:
++            response = LOCAL_HTTP.get(url, timeout=2)
++            if response.status_code == 200:
++                return
++        except requests.RequestException:
++            pass
++        time.sleep(1)
++    raise TimeoutError(f"server not ready after {timeout}s; see {log_path}")
++
++
++def _stop_server(proc):
++    try:
++        os.killpg(proc.pid, signal.SIGTERM)
++    except ProcessLookupError:
++        pass
++    try:
++        proc.wait(timeout=30)
++    except subprocess.TimeoutExpired:
++        pass
++    deadline = time.monotonic() + 30
++    while time.monotonic() < deadline:
++        try:
++            os.killpg(proc.pid, 0)
++        except ProcessLookupError:
++            return
++        time.sleep(0.25)
++    try:
++        os.killpg(proc.pid, signal.SIGKILL)
++    except ProcessLookupError:
++        return
++    deadline = time.monotonic() + 15
++    while time.monotonic() < deadline:
++        try:
++            os.killpg(proc.pid, 0)
++        except ProcessLookupError:
++            return
++        time.sleep(0.25)
++    raise RuntimeError(f"server process group {proc.pid} did not exit")
++
++
++def _decode_telemetry(log_path: Path, start_epoch: float, end_epoch: float):
++    pattern = re.compile(
++        r"\[(?P<time>\d{4}-\d\d-\d\d \d\d:\d\d:\d\d).*?"
++        r"Decode batch.*?#running-req: (?P<running>\d+).*?"
++        r"cuda graph: (?P<graph>True|False), gen throughput \(token/s\): (?P<tps>[\d.]+)"
++    )
++    rows = []
++    for line in log_path.read_text(errors="replace").splitlines():
++        match = pattern.search(line)
++        if not match:
++            continue
++        timestamp = dt.datetime.strptime(match["time"], "%Y-%m-%d %H:%M:%S").timestamp()
++        if start_epoch <= timestamp <= end_epoch:
++            rows.append({
++                "epoch": timestamp,
++                "running_requests": int(match["running"]),
++                "cuda_graph": match["graph"] == "True",
++                "gen_throughput_tokens_per_second": float(match["tps"]),
++                "raw": line,
++            })
++    return rows
++
++
++def _gpu_is_idle():
++    output = subprocess.check_output(
++        ["nvidia-smi", "--query-gpu=uuid,memory.used", "--format=csv,noheader,nounits"],
++        text=True,
++    )
++    lines = [line.strip() for line in output.splitlines() if line.strip()]
++    matching = [line for line in lines if "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189" in line]
++    if not matching or any(int(line.rsplit(",", 1)[1].strip()) > 32 for line in matching):
++        raise RuntimeError(f"V100 not idle before service start: {output}")
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--output-root", default=str(ROOT / "experiments/E067-v1.0-v100-compat/evidence/dynamic-c32-t8-acceptance"))
++    parser.add_argument("--plans-dir", default=str(DEFAULT_PLANS))
++    parser.add_argument("--requests", type=int, default=32)
++    parser.add_argument("--tokens", type=int, default=256)
++    parser.add_argument("--port", type=int, default=31767)
++    parser.add_argument("--startup-timeout", type=int, default=600)
++    parser.add_argument("--conditions", nargs="+", choices=("A", "B", "C"), default=("A", "B", "C"))
++    parser.add_argument("--repeats", type=int, default=3)
++    args = parser.parse_args()
++    if args.requests != 32 or args.tokens != 256 or args.repeats != 3:
++        parser.error("acceptance contract is fixed at 32 requests × 256 tokens × 3 repeats")
++    experiment_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:10]
++    root = Path(args.output_root) / experiment_id
++    root.mkdir(parents=True, exist_ok=False)
++    plans_dir = Path(args.plans_dir)
++    plans_by_repeat = {
++        repeat: _load_plans(plans_dir, repeat, args.requests)
++        for repeat in range(args.repeats)
++    }
++    for repeat, plans in plans_by_repeat.items():
++        (root / f"plan-templates-r{repeat}.json").write_text(json.dumps(plans, indent=2))
++    summary = {
++        "experiment_id": experiment_id,
++        "baseline_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
++        "config": {
++            "model": "/var/tmp/lfm3", "dtype": "float16", "C": 32, "T": 8,
++            "max_transaction_batch": 8, "max_wait_decode_steps": 16,
++            "page_size": 256, "non_overlap": True, "radix": False,
++            "speculation": False, "artificial_pending_hold_ms": 0,
++            "max_output_tokens": args.tokens, "probe_probability": 1 / 32,
++            "plan_source": str(plans_dir), "plans_reused": True,
++            "single_client_process_concurrency": args.requests,
++            "timing": "from first SDK call to last response; imports, process start, and file writes excluded",
++        },
++        "conditions": {},
++    }
++
++    for condition in args.conditions:
++        condition_id = f"{experiment_id}-{condition}"
++        service_dir = root / f"service-{condition}"
++        service_dir.mkdir()
++        log_path = service_dir / "server.log"
++        evidence_path = service_dir / "transactions.jsonl"
++        with log_path.open("w") as log:
++            env = dict(os.environ)
++            env.update({
++                "E067_PORT": str(args.port),
++                "E067_MAX_RUNNING_REQUESTS": "32",
++                "E067_MAX_MAMBA_CACHE_SIZE": "64",
++                "E067_TRANSACTION_CAPACITY": "8",
++                "E067_MAX_BATCH_SIZE": "8",
++                "E067_MAX_WAIT_STEPS": "16",
++                "SGLANG_E066_HOLD_PENDING_MS": "0",
++                "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY": "1",
++                "SGLANG_E067_LIGHTWEIGHT_EVIDENCE": "1",
++                "SGLANG_RECORD_STEP_TIME": "1",
++                "SGLANG_E066_TX_EVIDENCE_FILE": str(evidence_path),
++                "SGLANG_E068_SCORE_INPUTS_FILE": "/dev/null",
++                "E067_RUN_ID": condition_id,
++            })
++            if condition == "B":
++                env["SGLANG_TEST_MICRO_EXTEND_SAME_STEP"] = "1"
++            else:
++                env.pop("SGLANG_TEST_MICRO_EXTEND_SAME_STEP", None)
++            env.pop("SGLANG_TEST_MICRO_EXTEND_MAX_WAIT_STEPS", None)
++            env.pop("SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE", None)
++            _gpu_is_idle()
++            started = time.monotonic()
++            proc = subprocess.Popen(
++                [str(SERVER)], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
++                start_new_session=True,
++            )
++            client = None
++            try:
++                print(f"[{condition}] service started pid={proc.pid} log={log_path}", flush=True)
++                _wait_ready(proc, args.port, log_path, args.startup_timeout)
++                startup_seconds = time.monotonic() - started
++                print(f"[{condition}] ready after {startup_seconds:.1f}s", flush=True)
++                base_url = f"http://127.0.0.1:{args.port}/v1"
++                info = _server_info(base_url)
++                args_payload = info.get("server_args") or info
++                config_actual = {
++                    key: args_payload.get(key)
++                    for key in (
++                        "max_running_requests", "micro_extend_transaction_capacity",
++                        "max_micro_extend_batch_size", "micro_extend_max_wait_steps",
++                        "max_mamba_cache_size", "page_size", "disable_overlap_schedule",
++                        "disable_radix_cache", "speculative_algorithm",
++                    )
++                }
++                expected = {
++                    "max_running_requests": 32,
++                    "micro_extend_transaction_capacity": 8,
++                    "max_micro_extend_batch_size": 8,
++                    "micro_extend_max_wait_steps": 16,
++                    "max_mamba_cache_size": 64,
++                    "page_size": 256,
++                    "disable_overlap_schedule": True,
++                    "disable_radix_cache": True,
++                }
++                mismatches = {
++                    key: (config_actual.get(key), value)
++                    for key, value in expected.items()
++                    if config_actual.get(key) != value
++                }
++                if mismatches:
++                    raise RuntimeError(f"server config mismatch: {mismatches}; see {log_path}")
++
++                client = OpenAI(
++                    base_url=base_url,
++                    api_key="not-required",
++                    timeout=900,
++                    max_retries=0,
++                    http_client=httpx.Client(trust_env=False, timeout=900),
++                )
++                rounds = []
++                warmup = {}
++                from e067_random_probe_load import make_plan
++                import random
++                warm_rng = random.Random(6732400)
++                warm_plans = {
++                    f"logical-{index:03d}": make_plan(
++                        f"warm-{index}", args.tokens, 1 / 32, warm_rng
++                    )
++                    for index in range(args.requests)
++                }
++                warmup = _run_round(
++                    client,
++                    run_id=experiment_id,
++                    condition=condition,
++                    repeat_label="warmup",
++                    plans=warm_plans,
++                    seed=6732400,
++                    tokens=args.tokens,
++                    warmup=True,
++                )
++                (service_dir / "warmup.json").write_text(json.dumps(warmup, indent=2))
++                print(f"[{condition}] independent warmup complete", flush=True)
++                for repeat in range(args.repeats):
++                    plans = plans_by_repeat[repeat]
++                    before_info = _server_info(base_url)
++                    seed = 6732401 + repeat
++                    result = _run_round(
++                        client,
++                        run_id=experiment_id,
++                        condition=condition,
++                        repeat_label=f"r{repeat}",
++                        plans=plans,
++                        seed=seed,
++                        tokens=args.tokens,
++                        warmup=False,
++                    )
++                    after_info = _server_info(base_url)
++                    result["server_step_time_before"] = before_info.get("internal_states")
++                    result["server_step_time_after"] = after_info.get("internal_states")
++                    result["server_step_time_delta"] = _step_time_delta(
++                        before_info.get("internal_states"),
++                        after_info.get("internal_states"),
++                    )
++                    result_path = service_dir / f"{condition}-r{repeat}.json"
++                    result_path.write_text(json.dumps(result, indent=2))
++                    rounds.append({key: value for key, value in result.items() if key != "results"})
++                    print(json.dumps({
++                        "condition": condition,
++                        "repeat": repeat,
++                        "effective_output_tps": result["effective_output_tps"],
++                        "output_tokens": result["output_tokens"],
++                        "operation_count": result["operation_count"],
++                        "request_elapsed_p50_s": result["request_elapsed_p50_seconds"],
++                        "raw": str(result_path),
++                    }), flush=True)
++                # Let the native metrics reporter flush the final stable Decode window.
++                time.sleep(2)
++                _server_info(base_url)
++                idle_metrics = LOCAL_HTTP.get(
++                    base_url.rsplit("/v1", 1)[0] + "/metrics", timeout=30
++                )
++                idle_metrics.raise_for_status()
++                (service_dir / "idle-metrics.prom").write_text(idle_metrics.text)
++                _stop_server(proc)
++                proc = None
++                telemetry = []
++                for result in rounds:
++                    telemetry.append(_decode_telemetry(
++                        log_path,
++                        result["wall_start_epoch"],
++                        result["wall_end_epoch"],
++                    ))
++                for result, lines in zip(rounds, telemetry):
++                    stable = [
++                        row for row in lines
++                        if row["epoch"] >= result["wall_start_epoch"] + 10
++                        and row["epoch"] <= result["wall_end_epoch"] - 5
++                    ]
++                    result["native_decode_telemetry"] = {
++                        "all_decode_log_rows": len(lines),
++                        "stable_decode_log_rows": len(stable),
++                        "stable_gen_throughput_median": statistics.median(
++                            row["gen_throughput_tokens_per_second"] for row in stable
++                        ) if stable else None,
++                        "stable_running_requests_mean": statistics.fmean(
++                            row["running_requests"] for row in stable
++                        ) if stable else None,
++                        "stable_cuda_graph_hit_rate": statistics.fmean(
++                            float(row["cuda_graph"]) for row in stable
++                        ) if stable else None,
++                        "decode_step_log_samples": stable,
++                    }
++                (service_dir / "condition-summary.json").write_text(json.dumps({
++                    "condition": condition,
++                    "service_run_id": condition_id,
++                    "startup_seconds_excluded": startup_seconds,
++                    "actual_server_config": config_actual,
++                    "warmup": {key: value for key, value in warmup.items() if key != "results"},
++                    "repeats": rounds,
++                    "scheduler_ledger": str(evidence_path),
++                    "server_log": str(log_path),
++                }, indent=2))
++                summary["conditions"][condition] = rounds
++            except BaseException as exc:
++                (service_dir / "invalid.json").write_text(json.dumps({
++                    "condition": condition,
++                    "error": f"{type(exc).__name__}: {exc}",
++                    "server_log": str(log_path),
++                    "ledger": str(evidence_path),
++                }, indent=2))
++                raise
++            finally:
++                if proc is not None:
++                    _stop_server(proc)
++                _gpu_is_idle()
++                if client is not None:
++                    client.close()
++
++    for condition, repeats in summary["conditions"].items():
++        if len(repeats) != 3 or any(row["output_tokens"] != 32 * 256 for row in repeats):
++            raise RuntimeError(f"invalid measured rounds for {condition}")
++    digest_sets = {
++        condition: [row["plan_digests"] for row in repeats]
++        for condition, repeats in summary["conditions"].items()
++    }
++    reference = digest_sets[args.conditions[0]]
++    if any(value != reference for value in digest_sets.values()):
++        raise RuntimeError("A/B/C logical plans differ; full experiment marked invalid")
++    summary["plan_digest_identity_verified"] = True
++    summary["valid"] = True
++    summary_path = root / "experiment-summary.json"
++    summary_path.write_text(json.dumps(summary, indent=2))
++    print(json.dumps({"experiment_id": experiment_id, "valid": True, "summary": str(summary_path)}, indent=2))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/experiments/E067-v1.0-v100-compat/tools/e067_historical_sample_oracle.py b/experiments/E067-v1.0-v100-compat/tools/e067_historical_sample_oracle.py
+new file mode 100644
+index 0000000000..16bf29b5f0
+--- /dev/null
++++ b/experiments/E067-v1.0-v100-compat/tools/e067_historical_sample_oracle.py
+@@ -0,0 +1,92 @@
++#!/usr/bin/env python3
++"""Recompute the two architect-identified archived B/C samples independently."""
++from __future__ import annotations
++
++import json
++import math
++import sys
++from pathlib import Path
++
++import torch
++
++ROOT = Path(__file__).resolve().parents[3]
++EVIDENCE = ROOT / "experiments/E067-v1.0-v100-compat/evidence/dynamic-ab-c32-t8-2026-12-15"
++sys.path.insert(0, str(ROOT / "experiments/E068-e066-v1-migration/tools"))
++
++
++def main() -> int:
++    from e068_teacher_forcing import load_runner, teacher_force
++
++    samples = [
++        ("e067-rand-6732401-000", "e067-rand-6732401-000-probe-1", 61),
++        ("e067-rand-6732401-003", "e067-rand-6732401-003-probe-9", 225),
++    ]
++    rows = []
++    runner = config = None
++    try:
++        runner, config = load_runner(29877)
++        cache = {}
++        for rid, operation_id, after_tokens in samples:
++            condition_data = {}
++            reference_sequence = None
++            for condition in ("B", "C"):
++                path = EVIDENCE / f"{condition}-r0/requests/{rid}.json"
++                data = json.loads(path.read_text())
++                if len(data["response_token_ids"]) != 256:
++                    raise RuntimeError(f"{path}: response token count changed")
++                plan = data["runtime_test_plan"]
++                step = next((x for x in plan if x.get("operation_id") == operation_id), None)
++                if step is None or int(step["after_output_tokens"]) != after_tokens:
++                    raise RuntimeError(f"{path}: missing/mismatched {operation_id}")
++                sequence = (
++                    [int(x) for x in data["prompt_token_ids"]]
++                    + [int(x) for x in data["response_token_ids"][:after_tokens]]
++                    + [int(x) for x in step["token_ids"]]
++                )
++                if reference_sequence is not None and sequence != reference_sequence:
++                    raise RuntimeError(f"B/C history or Probe input mismatch for {rid}")
++                reference_sequence = sequence
++                if tuple(sequence) not in cache:
++                    cache[tuple(sequence)] = teacher_force(
++                        runner, config, sequence, rid=f"e067-archive-oracle-{len(cache)}",
++                        chunk_size=256,
++                    )
++                oracle = cache[tuple(sequence)].log_probs[0]
++                op_result = next(
++                    x for x in data["cognitive_operation_results"]
++                    if x["operation_id"] == operation_id
++                )
++                candidate_ids = [int(x) for x in step["candidate_token_ids"]]
++                oracle_scores = [float(oracle[token]) for token in candidate_ids]
++                observed_scores = [float(x) for x in op_result["result"]]
++                if len(observed_scores) != len(oracle_scores):
++                    raise RuntimeError(f"score count mismatch for {condition}/{operation_id}")
++                deltas = [abs(a - b) for a, b in zip(observed_scores, oracle_scores)]
++                condition_data[condition] = {
++                    "archived_scores": observed_scores,
++                    "independent_oracle_scores": oracle_scores,
++                    "candidate_token_ids": candidate_ids,
++                    "absolute_deltas": deltas,
++                    "pass_0_02": all(math.isfinite(d) and d <= 0.02 for d in deltas),
++                }
++            rows.append({"rid": rid, "operation_id": operation_id,
++                         "after_output_tokens": after_tokens,
++                         "oracle_input_token_ids": reference_sequence,
++                         "conditions": condition_data})
++    finally:
++        if runner is not None:
++            runner.token_to_kv_pool_allocator = None
++            runner.req_to_token_pool = None
++            runner.model = None
++            del runner
++        if torch.distributed.is_initialized():
++            torch.distributed.destroy_process_group()
++    output = ROOT / "experiments/E067-v1.0-v100-compat/evidence/e067-historical-sample-oracle.json"
++    output.write_text(json.dumps({"source_scope": "historical diagnostic samples only; archived performance runs remain invalid",
++                                  "tolerance": 0.02, "rows": rows}, indent=2))
++    print(output.read_text())
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/experiments/E067-v1.0-v100-compat/tools/e067_plain_decode_client.py b/experiments/E067-v1.0-v100-compat/tools/e067_plain_decode_client.py
+index 229f727fc8..50f76629f1 100644
+--- a/experiments/E067-v1.0-v100-compat/tools/e067_plain_decode_client.py
++++ b/experiments/E067-v1.0-v100-compat/tools/e067_plain_decode_client.py
+@@ -2,7 +2,7 @@
+ import argparse, json, time
+ from pathlib import Path
+ from openai import OpenAI
+-p=argparse.ArgumentParser(); p.add_argument('--base-url',required=True); p.add_argument('--tokens',type=int,required=True); p.add_argument('--timeout',type=float,default=300); p.add_argument('--output',required=True); a=p.parse_args()
+-t=time.perf_counter(); response=OpenAI(base_url=a.base_url,api_key='not-required',timeout=a.timeout,max_retries=0).chat.completions.create(model='lfm3',messages=[{'role':'system','content':''},{'role':'user','content':'x'}],max_tokens=a.tokens,temperature=0,extra_body={'return_token_ids':True,'return_prompt_token_ids':True}); elapsed=time.perf_counter()-t
++p=argparse.ArgumentParser(); p.add_argument('--base-url',required=True); p.add_argument('--tokens',type=int,required=True); p.add_argument('--timeout',type=float,default=300); p.add_argument('--output',required=True); p.add_argument('--rid'); p.add_argument('--user-text',default='x'); a=p.parse_args()
++t=time.perf_counter(); response=OpenAI(base_url=a.base_url,api_key='not-required',timeout=a.timeout,max_retries=0).chat.completions.create(model='lfm3',messages=[{'role':'system','content':''},{'role':'user','content':a.user_text}],max_tokens=a.tokens,temperature=0,extra_body={'return_token_ids':True,'return_prompt_token_ids':True,**({'rid':a.rid} if a.rid else {})}); elapsed=time.perf_counter()-t
+ choice=response.choices[0]; ids=list(choice.response_token_ids or []); payload={'elapsed_s':elapsed,'finish_reason':choice.finish_reason,'response_token_ids':ids,'usage':response.usage.model_dump() if response.usage else None}; Path(a.output).write_text(json.dumps(payload)); print(json.dumps(payload))
+ if choice.finish_reason!='length' or len(ids)!=a.tokens: raise SystemExit('incomplete response')
+diff --git a/experiments/E067-v1.0-v100-compat/tools/e067_random_probe_analyze.py b/experiments/E067-v1.0-v100-compat/tools/e067_random_probe_analyze.py
+new file mode 100644
+index 0000000000..7dae510cda
+--- /dev/null
++++ b/experiments/E067-v1.0-v100-compat/tools/e067_random_probe_analyze.py
+@@ -0,0 +1,66 @@
++#!/usr/bin/env python3
++"""Summarize per-operation dispatch, wait and latency telemetry from E067 runs."""
++from __future__ import annotations
++
++import argparse
++import json
++import statistics
++from collections import Counter
++from pathlib import Path
++
++
++def percentile(values, q):
++    if not values:
++        return None
++    ordered = sorted(values)
++    index = max(0, min(len(ordered) - 1, int((len(ordered) - 1) * q + 0.5)))
++    return ordered[index]
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--transactions", required=True)
++    parser.add_argument("--load-report", required=True)
++    parser.add_argument("--output", required=True)
++    args = parser.parse_args()
++    load = json.loads(Path(args.load_report).read_text())
++    allowed = {r["rid"] for r in load["results"]}
++    by_operation = {}
++    for line in Path(args.transactions).read_text().splitlines():
++        if not line.strip():
++            continue
++        row = json.loads(line)
++        if row.get("rid") not in allowed or row.get("decision") != "pending":
++            continue
++        by_operation.setdefault((row["rid"], row["operation_id"]), row)
++    rows = list(by_operation.values())
++    sizes = Counter(int(r.get("execution_batch_size", 1)) for r in rows)
++    reasons = Counter(r.get("ready_dispatch_reason", "immediate") for r in rows)
++    waits = [int(r.get("ready_wait_decode_steps", 0)) for r in rows]
++    e2e = [float(r["probe_end_to_end_ms"]) for r in rows if r.get("probe_end_to_end_ms") is not None]
++    required = sum(r["planned_probes"] for r in load["results"])
++    report = {
++        "load": load,
++        "observed_operations": len(rows),
++        "planned_operations": required,
++        "operation_coverage_complete": len(rows) == required,
++        "transaction_batch_size_distribution": dict(sorted(sizes.items())),
++        "dispatch_reason_distribution": dict(sorted(reasons.items())),
++        "wait_decode_steps": {"mean": statistics.fmean(waits) if waits else None,
++                               "p50": percentile(waits, .50), "p95": percentile(waits, .95),
++                               "max": max(waits, default=None)},
++        "probe_end_to_end_latency_ms": {"p50": percentile(e2e, .50),
++                                          "p95": percentile(e2e, .95),
++                                          "max": max(e2e, default=None)},
++        "full_batch_rate": sum(1 for r in rows if int(r.get("execution_batch_size", 1)) >= 8) / len(rows) if rows else None,
++        "timeout_rate": sum(1 for r in rows if r.get("ready_dispatch_reason") == "timeout") / len(rows) if rows else None,
++        "early_or_idle_rate": sum(1 for r in rows if r.get("ready_dispatch_reason") in {"idle", "same_step"}) / len(rows) if rows else None,
++    }
++    if len(rows) != required:
++        raise RuntimeError(f"transaction telemetry coverage {len(rows)}/{required}")
++    Path(args.output).write_text(json.dumps(report, indent=2))
++    print(json.dumps(report, indent=2))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/experiments/E067-v1.0-v100-compat/tools/e067_random_probe_load.py b/experiments/E067-v1.0-v100-compat/tools/e067_random_probe_load.py
+new file mode 100644
+index 0000000000..3a5ec61102
+--- /dev/null
++++ b/experiments/E067-v1.0-v100-compat/tools/e067_random_probe_load.py
+@@ -0,0 +1,128 @@
++#!/usr/bin/env python3
++"""Run independently randomized cognitive Probe plans against an E067 server."""
++from __future__ import annotations
++
++import argparse
++import json
++import random
++import subprocess
++import time
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[3]
++SDK = ROOT / "experiments/E068-e066-v1-migration/tools/run_e068_sdk.py"
++RUN_ISOLATED = ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"
++
++
++def make_plan(rid: str, tokens: int, probability: float, rng: random.Random):
++    # A trigger at exactly the generation limit cannot reach a subsequent
++    # Decode boundary, so sample only boundaries with an executable next step.
++    due = [index for index in range(1, tokens) if rng.random() < probability]
++    if not due:
++        due.append(rng.randint(1, max(1, tokens - 1)))
++    return [
++        {
++            "after_output_tokens": boundary,
++            "mode": "transient_probe",
++            "token_ids": [101 + i % 100],
++            "candidate_token_ids": [1001 + 2 * i, 1002 + 2 * i],
++            "operation_id": f"{rid}-probe-{i}",
++        }
++        for i, boundary in enumerate(due)
++    ]
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--base-url", required=True)
++    parser.add_argument("--output-dir", required=True)
++    parser.add_argument("--requests", type=int, default=16)
++    parser.add_argument("--tokens", type=int, default=256)
++    parser.add_argument("--probe-probability", type=float, default=1 / 32)
++    parser.add_argument("--seed", type=int, default=20261214)
++    parser.add_argument("--timeout", type=int, default=900)
++    parser.add_argument("--client-start-gap-ms", type=float, default=0.0)
++    parser.add_argument("--plans-file", help="Replay exact per-request randomized plans from a prior run")
++    args = parser.parse_args()
++    if args.requests < 1 or args.tokens < 1 or not 0 < args.probe_probability <= 1:
++        parser.error("requests/tokens must be positive and probability in (0, 1]")
++
++    out = Path(args.output_dir)
++    out.mkdir(parents=True, exist_ok=True)
++    rng = random.Random(args.seed)
++    processes = []
++    plans = {}
++    if args.plans_file:
++        source_plans = json.loads(Path(args.plans_file).read_text())
++        if len(source_plans) != args.requests:
++            parser.error(f"plans file contains {len(source_plans)} requests, expected {args.requests}")
++        for index, source_plan in enumerate(source_plans.values()):
++            rid = f"e067-rand-{args.seed}-{index:03d}"
++            plans[rid] = [dict(step, operation_id=f"{rid}-probe-{i}") for i, step in enumerate(source_plan)]
++    start = time.monotonic()
++    for i in range(args.requests):
++        rid = f"e067-rand-{args.seed}-{i:03d}"
++        plan = plans.get(rid)
++        if plan is None:
++            plan = make_plan(rid, args.tokens, args.probe_probability, rng)
++            plans[rid] = plan
++        cmd = [
++            str(RUN_ISOLATED), str(SDK), "--base-url", args.base_url,
++            "--timeout", str(args.timeout), "--output", str(out / f"{rid}.json"),
++            "--scenario", "success", "--plan-json", json.dumps(plan),
++            "--max-tokens", str(args.tokens), "--final-after-output-tokens", str(args.tokens),
++            "--minimal-prompt", "--user-text", f"independent randomized request {i}",
++            "--rid", rid,
++        ]
++        log = (out / f"{rid}.log").open("w")
++        launched_at = time.time()
++        processes.append((rid, subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT), log, launched_at))
++        if args.client_start_gap_ms > 0:
++            time.sleep(args.client_start_gap_ms / 1000.0)
++
++    results = []
++    for rid, proc, log, launched_at in processes:
++        code = proc.wait(timeout=args.timeout + 60)
++        log.close()
++        path = out / f"{rid}.json"
++        elapsed_seconds = max(0.0, path.stat().st_mtime - launched_at) if path.exists() else None
++        if code != 0 or not path.exists():
++            raise RuntimeError(f"request {rid} failed with exit={code}; inspect {out / f'{rid}.log'}")
++        result = json.loads(path.read_text())
++        ops = result.get("cognitive_operation_results") or []
++        expected = [step["operation_id"] for step in plans[rid]]
++        observed = [op.get("operation_id") for op in ops]
++        matching = len(observed) == len(expected) and set(observed) == set(expected)
++        results.append({"rid": rid, "output_tokens": result.get("usage", {}).get("completion_tokens"),
++                        "elapsed_seconds": elapsed_seconds,
++                        "planned_probes": len(expected), "observed_probes": len(ops),
++                        "finish_reason": result.get("finish_reason"), "operation_ids_match": matching,
++                        "observed_operation_ids": observed, "expected_operation_ids": expected,
++                        "error": result.get("error")})
++
++    report = {"seed": args.seed, "requests": args.requests, "tokens_per_request": args.tokens,
++              "probe_probability_per_output_token": args.probe_probability,
++              "planned_average_gap_tokens": 1 / args.probe_probability,
++              "duration_seconds": time.monotonic() - start,
++              "planned_probe_count": sum(map(len, plans.values())), "results": results,
++              "effective_output_tokens_per_second": (
++                  sum(r.get("output_tokens") or 0 for r in results)
++                  / max(time.monotonic() - start, 1e-9)
++              ),
++              "request_latency_seconds": {
++                  "p50": sorted(r["elapsed_seconds"] for r in results if r["elapsed_seconds"] is not None)[len(results) // 2]
++                  if results else None,
++                  "p95": sorted(r["elapsed_seconds"] for r in results if r["elapsed_seconds"] is not None)[min(len(results) - 1, int((len(results) - 1) * 0.95 + 0.5))]
++                  if results else None,
++              },
++              "operation_identity_complete": all(r["operation_ids_match"] for r in results),
++              "plan_file": str(out / "plans.json")}
++    (out / "plans.json").write_text(json.dumps(plans, indent=2))
++    (out / "load-report.json").write_text(json.dumps(report, indent=2))
++    print(json.dumps(report, indent=2))
++    if not report["operation_identity_complete"]:
++        raise SystemExit("one or more output results did not contain every planned operation identity")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/experiments/E067-v1.0-v100-compat/tools/e067_remediation_abort_check.py b/experiments/E067-v1.0-v100-compat/tools/e067_remediation_abort_check.py
+index e5dff8ffd6..c0ec5cbc26 100644
+--- a/experiments/E067-v1.0-v100-compat/tools/e067_remediation_abort_check.py
++++ b/experiments/E067-v1.0-v100-compat/tools/e067_remediation_abort_check.py
+@@ -38,12 +38,13 @@ def main() -> int:
+     args = p.parse_args()
+     out = Path(args.output_dir)
+     out.mkdir(parents=True, exist_ok=True)
++    run_id = out.name
+     decode_dir = Path(args.decode_dir)
+     decode_dir.mkdir(parents=True, exist_ok=True)
+     target = Path(args.targets)
+     arm = Path(args.arm)
+-    rids = ["e067-final-abort-rid1", "e067-final-abort-rid2"]
+-    operations = ["abort-probe-rid1", "abort-probe-rid2"]
++    rids = [f"{run_id}-abort-rid{i}" for i in (1, 2)]
++    operations = [f"{rid}-probe" for rid in rids]
+     for name in ("barrier",):
+         (out / name).unlink(missing_ok=True)
+     barrier = out / "submit.barrier"
+diff --git a/experiments/E067-v1.0-v100-compat/tools/e067_run_four_ops_batch.py b/experiments/E067-v1.0-v100-compat/tools/e067_run_four_ops_batch.py
+index 429a6bc4e3..f21f654809 100644
+--- a/experiments/E067-v1.0-v100-compat/tools/e067_run_four_ops_batch.py
++++ b/experiments/E067-v1.0-v100-compat/tools/e067_run_four_ops_batch.py
+@@ -88,7 +88,19 @@ for i in (1, 2):
+     else:
+         rid_plan = [dict(step) for step in PLANS[i]]
+     abort_args = ("--abort-after-pending",) if plan_mode == "batch_abort" and i == int(os.environ.get("E067_FAIL_RID", "1")) else ()
+-    procs.append(start(i, plan=rid_plan, final_tokens=final_tokens, max_tokens=max_tokens, extra_args=abort_args))
++    is_injected_failure = (
++        plan_mode == "batch_failure"
++        and i == int(os.environ.get("E067_FAIL_RID", "1"))
++    )
++    failure_args = ("--failure-point", "score_readout") if is_injected_failure else ()
++    procs.append(start(
++        i,
++        plan=rid_plan,
++        final_tokens=final_tokens,
++        max_tokens=max_tokens,
++        scenario="failure" if is_injected_failure else "success",
++        extra_args=(*failure_args, *abort_args),
++    ))
+ deadline = time.monotonic() + 120
+ ready_files = [OUTPUT / f"rid{i}.ready" for i in (1, 2)]
+ while time.monotonic() < deadline and not all(p.exists() for p in ready_files):
+diff --git a/experiments/E067-v1.0-v100-compat/tools/restore_e067_env.sh b/experiments/E067-v1.0-v100-compat/tools/restore_e067_env.sh
+new file mode 100755
+index 0000000000..b4a3e56e61
+--- /dev/null
++++ b/experiments/E067-v1.0-v100-compat/tools/restore_e067_env.sh
+@@ -0,0 +1,64 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
++TOOLS="$ROOT/experiments/M01-v100-v100-compat/tools"
++ENV_DIR="${E067_ENV_DIR:-/data/t011/venv/e067-py312}"
++BASE=/data/t011/venv/sglang/lib/python3.12/site-packages
++FLASHINFER_WHEEL=/data/t011/wheels/flashinfer_python-0.6.12-py3-none-any.whl
++
++test -d "$BASE/torch" || { echo "Missing shared Torch base: $BASE" >&2; exit 2; }
++test -f "$FLASHINFER_WHEEL" || { echo "Missing retained FlashInfer wheel: $FLASHINFER_WHEEL" >&2; exit 2; }
++if [[ ! -x "$ENV_DIR/bin/python" ]]; then
++  mkdir -p "$(dirname "$ENV_DIR")"
++  python3 -m venv --system-site-packages "$ENV_DIR"
++fi
++
++"$ENV_DIR/bin/python" -m pip install --no-cache-dir --no-deps \
++  'transformers==5.19.0' \
++  'tokenizers==0.23.2' \
++  'xgrammar==0.2.7' \
++  'huggingface-hub==1.33.0' \
++  "$FLASHINFER_WHEEL" \
++  'flashinfer-cubin==0.6.12' \
++  'cuda-python==12.8.0' \
++  'cuda-bindings==12.8.0' \
++  'cuda-tile==1.8.1'
++
++E067_PYTHON="$ENV_DIR/bin/python" "$TOOLS/run_isolated.sh" - <<'PY'
++import importlib
++import importlib.metadata as metadata
++from pathlib import Path
++
++import sglang
++import sgl_kernel
++import torch
++import triton
++
++expected = {
++    "transformers": "5.19.0",
++    "tokenizers": "0.23.2",
++    "xgrammar": "0.2.7",
++    "huggingface-hub": "1.33.0",
++    "flashinfer-python": "0.6.12",
++    "flashinfer-cubin": "0.6.12",
++    "cuda-python": "12.8.0",
++    "cuda-bindings": "12.8.0",
++    "cuda-tile": "1.8.1",
++}
++for name, version in expected.items():
++    actual = metadata.version(name)
++    if actual != version:
++        raise SystemExit(f"{name}: expected {version}, got {actual}")
++for module in ("transformers", "tokenizers", "xgrammar", "flashinfer", "cuda.bindings", "cuda.tile", "flashinfer.comm"):
++    importlib.import_module(module)
++if torch.__version__ != "2.9.1+cu128" or torch.version.cuda != "12.8":
++    raise SystemExit(f"unexpected Torch build: {torch.__version__}, CUDA {torch.version.cuda}")
++if triton.__version__ != "3.5.1" or metadata.version("sglang-kernel") != "0.4.3":
++    raise SystemExit("shared Triton/SM70 sglang-kernel versions do not match the E067 stack")
++if not str(Path(sglang.__file__).resolve()).startswith(str(Path.cwd() / "python")):
++    raise SystemExit(f"SGLang did not import from the current worktree: {sglang.__file__}")
++if not torch.cuda.is_available() or torch.cuda.get_device_capability() != (7, 0):
++    raise SystemExit("the selected V100 CUDA device is not available as SM70")
++print("E067 isolated environment import and V100 identity: PASS")
++PY
+diff --git a/experiments/E067-v1.0-v100-compat/tools/run_paged_server.sh b/experiments/E067-v1.0-v100-compat/tools/run_paged_server.sh
+index cbb062deaf..ce0f4ec646 100755
+--- a/experiments/E067-v1.0-v100-compat/tools/run_paged_server.sh
++++ b/experiments/E067-v1.0-v100-compat/tools/run_paged_server.sh
+@@ -5,32 +5,38 @@ M01="$ROOT/experiments/M01-v100-v100-compat"
+ PORT="${E067_PORT:-31767}"
+ EVIDENCE="${SGLANG_E066_TX_EVIDENCE_FILE:-/var/tmp/e067-paged-tx-evidence.jsonl}"
+ export SGLANG_E066_TX_EVIDENCE_FILE="$EVIDENCE"
+-export SGLANG_E066_HOLD_PENDING_MS="${SGLANG_E066_HOLD_PENDING_MS:-5000}"
+-export SGLANG_E068_SCORE_INPUTS_FILE="${SGLANG_E068_SCORE_INPUTS_FILE:-/var/tmp/e067-paged-score-inputs.jsonl}"
+-export E067_BATCH_FORWARD_ARM_FILE="${E067_BATCH_FORWARD_ARM_FILE:-/var/tmp/e067-arm}"
+-export E067_BATCH_FORWARD_CAPTURE_FILE="${E067_BATCH_FORWARD_CAPTURE_FILE:-/var/tmp/e067-batch-forward.jsonl}"
+-export E067_BATCH_FORWARD_TARGET_RIDS_FILE="${E067_BATCH_FORWARD_TARGET_RIDS_FILE:-/var/tmp/e067-batch-target-rids.txt}"
+-export E067_BATCH_DECODE_CAPTURE_DIR="${E067_BATCH_DECODE_CAPTURE_DIR:-/var/tmp/e067-batch-decodes}"
++export SGLANG_E066_HOLD_PENDING_MS="${SGLANG_E066_HOLD_PENDING_MS:-0}"
+ export SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE="${SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE:-0}"
+-export E067_BATCH_FORWARD_ARM_FILE="${E067_BATCH_FORWARD_ARM_FILE}"
+-export E067_BATCH_FORWARD_CAPTURE_FILE="${E067_BATCH_FORWARD_CAPTURE_FILE}"
+-export E067_BATCH_FORWARD_TARGET_RIDS_FILE="${E067_BATCH_FORWARD_TARGET_RIDS_FILE}"
+-export E067_BATCH_DECODE_CAPTURE_DIR="${E067_BATCH_DECODE_CAPTURE_DIR}"
++if [[ "${SGLANG_E067_LIGHTWEIGHT_EVIDENCE:-0}" == "1" ]]; then
++  export SGLANG_E068_SCORE_INPUTS_FILE=/dev/null
++  unset E067_BATCH_FORWARD_ARM_FILE E067_BATCH_FORWARD_CAPTURE_FILE
++  unset E067_BATCH_FORWARD_TARGET_RIDS_FILE E067_BATCH_DECODE_CAPTURE_DIR
++  unset M01_SESSION_BOUNDARY_PROBE_DIR
++else
++  export SGLANG_E068_SCORE_INPUTS_FILE="${SGLANG_E068_SCORE_INPUTS_FILE:-/var/tmp/e067-paged-score-inputs.jsonl}"
++  export E067_BATCH_FORWARD_ARM_FILE="${E067_BATCH_FORWARD_ARM_FILE:-/var/tmp/e067-arm}"
++  export E067_BATCH_FORWARD_CAPTURE_FILE="${E067_BATCH_FORWARD_CAPTURE_FILE:-/var/tmp/e067-batch-forward.jsonl}"
++  export E067_BATCH_FORWARD_TARGET_RIDS_FILE="${E067_BATCH_FORWARD_TARGET_RIDS_FILE:-/var/tmp/e067-batch-target-rids.txt}"
++  export E067_BATCH_DECODE_CAPTURE_DIR="${E067_BATCH_DECODE_CAPTURE_DIR:-/var/tmp/e067-batch-decodes}"
++  export M01_SESSION_BOUNDARY_PROBE_DIR="$(dirname "$0")/batch_forward_observer"
++  export PYTHONPATH="$M01_SESSION_BOUNDARY_PROBE_DIR:${PYTHONPATH:-}"
++fi
+ export SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK=1
+ export SGLANG_SKIP_FLASHINFER_VERSION_CHECK=1
+ export SGLANG_ENABLE_RUNNING_REQS_CHECK=1
+ export SGLANG_ENABLE_TREE_CACHE_SANITY_CHECK=1
+ export SGLANG_CHECK_KV_PAGE_INVARIANTS=1
+ export SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY="${SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY:-1}"
+-export M01_SESSION_BOUNDARY_PROBE_DIR="$(dirname "$0")/batch_forward_observer"
+-export PYTHONPATH="$M01_SESSION_BOUNDARY_PROBE_DIR:${PYTHONPATH:-}"
+ exec "$M01/tools/run_isolated.sh" -m sglang.launch_server \
+   --model-path /var/tmp/lfm3 --trust-remote-code \
+   --dtype float16 --attention-backend triton --sampling-backend pytorch \
+   --host 127.0.0.1 --port "$PORT" \
+-  --mem-fraction-static 0.82 --max-running-requests "${E067_MAX_RUNNING_REQUESTS:-2}" \
++  --mem-fraction-static 0.82 --max-running-requests "${E067_MAX_RUNNING_REQUESTS:-32}" \
+   --page-size 256 --context-length 36864 \
+   --disable-overlap-schedule --disable-radix-cache \
+-  --max-mamba-cache-size "${E067_MAX_MAMBA_CACHE_SIZE:-4}" \
++  --max-mamba-cache-size "${E067_MAX_MAMBA_CACHE_SIZE:-64}" \
++  --micro-extend-transaction-capacity "${E067_TRANSACTION_CAPACITY:-8}" \
++  --max-micro-extend-batch-size "${E067_MAX_BATCH_SIZE:-8}" \
++  --micro-extend-max-wait-steps "${E067_MAX_WAIT_STEPS:-16}" \
+   --enable-metrics --return-output-ids --return-input-ids \
+   --admin-api-key m01-local-profiler
+diff --git a/experiments/M01-v100-v100-compat/tools/cache_trace/run_observed.sh b/experiments/M01-v100-v100-compat/tools/cache_trace/run_observed.sh
+index 0baefbd61e..9e0361b613 100755
+--- a/experiments/M01-v100-v100-compat/tools/cache_trace/run_observed.sh
++++ b/experiments/M01-v100-v100-compat/tools/cache_trace/run_observed.sh
+@@ -1,16 +1,8 @@
+ #!/usr/bin/env bash
+ set -euo pipefail
+-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+-ENV=/var/tmp/e067-venv/py312
+-BASE=/data/t011/venv/sglang/lib/python3.12/site-packages
+-POC_ENV="$ENV/lib/python3.12/site-packages"
+-OVERLAY=/var/tmp/e067-v29-overlay
+-CUDA="$BASE/nvidia"
+-export CUDA_HOME=/data/t011/toolkit/cuda-12.8.1
+-export CUDACXX="$CUDA_HOME/bin/nvcc"
+-export PATH="$CUDA_HOME/bin:$PATH"
+-export LD_LIBRARY_PATH="$CUDA/cuda_runtime/lib:$CUDA/cublas/lib:$CUDA/cuda_nvrtc/lib:$CUDA/cufft/lib:$CUDA/cusolver/lib:$CUDA/cusparse/lib:$CUDA/cuda_cupti/lib:$CUDA/curand/lib:$CUDA/nvtx/lib:$CUDA/nvjitlink/lib:$POC_ENV/nvidia/nccl/lib:$POC_ENV/nvidia/cudnn/lib:$POC_ENV/nvidia/cusparselt/lib:$POC_ENV/nvidia/nvshmem/lib"
+-export PYTHONPATH="$ROOT/tools/cache_trace:$ROOT/source/python:$OVERLAY:$BASE:$POC_ENV"
++ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
++TOOLS="$ROOT/experiments/M01-v100-v100-compat/tools"
++export PYTHONPATH="$(dirname "$0"):${PYTHONPATH:-}"
+ export M01_CACHE_TRACE=1
+-export M01_CACHE_TRACE_FILE="${M01_CACHE_TRACE_FILE:-$ROOT/evidence/m01-cache-tree-trace.jsonl}"
+-exec "$ENV/bin/python" "$@"
++export M01_CACHE_TRACE_FILE="${M01_CACHE_TRACE_FILE:-$ROOT/experiments/M01-v100-v100-compat/evidence/m01-cache-tree-trace.jsonl}"
++exec "$TOOLS/run_isolated.sh" "$@"
+diff --git a/experiments/M01-v100-v100-compat/tools/run_isolated.sh b/experiments/M01-v100-v100-compat/tools/run_isolated.sh
+index ff07cb258f..68ee92adfa 100755
+--- a/experiments/M01-v100-v100-compat/tools/run_isolated.sh
++++ b/experiments/M01-v100-v100-compat/tools/run_isolated.sh
+@@ -1,21 +1,24 @@
+ #!/usr/bin/env bash
+ set -euo pipefail
+ ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+-ENV=/var/tmp/e067-venv/py312 # Existing validated environment; retained by identity
++ENV="${E067_PYTHON:-/data/t011/venv/e067-py312/bin/python}"
++POC_ENV="$(cd "$(dirname "$ENV")/../lib/python3.12/site-packages" && pwd)"
+ BASE=/data/t011/venv/sglang/lib/python3.12/site-packages
+-POC_ENV="$ENV/lib/python3.12/site-packages"
+-OVERLAY=/var/tmp/e067-v29-overlay # Existing validated overlay; retained by identity
+ CUDA="$BASE/nvidia"
+ export CUDA_HOME=/data/t011/toolkit/cuda-12.8.1
+ export CUDACXX="$CUDA_HOME/bin/nvcc"
+ export PATH="$CUDA_HOME/bin:$PATH"
+-export LD_LIBRARY_PATH="$CUDA/cuda_runtime/lib:$CUDA/cublas/lib:$CUDA/cuda_nvrtc/lib:$CUDA/cufft/lib:$CUDA/cusolver/lib:$CUDA/cusparse/lib:$CUDA/cuda_cupti/lib:$CUDA/curand/lib:$CUDA/nvtx/lib:$CUDA/nvjitlink/lib:$POC_ENV/nvidia/nccl/lib:$POC_ENV/nvidia/cudnn/lib:$POC_ENV/nvidia/cusparselt/lib:$POC_ENV/nvidia/nvshmem/lib"
++export LD_LIBRARY_PATH="$CUDA/cuda_runtime/lib:$CUDA/cublas/lib:$CUDA/cuda_nvrtc/lib:$CUDA/cufft/lib:$CUDA/cusolver/lib:$CUDA/cusparse/lib:$CUDA/cuda_cupti/lib:$CUDA/curand/lib:$CUDA/nvtx/lib:$CUDA/nvjitlink/lib:$CUDA/nccl/lib:$CUDA/cudnn/lib:$CUDA/cusparselt/lib:$CUDA/nvshmem/lib"
+ # Prefer the already-validated V100 Torch 2.9.1+cu128 stack and its matching
+ # SM70 sgl_kernel 0.4.3 artifact. Keep this repository's Python tree first so
+ # imports never fall back to the installed SGLang package; use site-packages only
+ # for dependencies absent from the established runtime.
+-export PYTHONPATH="$ROOT/python:$OVERLAY:$BASE:$POC_ENV"
++export PYTHONPATH="$ROOT/python:$POC_ENV:$BASE"
+ if [[ -n "${M01_SESSION_BOUNDARY_PROBE_DIR:-}" ]]; then
+   export PYTHONPATH="$M01_SESSION_BOUNDARY_PROBE_DIR:$PYTHONPATH"
+ fi
+-exec "$ENV/bin/python" "$@"
++if [[ ! -x "$ENV" ]]; then
++  echo "E067 Python environment not found: $ENV" >&2
++  exit 2
++fi
++exec "$ENV" "$@"
+diff --git a/python/sglang/srt/arg_groups/field_order.py b/python/sglang/srt/arg_groups/field_order.py
+index 70812db2c3..5cc390b703 100644
+--- a/python/sglang/srt/arg_groups/field_order.py
++++ b/python/sglang/srt/arg_groups/field_order.py
+@@ -37,6 +37,9 @@ POSITIONAL_FIELD_ORDER = (
+     "enable_tf32_matmul",
+     "mem_fraction_static",
+     "max_running_requests",
++    "micro_extend_transaction_capacity",
++    "max_micro_extend_batch_size",
++    "micro_extend_max_wait_steps",
+     "max_queued_requests",
+     "max_total_tokens",
+     "chunked_prefill_size",
+diff --git a/python/sglang/srt/arg_groups/fields/schedule.py b/python/sglang/srt/arg_groups/fields/schedule.py
+index e5b78af543..36b6a01ee5 100644
+--- a/python/sglang/srt/arg_groups/fields/schedule.py
++++ b/python/sglang/srt/arg_groups/fields/schedule.py
+@@ -32,6 +32,24 @@ class Schedule(msgspec.Struct):
+         Optional[int],
+         "The maximum number of running requests.",
+     ] = None
++    micro_extend_transaction_capacity: A[
++        Optional[int],
++        Arg(
++            help=(
++                "Maximum number of concurrent Micro-Extend transactions (T), "
++                "independent of max_running_requests (C). For supported hybrid "
++                "models, unset defaults to C."
++            ),
++        ),
++    ] = None
++    max_micro_extend_batch_size: A[
++        int,
++        "Maximum compatible Micro-Extend operations executed in one native Extend batch.",
++    ] = 8
++    micro_extend_max_wait_steps: A[
++        int,
++        "Maximum completed Decode Steps a ready Micro-Extend operation may wait before its compatible group is forced to run.",
++    ] = 16
+     # Recorded by the cache hook from the raw input: a value resolved for the model
+     # (DeepSeek-V4's default) leaves it False.
+     _max_running_requests_explicitly_set: A[
+diff --git a/python/sglang/srt/environ.py b/python/sglang/srt/environ.py
+index 65cb555211..de8fea6964 100644
+--- a/python/sglang/srt/environ.py
++++ b/python/sglang/srt/environ.py
+@@ -736,8 +736,10 @@ class Envs:
+     SGLANG_SCHEDULER_RECV_SKIPPER_WEIGHT_DECODE = EnvInt(1)
+     SGLANG_SCHEDULER_RECV_SKIPPER_WEIGHT_TARGET_VERIFY = EnvInt(1)
+     SGLANG_SCHEDULER_RECV_SKIPPER_WEIGHT_NONE = EnvInt(1)
+-    # Internal E067 A/B control: cap opportunistic Micro-Extend group size.
++    # Internal E067 A/B controls for deterministic single-boundary/dispatch tests.
+     SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE = EnvInt(0)
++    SGLANG_TEST_MICRO_EXTEND_MAX_WAIT_STEPS = EnvInt(-1)
++    SGLANG_TEST_MICRO_EXTEND_SAME_STEP = EnvBool(False)
+     # in seconds. Set if you observe high memory accumulation over a long serving period.
+     SGLANG_EMPTY_CACHE_INTERVAL = EnvFloat(-1)
+     SGLANG_SCHEDULER_MAX_RECV_PER_POLL = EnvInt(-1)
+diff --git a/python/sglang/srt/managers/micro_extend_scheduler.py b/python/sglang/srt/managers/micro_extend_scheduler.py
+index 5cc56feb13..057dc594ab 100644
+--- a/python/sglang/srt/managers/micro_extend_scheduler.py
++++ b/python/sglang/srt/managers/micro_extend_scheduler.py
+@@ -106,6 +106,16 @@ class MicroExtendResult:
+     score_positions: Optional[list[int]] = None
+ 
+ 
++@dataclass
++class ReadyMicroExtendOperation:
++    req: object
++    step: object
++    ready_sequence: int
++    decode_boundary: int
++    waited_decode_steps: int = 0
++    ready_at_monotonic: float = field(default_factory=time.monotonic)
++
++
+ @dataclass
+ class _PreparedMicroExtend:
+     req: object
+@@ -147,8 +157,14 @@ class SchedulerMicroExtendExecutor:
+         self.scheduler = scheduler
+         self.paused = MicroExtendReqList(ListKind.MICRO_EXTEND, scheduler)
+         self.pending: dict[str, PendingCognitiveTransaction] = {}
++        self.ready: dict[str, ReadyMicroExtendOperation] = {}
++        self._ready_sequence = 0
++        self._ready_dispatch_metadata: dict[tuple[str, str], dict] = {}
+         self._lock = threading.RLock()
+         self._evidence_path = os.environ.get(_EVIDENCE_ENV)
++        self._resource_peak = {"formal_requests": 0, "transaction_capacity": 0,
++                               "transaction_req_rows": 0, "transaction_state_slots": 0}
++        self._resource_peak_written = False
+ 
+     # -- request admission --
+ 
+@@ -182,6 +198,11 @@ class SchedulerMicroExtendExecutor:
+             raise NotImplementedError(
+                 "cognitive_operation does not support return_logprob/top_logprobs"
+             )
++        if int(getattr(scheduler.req_to_token_pool, "transaction_reserved_rows", 0)) <= 0:
++            raise RuntimeError(
++                "cognitive_operation requires a positive "
++                "--micro-extend-transaction-capacity"
++            )
+         runtime = CognitiveRuntimeState.from_request(contract)
+         req.cognitive_runtime = runtime
+         req.cognitive_operation_results = []
+@@ -203,47 +224,216 @@ class SchedulerMicroExtendExecutor:
+     # -- scheduler hooks --
+ 
+     def after_batch_result(self, batch) -> None:
+-        """Run due operations from one completed Decode boundary.
++        """Enqueue boundary-triggered operations and drain eligible ready groups.
+ 
+-        Requests are grouped only within this result; this hook never waits for
+-        another scheduler iteration. Singletons retain the established path.
++        A ready request stays paused in the normal request-list ownership model,
++        but owns no transaction row/state/KV until dispatch selects its group.
++        Only completed Decode batches advance the waiting-step clock.
+         """
+-        if batch is None or not batch.reqs or not batch.forward_mode.is_decode():
++        is_decode = bool(
++            batch is not None
++            and batch.reqs
++            and batch.forward_mode.is_decode()
++        )
++        if not hasattr(self, "ready"):
++            # Keep scheduler hook behavior explicit for lightweight legacy
++            # test doubles and during staged executor construction.
++            self.ready = {}
++            self._ready_dispatch_metadata = {}
++            self._ready_sequence = 0
++            self._decode_boundary_sequence = 0
++        if not hasattr(self, "_decode_boundary_sequence"):
++            self._decode_boundary_sequence = 0
++        if is_decode:
++            self._decode_boundary_sequence += 1
++            # A Decode result advances only the ready entries that existed at
++            # the start of this boundary. Newly-triggered operations start at 0.
++            for entry in self.ready.values():
++                entry.waited_decode_steps += 1
++            decode_members = [
++                req
++                for req in batch.reqs
++                if not getattr(req, "_micro_extend_transaction", False)
++            ]
++            for req in decode_members:
++                runtime = getattr(req, "cognitive_runtime", None)
++                if (
++                    runtime is None
++                    or req.rid in self.pending
++                    or req.rid in self.ready
++                    or req.finished()
++                    or not req.kv.holds_kv
++                ):
++                    continue
++                due = runtime.due_steps(len(req.output_ids))
++                if due:
++                    self._enqueue_ready(req, due[0], batch)
++        self._dispatch_ready(source_batch=batch)
++
++    def _enqueue_ready(self, req, step, source_batch) -> None:
++        # Permit another cumulative resource snapshot after the next drain.
++        self._resource_peak_written = False
++        runtime = req.cognitive_runtime
++        runtime.phase = CognitiveReqPhase.PAUSED_FOR_MICRO_EXTEND
++        runtime.pending_operation = step.operation_id
++        runtime.record(req, f"micro_extend_ready:{step.operation_id}")
++        self._ready_sequence += 1
++        self._sample_resource_peak()
++        self.ready[req.rid] = ReadyMicroExtendOperation(
++            req=req,
++            step=step,
++            ready_sequence=self._ready_sequence,
++            decode_boundary=self._decode_boundary_sequence,
++        )
++        self._pause(req, source_batch)
++
++    def _transaction_slots_available(self) -> int:
++        pool = self.scheduler.req_to_token_pool
++        quota = int(getattr(pool, "transaction_reserved_rows", 0))
++        in_use = int(getattr(pool, "_transaction_capacity_in_use", 0))
++        return max(0, quota - in_use)
++
++    def _has_executable_decode(self) -> bool:
++        for req in list(self.scheduler.running_reqs):
++            if req.rid in self.ready or req.rid in self.pending:
++                continue
++            if not req.finished() and req.kv.holds_kv:
++                return True
++        return False
++
++    def _dispatch_ready(self, source_batch) -> None:
++        if not self.ready:
+             return
+-        groups: dict[str, list[tuple[object, object]]] = {}
+         from sglang.srt.environ import envs
++        from sglang.srt.runtime_context import get_schedule
++
++        max_batch_size = int(get_schedule().max_micro_extend_batch_size)
++        max_wait_steps = int(get_schedule().micro_extend_max_wait_steps)
++        same_step_mode = envs.SGLANG_TEST_MICRO_EXTEND_SAME_STEP.get()
++        test_wait_cap = envs.SGLANG_TEST_MICRO_EXTEND_MAX_WAIT_STEPS.get()
++        if test_wait_cap >= 0:
++            max_wait_steps = test_wait_cap
++        test_batch_cap = envs.SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE.get()
++        if test_batch_cap > 0:
++            max_batch_size = min(max_batch_size, test_batch_cap)
++        if max_batch_size <= 0 or max_wait_steps < 0:
++            raise RuntimeError(
++                "max_micro_extend_batch_size must be positive and "
++                "micro_extend_max_wait_steps must be non-negative"
++            )
+ 
+-        configured_max_batch_size = envs.SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE.get()
+-        max_batch_size = (
+-            len(batch.reqs)
+-            if configured_max_batch_size <= 0
+-            else max(1, configured_max_batch_size)
+-        )
+-        for req in list(batch.reqs):
+-            runtime = getattr(req, "cognitive_runtime", None)
+-            if runtime is None or req.rid in self.pending:
+-                continue
++        for entry in list(self.ready.values()):
++            req = entry.req
++            runtime = req.cognitive_runtime
+             if req.finished() or not req.kv.holds_kv:
++                self.ready.pop(req.rid, None)
++                if not req.finished():
++                    self._abort(req, "Micro-Extend request lost its live KV while Ready")
+                 continue
+-            # Do not consume the schedule step before any member of this boundary
+-            # can hold its transaction row and state. A partial row-acquisition
+-            # failure must not silently leave another RID's due operation behind.
+-            due = runtime.due_steps(len(req.output_ids))
+-            if due:
+-                step = due[0]
+-                groups.setdefault(self._operation_group(step), []).append((req, step))
+-        for members in groups.values():
+-            for offset in range(0, len(members), max_batch_size):
+-                group = members[offset : offset + max_batch_size]
+-                if len(group) == 1:
+-                    req, step = group[0]
+-                    try:
+-                        self._run_step(req, step, batch)
+-                    except BaseException as exc:
+-                        _raise_if_fatal_resource_error(exc)
+-                        self._fail(req, exc)
+-                    continue
+-                self._run_group(group, batch)
++            if runtime.cancel_requested.is_set():
++                self.ready.pop(req.rid, None)
++                self._abort(req, runtime.cancel_reason or "request cancelled")
++
++        while self.ready:
++            available = self._transaction_slots_available()
++            if available <= 0:
++                return
++            groups: dict[object, list[ReadyMicroExtendOperation]] = {}
++            for entry in self.ready.values():
++                group_key = self._operation_group(entry.step)
++                if same_step_mode:
++                    group_key = (group_key, entry.decode_boundary)
++                groups.setdefault(group_key, []).append(entry)
++            ordered_groups = sorted(
++                groups.values(), key=lambda group: min(x.ready_sequence for x in group)
++            )
++            overdue = [
++                entry
++                for entry in self.ready.values()
++                if entry.waited_decode_steps >= max_wait_steps
++            ]
++            reason = None
++            selected = None
++            if same_step_mode:
++                selected = ordered_groups[0]
++                reason = "full" if len(selected) >= max_batch_size else "same_step"
++            elif overdue:
++                oldest = min(overdue, key=lambda item: item.ready_sequence)
++                selected_key = self._operation_group(oldest.step)
++                if same_step_mode:
++                    selected_key = (selected_key, oldest.decode_boundary)
++                selected = groups[selected_key]
++                reason = (
++                    "full"
++                    if len(selected) >= max_batch_size
++                    else "same_step"
++                    if max_wait_steps == 0
++                    else "timeout"
++                )
++            else:
++                full = [group for group in ordered_groups if len(group) >= max_batch_size]
++                if full:
++                    selected = full[0]
++                    reason = "full"
++                elif not self._has_executable_decode():
++                    selected = ordered_groups[0]
++                    reason = "idle"
++            if selected is None:
++                return
++
++            selected = sorted(selected, key=lambda item: item.ready_sequence)
++            members = selected[: min(max_batch_size, available)]
++            self._forward_batch_sequence = getattr(
++                self, "_forward_batch_sequence", 0
++            ) + 1
++            run_id = os.environ.get("E067_RUN_ID", f"pid-{os.getpid()}")
++            forward_batch_id = (
++                f"{run_id}-forward-{self._forward_batch_sequence:06d}"
++            )
++            forward_members = [
++                {"rid": entry.req.rid, "operation_id": entry.step.operation_id}
++                for entry in members
++            ]
++            dispatch_at = time.monotonic()
++            for entry in members:
++                self.ready.pop(entry.req.rid, None)
++                self._ready_dispatch_metadata[(entry.req.rid, entry.step.operation_id)] = {
++                    "_ready_wait_steps": entry.waited_decode_steps,
++                    "_ready_started_at": entry.ready_at_monotonic,
++                    "_dispatch_at": dispatch_at,
++                    "_ready_wait_seconds": max(
++                        0.0, dispatch_at - entry.ready_at_monotonic
++                    ),
++                    "_dispatch_reason": reason,
++                    "_execution_batch_size": len(members),
++                    "_execution_batch_id": forward_batch_id,
++                    "_execution_batch_members": forward_members,
++                    "_decode_boundary": entry.decode_boundary,
++                }
++            try:
++                if len(members) == 1:
++                    self._run_step(members[0].req, members[0].step, source_batch)
++                else:
++                    self._run_group(
++                        [(entry.req, entry.step) for entry in members],
++                        source_batch,
++                    )
++            except BaseException as exc:
++                _raise_if_fatal_resource_error(exc)
++                for entry in members:
++                    if not entry.req.finished():
++                        self._fail(entry.req, exc)
++            finally:
++                for entry in members:
++                    self._ready_dispatch_metadata.pop(
++                        (entry.req.rid, entry.step.operation_id), None
++                    )
++            # A successful group may hold all T slots as Pending. Looping again
++            # rechecks the physical quota before selecting another compatible group.
++
++    def on_idle(self) -> None:
++        """Dispatch queued work when no ordinary Decode can run."""
++        self._dispatch_ready(source_batch=None)
+ 
+     @staticmethod
+     def _operation_group(step) -> str:
+@@ -265,7 +455,7 @@ class SchedulerMicroExtendExecutor:
+     def _operation_for_step(self, req, step) -> dict:
+         prefix = int(req.kv.kv_committed_len)
+         pending_count = len(req.origin_input_ids) + len(req.output_ids) - prefix
+-        return {
++        operation = {
+             "mode": (
+                 MicroExtendMode.SEQUENCE_SCORE.value
+                 if step.score_kind == "candidate"
+@@ -282,6 +472,10 @@ class SchedulerMicroExtendExecutor:
+             "cancel_at": step.cancel_at,
+             "cancel_after_ms": step.cancel_after_ms,
+         }
++        operation.update(
++            self._ready_dispatch_metadata.get((req.rid, step.operation_id), {})
++        )
++        return operation
+ 
+     def _run_group(self, members, source_batch) -> None:
+         rows = []
+@@ -297,12 +491,14 @@ class SchedulerMicroExtendExecutor:
+             runtime.phase = CognitiveReqPhase.MICRO_EXTEND_RUNNING
+             operation = self._operation_for_step(req, step)
+             if step.inject_error:
++                self.ready.pop(req.rid, None)
+                 self._fail(req, RuntimeError("injected cognitive runtime operation failure"))
+                 continue
+             try:
+                 operation["step"] = step
+                 rows.append(self._begin_transaction(req, operation))
+             except BaseException as exc:
++                self.ready.pop(req.rid, None)
+                 _raise_if_fatal_resource_error(exc)
+                 self._fail(req, exc)
+         if not rows:
+@@ -315,6 +511,10 @@ class SchedulerMicroExtendExecutor:
+                 raise RuntimeError(
+                     f"due cognitive step changed while reserving {row.req.rid}"
+                 )
++            metadata = self._ready_dispatch_metadata.get(
++                (row.req.rid, row.step.operation_id), {}
++            )
++            row.operation.update(metadata)
+         try:
+             outputs = self._prepare_group(rows)
+         except BaseException as exc:
+@@ -411,6 +611,11 @@ class SchedulerMicroExtendExecutor:
+                 except BaseException as abort_error:
+                     _raise_if_fatal_resource_error(abort_error)
+                     logger.exception("Cognitive abort failed")
++        # A resolved transaction may have returned T while compatible Ready
++        # work was queued. Give already-eligible work its synchronous scheduler
++        # turn before get_next_batch_to_run can launch another Decode. The
++        # caller ingests AbortReqs before entering this method.
++        self._dispatch_ready(source_batch=None)
+ 
+     # -- step execution --
+ 
+@@ -564,6 +769,97 @@ class SchedulerMicroExtendExecutor:
+             self._release_prepared(prepared)
+             raise
+ 
++    def _sample_resource_peak(self, active_state_slots: int = 0) -> None:
++        scheduler = getattr(self, "scheduler", None)
++        pool = getattr(scheduler, "req_to_token_pool", None)
++        formal_reqs = {
++            req.rid: req
++            for req in (
++                list(getattr(scheduler, "running_reqs", ()))
++                + list(getattr(self, "paused", ()))
++            )
++        }
++        running = len(formal_reqs)
++        capacity = int(getattr(pool, "_transaction_capacity_in_use", 0))
++        rows = int(getattr(pool, "_transaction_rows_in_use", 0))
++        peak = getattr(self, "_resource_peak", None)
++        if peak is None:
++            peak = self._resource_peak = {
++                "formal_requests": 0,
++                "transaction_capacity": 0,
++                "transaction_req_rows": 0,
++                "transaction_state_slots": 0,
++            }
++        peak["formal_requests"] = max(peak["formal_requests"], running)
++        peak["transaction_capacity"] = max(peak["transaction_capacity"], capacity)
++        peak["transaction_req_rows"] = max(peak["transaction_req_rows"], rows)
++        peak["transaction_state_slots"] = max(peak["transaction_state_slots"], active_state_slots)
++        if pool is not None:
++            state_allocator = getattr(pool, "mamba_allocator", None)
++            state_capacity = int(getattr(state_allocator, "size", 0))
++            state_available = (
++                int(state_allocator.available_size())
++                if state_allocator is not None
++                else state_capacity
++            )
++            kv_allocator = getattr(scheduler, "token_to_kv_pool_allocator", None)
++            snapshot = {
++                "formal_requests": running,
++                "running_requests": len(getattr(scheduler, "running_reqs", ())),
++                "paused_requests": len(getattr(self, "paused", ())),
++                "transaction_capacity_in_use": capacity,
++                "transaction_req_rows_in_use": rows,
++                "req_pool_size": int(getattr(pool, "size", 0)),
++                "req_pool_alloc_size": int(getattr(pool, "_alloc_size", 0)),
++                "req_pool_available_rows": (
++                    int(pool.available_size())
++                    if callable(getattr(pool, "available_size", None))
++                    else None
++                ),
++                "mamba_capacity": state_capacity,
++                "mamba_active_slots": state_capacity - state_available,
++                "transaction_state_slots_in_use": active_state_slots,
++                "kv_available_tokens": (
++                    int(kv_allocator.available_size())
++                    if callable(getattr(kv_allocator, "available_size", None))
++                    else None
++                ),
++                "full_kv_available_tokens": (
++                    int(kv_allocator.full_available_size())
++                    if callable(getattr(kv_allocator, "full_available_size", None))
++                    else None
++                ),
++                "swa_kv_available_tokens": (
++                    int(kv_allocator.swa_available_size())
++                    if callable(getattr(kv_allocator, "swa_available_size", None))
++                    else None
++                ),
++                "sampled_monotonic": time.monotonic(),
++            }
++            score = (capacity, running, rows, active_state_slots)
++            old_score = getattr(self, "_resource_snapshot_score", None)
++            # Refresh an equal peak as well: the earlier identical maximum may
++            # belong to warmup, while a later run must carry its own timestamp
++            # and same-instant resource snapshot into the ledger.
++            if old_score is None or score >= old_score:
++                self._resource_snapshot_score = score
++                self._resource_peak_snapshot = snapshot
++
++    def _write_resource_peak(self) -> None:
++        if getattr(self, "_resource_peak_written", False) or not getattr(self, "_evidence_path", None):
++            return
++        try:
++            with open(self._evidence_path, "a", encoding="utf-8") as handle:
++                handle.write(json.dumps({
++                    "event": "resource_peak",
++                    **self._resource_peak,
++                    **getattr(self, "_resource_peak_snapshot", {}),
++                }) + "\n")
++                handle.flush()
++            self._resource_peak_written = True
++        except OSError:
++            pass
++
+     def _begin_transaction(self, req, operation: dict) -> _PreparedMicroExtend:
+         """Acquire a per-Req reservation without preparing or forwarding a batch."""
+         scheduler = self.scheduler
+@@ -614,6 +910,13 @@ class SchedulerMicroExtendExecutor:
+             window_evict_floor=req.kv.window_evict_floor,
+         )
+         tx.own(reservation.release)
++        self._sample_resource_peak(
++            1 if reservation.temp_req.kv.mamba_pool_idx is not None else 0
++        )
++        state_slots = 1 if reservation.temp_req.kv.mamba_pool_idx is not None else 0
++        if reservation.temp_req.kv.mamba_ping_pong_track_buffer is not None:
++            state_slots += int(reservation.temp_req.kv.mamba_ping_pong_track_buffer.numel())
++        self._sample_resource_peak(state_slots)
+         return _PreparedMicroExtend(
+             req=req,
+             step=operation.get("step"),
+@@ -1544,6 +1847,8 @@ class SchedulerMicroExtendExecutor:
+         runtime.safe_point_at = time.monotonic()
+         if errors:
+             raise ExceptionGroup("Micro-Extend Discard cleanup failed", errors)
++        if not self.pending and not self.ready:
++            self._write_resource_peak()
+ 
+     def _fail(self, req, exc: BaseException) -> None:
+         _raise_if_fatal_resource_error(exc)
+@@ -1591,6 +1896,11 @@ class SchedulerMicroExtendExecutor:
+     ) -> None:
+         """Clean a paused reservation before delegating to native request retire."""
+         transaction = self.pending.get(req.rid)
++        if not hasattr(self, "ready"):
++            self.ready = {}
++        # Ready requests own no temporary row/state/KV; remove them before the
++        # native retirer and never call _begin_transaction for a queued Abort.
++        self.ready.pop(req.rid, None)
+         try:
+             if transaction is not None:
+                 self._discard(transaction, decision)
+@@ -1639,7 +1949,8 @@ class SchedulerMicroExtendExecutor:
+             seen.add(id(target))
+             if any(item is req for item in target.reqs):
+                 target.filter_batch(reqs_to_exclude=[req])
+-        move([req], self.paused)
++        if req.owner_list is not self.paused:
++            move([req], self.paused)
+ 
+     def _resume(self, req, expected_repetition_state=None, pending_token=None) -> None:
+         scheduler = self.scheduler
+@@ -1807,6 +2118,59 @@ class SchedulerMicroExtendExecutor:
+             return
+         req = transaction.req
+         now = time.monotonic()
++        if os.environ.get("SGLANG_E067_LIGHTWEIGHT_EVIDENCE") == "1":
++            operation = transaction.operation
++            record = {
++                "event": "micro_extend",
++                "run_id": os.environ.get("E067_RUN_ID"),
++                "rid": req.rid,
++                "operation_id": transaction.step.operation_id,
++                "mode": operation.get("mode"),
++                "snapshot_stage": snapshot_stage,
++                "decision": decision,
++                "forward_batch_id": operation.get("_execution_batch_id"),
++                "forward_batch_members": operation.get(
++                    "_execution_batch_members"
++                ),
++                "execution_batch_size": operation.get("_execution_batch_size", 1),
++                "decode_boundary": operation.get("_decode_boundary"),
++                "ready_monotonic": operation.get("_ready_started_at"),
++                "dispatch_monotonic": operation.get("_dispatch_at"),
++                "ready_wait_decode_steps": operation.get("_ready_wait_steps", 0),
++                "ready_dispatch_reason": operation.get(
++                    "_dispatch_reason", "immediate"
++                ),
++                "forward_start_monotonic": transaction.created_at,
++                "forward_complete_monotonic": transaction.forward_completed_at,
++                "decision_monotonic": now,
++                "cleanup_complete_monotonic": (
++                    now if snapshot_stage == "after_cleanup" else None
++                ),
++                "forward_span": [
++                    int(transaction.span.start), int(transaction.span.stop)
++                ],
++                "forward_tokens": int(transaction.span.length),
++                "transaction_req_row": (
++                    int(transaction.reservation.row)
++                    if transaction.reservation is not None
++                    else None
++                ),
++                "main_req_row": (
++                    int(req.kv.req_pool_idx)
++                    if req.kv.req_pool_idx is not None
++                    else None
++                ),
++                "transaction_owned": bool(
++                    transaction.reservation is not None
++                    and not transaction.reservation._released
++                ),
++            }
++            try:
++                with open(self._evidence_path, "a", encoding="utf-8") as handle:
++                    handle.write(json.dumps(record) + "\n")
++            except OSError:
++                pass
++            return
+         reservation = transaction.reservation
+         full_page_ids, swa_page_mappings = (
+             reservation.physical_page_ownership()
+@@ -1829,11 +2193,28 @@ class SchedulerMicroExtendExecutor:
+             reservation._borrowed_mapping_snapshot if reservation is not None else None
+         )
+         record = {
++            "event": "micro_extend",
++            "run_id": os.environ.get("E067_RUN_ID"),
+             "rid": req.rid,
+             "operation_id": transaction.step.operation_id,
+             "mode": transaction.operation.get("mode"),
+             "decision": decision,
+             "snapshot_stage": snapshot_stage,
++            "forward_batch_id": transaction.operation.get(
++                "_execution_batch_id"
++            ),
++            "forward_batch_members": transaction.operation.get(
++                "_execution_batch_members"
++            ),
++            "decode_boundary": transaction.operation.get("_decode_boundary"),
++            "ready_monotonic": transaction.operation.get("_ready_started_at"),
++            "dispatch_monotonic": transaction.operation.get("_dispatch_at"),
++            "forward_start_monotonic": transaction.created_at,
++            "forward_complete_monotonic": transaction.forward_completed_at,
++            "decision_monotonic": now,
++            "cleanup_complete_monotonic": (
++                now if snapshot_stage == "after_cleanup" else None
++            ),
+             "reservation_full_page_ids": list(full_page_ids),
+             "reservation_full_to_swa_page_ids": [
+                 list(pair) for pair in swa_page_mappings
+@@ -1905,6 +2286,26 @@ class SchedulerMicroExtendExecutor:
+             "operation_latency_ms": max(
+                 0.0, (now - transaction.created_at) * 1000.0
+             ),
++            "ready_wait_decode_steps": transaction.operation.get(
++                "_ready_wait_steps", 0
++            ),
++            "ready_dispatch_reason": transaction.operation.get(
++                "_dispatch_reason", "immediate"
++            ),
++            "ready_wait_seconds": transaction.operation.get(
++                "_ready_wait_seconds", 0.0
++            ),
++            "probe_end_to_end_ms": (
++                max(
++                    0.0,
++                    (now - float(transaction.operation["_ready_started_at"])) * 1000.0,
++                )
++                if "_ready_started_at" in transaction.operation
++                else max(0.0, (now - transaction.created_at) * 1000.0)
++            ),
++            "execution_batch_size": transaction.operation.get(
++                "_execution_batch_size", 1
++            ),
+             "decision_latency_ms": max(
+                 0.0, (now - transaction.forward_completed_at) * 1000.0
+             ),
+@@ -1985,6 +2386,8 @@ class SchedulerMicroExtendExecutor:
+         return snapshot
+ 
+     def _write_score_inputs(self, transaction: PendingCognitiveTransaction) -> None:
++        if os.environ.get("SGLANG_E067_LIGHTWEIGHT_EVIDENCE") == "1":
++            return
+         path = os.environ.get("SGLANG_E068_SCORE_INPUTS_FILE")
+         if not path:
+             return
+diff --git a/python/sglang/srt/managers/scheduler.py b/python/sglang/srt/managers/scheduler.py
+index 3b07d19d06..0520dd3f88 100644
+--- a/python/sglang/srt/managers/scheduler.py
++++ b/python/sglang/srt/managers/scheduler.py
+@@ -2226,11 +2226,16 @@ class Scheduler(
+             if batch:
+                 result = self.run_batch(batch)
+                 self.process_batch_result(batch, result)
+-                # The step's Decode result is committed; a due Micro-Extend
+-                # transaction runs before the next forward.
+-                self.micro_extend_executor.after_batch_result(batch)
++                # Decode boundaries enqueue operations; the executor runs only
++                # a full, expired, or otherwise-unblocked compatible ready group.
++                if not any(
++                    getattr(req, "_micro_extend_transaction", False)
++                    for req in batch.reqs
++                ):
++                    self.micro_extend_executor.after_batch_result(batch)
+             else:
+-                # When the server is idle, do self-check and re-init some states.
++                # When the server is idle, the existing idle hook first gives
++                # Ready transactions a chance to run without early reservation.
+                 self._sched_idled = True
+                 self.on_idle()
+ 
+@@ -6098,6 +6103,12 @@ class Scheduler(
+     @scheduler_stage_method(SCHEDULER_STAGE_IDLE)
+     def on_idle(self):
+         """Idle housekeeping: guard, check, metrics, reset, sleep."""
++        if hasattr(self, "micro_extend_executor"):
++            self.micro_extend_executor.on_idle()
++        # A ready-group dispatch can make the scheduler active again.
++        if not self.is_fully_idle():
++            self.metrics_reporter.record_scheduler_active(time.monotonic_ns())
++            return
+         self.dp_attn_adapter.drop_sync_wait_carry()
+         self.deferred_responses.stream_released()
+         # Flush any health-check signal deferred while the engine was busy.
+diff --git a/python/sglang/srt/mem_cache/allocation_sizing.py b/python/sglang/srt/mem_cache/allocation_sizing.py
+index 0227f7947c..53e8013233 100644
+--- a/python/sglang/srt/mem_cache/allocation_sizing.py
++++ b/python/sglang/srt/mem_cache/allocation_sizing.py
+@@ -37,10 +37,10 @@ def max_live_requests_with_transaction_quota(
+     transaction_quota: int,
+     other_slots: int = 0,
+ ) -> int:
+-    """Solve live capacity with an optional equal-size transaction quota.
++    """Solve C against a fixed independent transaction quota T.
+ 
+-    A zero transaction quota is the native ratio calculation. When enabled,
+-    evaluate T from each candidate C so clipping C also clips T.
++    A zero transaction quota is the native ratio calculation. T does not shrink
++    when the memory solver lowers the requested live capacity C.
+     """
+     if (
+         requested_live < 0
+@@ -52,10 +52,9 @@ def max_live_requests_with_transaction_quota(
+     ):
+         raise ValueError("invalid Mamba transaction-capacity inputs")
+     for candidate in range(requested_live, 0, -1):
+-        quota = min(candidate, transaction_quota)
+         if candidate <= max(
+             0,
+-            (state_capacity - other_slots - quota * slots_per_request)
++            (state_capacity - other_slots - transaction_quota * slots_per_request)
+             // ratio,
+         ):
+             return candidate
+diff --git a/python/sglang/srt/mem_cache/kv_cache_configurator.py b/python/sglang/srt/mem_cache/kv_cache_configurator.py
+index c8158e3165..a8e43192e3 100644
+--- a/python/sglang/srt/mem_cache/kv_cache_configurator.py
++++ b/python/sglang/srt/mem_cache/kv_cache_configurator.py
+@@ -1604,17 +1604,32 @@ class KVCacheConfigurator:
+             )
+ 
+     def _micro_extend_reserved_rows(self, max_running_requests: int) -> int:
+-        """Concurrent transaction quota and physical row headroom (not a partition)."""
++        """Return transaction quota T, independent of live capacity C."""
+         from sglang.srt.configs.lfm3 import Lfm3Config
+ 
+-        if (
++        configured = get_schedule().micro_extend_transaction_capacity
++        supported = (
+             isinstance(self.mambaish_config, Lfm3Config)
+             and self.is_hybrid_swa
+             and not get_memory().enable_unified_memory
+             and not self.is_draft_worker
+-        ):
+-            return max_running_requests
+-        return 0
++        )
++        if not supported:
++            if configured not in (None, 0):
++                raise ValueError(
++                    "--micro-extend-transaction-capacity is supported only for "
++                    "the target LFM3 hybrid-SWA pool"
++                )
++            return 0
++        quota = max_running_requests if configured is None else int(configured)
++        if quota < 0:
++            raise ValueError("micro_extend_transaction_capacity must be non-negative")
++        if quota > max_running_requests:
++            raise ValueError(
++                "micro_extend_transaction_capacity must not exceed the "
++                f"per-worker live request capacity ({max_running_requests})"
++            )
++        return quota
+ 
+     def _req_pool_base_rows(self, max_running_requests: int) -> int:
+         """Ordinary request-row capacity before Micro-Extend transaction headroom.
+@@ -3470,9 +3485,8 @@ class KVCacheConfigurator:
+                 else 0
+             )
+             state_capacity = get_schedule().max_mamba_cache_size
+-            transaction_reservation_enabled = (
+-                self._micro_extend_reserved_rows(max_num_reqs) > 0
+-            )
++            transaction_quota = self._micro_extend_reserved_rows(max_num_reqs)
++            transaction_reservation_enabled = transaction_quota > 0
+             # Existing ratio sizing covers its original other/cache ownership;
+             # explicitly remove that share before reserving T complete temporary
+             # working+tracking sets in the same native slot allocator.
+@@ -3491,7 +3505,7 @@ class KVCacheConfigurator:
+                 ratio=ratio,
+                 slots_per_request=slots_per_request,
+                 transaction_quota=(
+-                    max_num_reqs if transaction_reservation_enabled else 0
++                    transaction_quota if transaction_reservation_enabled else 0
+                 ),
+                 other_slots=(
+                     other_slots
+@@ -3855,14 +3869,16 @@ class KVCacheConfigurator:
+         elif (
+             get_memory().disable_radix_cache or get_exec().mamba.decode_state_free_radix
+         ) and get_schedule().max_running_requests is not None:
++            live_state_slots = (
++                get_schedule().max_running_requests // self.attn_dp_size
++            )
++            transaction_state_slots = self._micro_extend_reserved_rows(
++                max(1, live_state_slots)
++            )
+             get_context().override(
+                 "mamba_pool.from_max_running_requests",
+                 max_mamba_cache_size=max(
+-                    1,
+-                    get_schedule().max_running_requests // self.attn_dp_size
+-                    + self._micro_extend_reserved_rows(
+-                        max(1, get_schedule().max_running_requests // self.attn_dp_size)
+-                    ),
++                    1, live_state_slots + transaction_state_slots
+                 ),
+             )
+             # Reserve intermediate memory based on capped max_num_reqs (+1: the
+diff --git a/test/registered/unit/managers/test_micro_extend_dynamic_batching.py b/test/registered/unit/managers/test_micro_extend_dynamic_batching.py
+new file mode 100644
+index 0000000000..c5cf9f1162
+--- /dev/null
++++ b/test/registered/unit/managers/test_micro_extend_dynamic_batching.py
+@@ -0,0 +1,257 @@
++from types import SimpleNamespace
++import threading
++from unittest.mock import patch
++
++from sglang.srt.managers.micro_extend_scheduler import (
++    ReadyMicroExtendOperation,
++    SchedulerMicroExtendExecutor,
++)
++from sglang.test.ci.ci_register import register_cpu_ci
++
++register_cpu_ci(est_time=5, suite="base-a-test-cpu")
++
++
++def _request(rid, operation_id):
++    step = SimpleNamespace(
++        operation_id=operation_id,
++        mode="transient_probe",
++        score_kind=None,
++        token_ids=(10,),
++        score_positions=(),
++        candidate_token_ids=(20,),
++        inject_error=False,
++        failure_point=None,
++        cancel_at=None,
++        cancel_after_ms=None,
++    )
++    runtime = SimpleNamespace(
++        cancel_requested=threading.Event(),
++        cancel_reason=None,
++        phase=None,
++        pending_operation=operation_id,
++        record=lambda _req, _event: None,
++        due_steps=lambda _count: (),
++        take_due_steps=lambda _count: (),
++    )
++    req = SimpleNamespace(
++        rid=rid,
++        cognitive_runtime=runtime,
++        kv=SimpleNamespace(kv_committed_len=4, holds_kv=True, req_pool_idx=1),
++        origin_input_ids=[1, 2, 3, 4],
++        output_ids=[5],
++        finished=lambda: False,
++    )
++    return req, step
++
++
++def _executor(ready, *, max_batch=8, max_wait=16, available=8, has_decode=True):
++    executor = object.__new__(SchedulerMicroExtendExecutor)
++    executor.scheduler = SimpleNamespace(
++        req_to_token_pool=SimpleNamespace(transaction_reserved_rows=8)
++    )
++    executor.pending = {}
++    executor.ready = {}
++    executor._ready_dispatch_metadata = {}
++    for sequence, (req, step, waited) in enumerate(ready, start=1):
++        executor.ready[req.rid] = ReadyMicroExtendOperation(
++            req=req, step=step, ready_sequence=sequence, decode_boundary=sequence, waited_decode_steps=waited
++        )
++    executor._operation_group = SchedulerMicroExtendExecutor._operation_group
++    executor._operation_for_step = lambda req, step: {
++        "operation_id": step.operation_id,
++        "mode": step.mode,
++        "step": step,
++        "token_ids": step.token_ids,
++        "score_positions": step.score_positions,
++        "candidate_token_ids": step.candidate_token_ids,
++        **executor._ready_dispatch_metadata.get((req.rid, step.operation_id), {}),
++    }
++    executor._transaction_slots_available = lambda: available
++    executor._has_executable_decode = lambda: has_decode
++    executor._run_step = lambda req, step, source: executor.dispatched.append(
++        ([(req, step)], source)
++    )
++    executor.dispatched = []
++
++    def run_group(members, source_batch):
++        executor.dispatched.append((members, source_batch))
++
++    executor._run_group = run_group
++    return executor, SimpleNamespace(
++        max_micro_extend_batch_size=max_batch,
++        micro_extend_max_wait_steps=max_wait,
++    )
++
++
++def test_decode_boundaries_enqueue_and_count_only_completed_decode_steps():
++    req, step = _request("queued", "op-queued")
++    step.after_output_tokens = 1
++    req.output_ids = [5]
++    req.cognitive_runtime.due_steps = lambda _count: (step,)
++    executor, schedule = _executor([])
++    executor.scheduler = SimpleNamespace(
++        req_to_token_pool=SimpleNamespace(transaction_reserved_rows=8),
++        running_reqs=[req],
++    )
++    executor._pause = lambda _req, _batch: None
++    executor._ready_sequence = 0
++    executor._has_executable_decode = lambda: True
++    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
++        decode = SimpleNamespace(
++            reqs=[req],
++            forward_mode=SimpleNamespace(is_decode=lambda: True),
++        )
++        executor.after_batch_result(decode)
++        assert executor.ready[req.rid].waited_decode_steps == 0
++        assert executor.pending == {}
++        assert executor._transaction_slots_available() == 8
++        # A prefill/non-decode result is not a Decode Step for the wait bound.
++        non_decode = SimpleNamespace(
++            reqs=[],
++            forward_mode=SimpleNamespace(is_decode=lambda: False),
++        )
++        executor.after_batch_result(non_decode)
++        assert executor.ready[req.rid].waited_decode_steps == 0
++        executor.after_batch_result(decode)
++        assert executor.ready[req.rid].waited_decode_steps == 1
++
++
++def test_dynamic_queue_waiting_for_full_batch_does_not_reserve_early():
++    ready = [_request(f"rid{i}", f"op{i}") + (0,) for i in range(1, 8)]
++    executor, schedule = _executor(ready, has_decode=True)
++    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
++        executor._dispatch_ready(source_batch=None)
++    assert executor.dispatched == []
++    assert len(executor.ready) == 7
++
++
++def test_dynamic_queue_dispatches_full_compatible_batch_immediately():
++    ready = [_request(f"rid{i}", f"op{i}") + (0,) for i in range(1, 9)]
++    executor, schedule = _executor(ready)
++    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
++        executor._dispatch_ready(source_batch="decode-boundary")
++    assert [len(group) for group, _ in executor.dispatched] == [8]
++    assert executor.dispatched[0][1] == "decode-boundary"
++    assert all(req.rid not in executor.ready for req, _ in executor.dispatched[0][0])
++    assert all(not hasattr(req, "reservation") for req, _ in executor.dispatched[0][0])
++    assert all(req.cognitive_runtime.phase is None for req, _ in executor.dispatched[0][0])
++
++
++def test_dynamic_queue_dispatches_at_wait_limit_without_batch_of_one_override():
++    first = _request("oldest", "op-oldest") + (15,)
++    younger_req, younger_step = _request("younger", "op-younger")
++    younger_step.mode = "append"
++    younger_step.token_ids = (10, 11)
++    younger = (younger_req, younger_step, 0)
++    executor, schedule = _executor([first, younger], max_batch=8, has_decode=True)
++    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
++        executor._dispatch_ready(source_batch=None)
++    assert executor.dispatched == []
++    executor.ready["oldest"].waited_decode_steps = 16
++    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
++        executor._dispatch_ready(source_batch=None)
++    groups = [members for members, _ in executor.dispatched]
++    assert [req.rid for req, _ in groups[0]] == ["oldest"]
++    assert executor.dispatched[0][0][0][0].rid == "oldest"
++
++
++def test_resolve_pending_dispatches_due_ready_before_next_decode():
++    req, step = _request("overdue", "op-overdue")
++    executor, schedule = _executor([(req, step, 16)], max_batch=8, has_decode=True)
++    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
++        executor.resolve_pending()
++    assert [len(group) for group, _ in executor.dispatched] == [1]
++
++
++def test_dynamic_queue_dispatches_partial_group_when_decode_is_blocked():
++    ready = [_request(f"rid{i}", f"op{i}") + (2,) for i in range(1, 4)]
++    executor, schedule = _executor(ready, has_decode=False)
++    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
++        executor._dispatch_ready(source_batch=None)
++    assert [len(group) for group, _ in executor.dispatched] == [3]
++
++
++def test_same_step_control_never_combines_different_decode_boundaries():
++    from sglang.srt.environ import envs
++
++    first = _request("same1", "op-same1") + (0,)
++    second = _request("same2", "op-same2") + (0,)
++    third = _request("later", "op-later") + (0,)
++    executor, schedule = _executor([first, second, third], max_batch=8)
++    executor.ready["same2"].decode_boundary = executor.ready["same1"].decode_boundary
++    with envs.SGLANG_TEST_MICRO_EXTEND_SAME_STEP.override(True):
++        with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
++            executor._dispatch_ready(source_batch="test")
++    groups = [members for members, _ in executor.dispatched]
++    assert [len(group) for group in groups] == [2, 1]
++    assert {req.rid for req, _ in groups[0]} == {"same1", "same2"}
++    assert {req.rid for req, _ in groups[1]} == {"later"}
++
++
++def test_dynamic_queue_respects_remaining_transaction_quota():
++    ready = [_request(f"rid{i}", f"op{i}") + (0,) for i in range(1, 9)]
++    executor, schedule = _executor(ready, available=3, has_decode=True)
++    used = 0
++
++    def slots_available():
++        return 3 - used
++
++    def reserve_group(members, source_batch):
++        nonlocal used
++        used += len(members)
++        executor.dispatched.append((members, source_batch))
++
++    executor._transaction_slots_available = slots_available
++    executor._run_group = reserve_group
++    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
++        executor._dispatch_ready(source_batch=None)
++    assert [len(group) for group, _ in executor.dispatched] == [3]
++    assert used == 3
++    assert len(executor.ready) == 5
++
++
++def test_equal_resource_peak_refreshes_snapshot_for_later_run():
++    executor = object.__new__(SchedulerMicroExtendExecutor)
++
++    class Allocator:
++        size = 64
++
++        def available_size(self):
++            return 63
++
++    class KVAllocator:
++        def available_size(self):
++            return 100
++
++        def full_available_size(self):
++            return 90
++
++        def swa_available_size(self):
++            return 10
++
++    pool = SimpleNamespace(
++        _transaction_capacity_in_use=1,
++        _transaction_rows_in_use=1,
++        size=32,
++        _alloc_size=41,
++        mamba_allocator=Allocator(),
++        available_size=lambda: 39,
++    )
++    executor.scheduler = SimpleNamespace(
++        running_reqs=[], req_to_token_pool=pool,
++        token_to_kv_pool_allocator=KVAllocator(),
++    )
++    executor.paused = []
++    executor._resource_peak = {
++        "formal_requests": 0,
++        "transaction_capacity": 0,
++        "transaction_req_rows": 0,
++        "transaction_state_slots": 0,
++    }
++    with patch(
++        "sglang.srt.managers.micro_extend_scheduler.time.monotonic",
++        side_effect=[10.0, 20.0],
++    ):
++        executor._sample_resource_peak(1)
++        executor._sample_resource_peak(1)
++    assert executor._resource_peak_snapshot["sampled_monotonic"] == 20.0
+diff --git a/test/registered/unit/managers/test_micro_extend_remediation.py b/test/registered/unit/managers/test_micro_extend_remediation.py
+index fb55d851ec..4999869add 100644
+--- a/test/registered/unit/managers/test_micro_extend_remediation.py
++++ b/test/registered/unit/managers/test_micro_extend_remediation.py
+@@ -186,6 +186,10 @@ def test_fatal_resource_error_escapes_scheduler_failure_handling():
+ def test_after_batch_result_does_not_swallow_fatal_resource_error():
+     executor = object.__new__(SchedulerMicroExtendExecutor)
+     executor.pending = {}
++    executor.ready = {}
++    executor._ready_sequence = 0
++    executor._ready_dispatch_metadata = {}
++    executor._pause = lambda _req, _batch: None
+     step = CognitiveOperationStep(
+         after_output_tokens=0,
+         mode="transient_probe",
+@@ -193,7 +197,10 @@ def test_after_batch_result_does_not_swallow_fatal_resource_error():
+         candidate_token_ids=(2,),
+         operation_id="fatal-op",
+     )
+-    runtime = SimpleNamespace(due_steps=lambda _count: [step])
++    runtime = SimpleNamespace(
++        due_steps=lambda _count: [step],
++        record=lambda _req, _event: None,
++    )
+     req = SimpleNamespace(
+         rid="fatal-rid",
+         cognitive_runtime=runtime,
+@@ -210,7 +217,7 @@ def test_after_batch_result_does_not_swallow_fatal_resource_error():
+     def run_step(*_args):
+         raise error
+ 
+-    executor._run_step = run_step
++    executor._dispatch_ready = lambda source_batch: run_step(req, step, source_batch)
+     with pytest.raises(FatalMicroExtendResourceError):
+         executor.after_batch_result(batch)
+ 
+diff --git a/test/registered/unit/mem_cache/test_mamba_capacity.py b/test/registered/unit/mem_cache/test_mamba_capacity.py
+index 05e57ceb50..a3f523a965 100644
+--- a/test/registered/unit/mem_cache/test_mamba_capacity.py
++++ b/test/registered/unit/mem_cache/test_mamba_capacity.py
+@@ -102,8 +102,8 @@ class TestMambaCapacity(unittest.TestCase):
+             ),
+             5,
+         )
+-        # With T=C, C=3 is feasible (3 live + 3 transaction slots); the
+-        # initial requested C=8 must not freeze T=8 and underfill the result.
++        # T is independent of C: when fixed T=8 cannot fit in six state
++        # slots, the solver must not silently shrink it to match C=3.
+         cap = max_live_requests_with_transaction_quota(
+             requested_live=8,
+             state_capacity=6,
+@@ -111,8 +111,18 @@ class TestMambaCapacity(unittest.TestCase):
+             slots_per_request=1,
+             transaction_quota=8,
+         )
+-        self.assertEqual(cap, 3)
+-        self.assertLessEqual(cap * 1 + min(cap, 8) * 1, 6)
++        self.assertEqual(cap, 0)
++        # C=4 and T=2 fit independently: 4*2 live ratio slots + 2 temp slots.
++        self.assertEqual(
++            max_live_requests_with_transaction_quota(
++                requested_live=8,
++                state_capacity=10,
++                ratio=2,
++                slots_per_request=1,
++                transaction_quota=2,
++            ),
++            4,
++        )
+         # T=0 matches the native ratio equation over a grid, including other
+         # independently budgeted slots; T=C satisfies the complete budget and
+         # is the largest feasible candidate.
+@@ -136,23 +146,28 @@ class TestMambaCapacity(unittest.TestCase):
+                                 ),
+                                 native,
+                             )
++                            transaction_quota = min(requested, 4)
+                             cap = max_live_requests_with_transaction_quota(
+                                 requested_live=requested,
+                                 state_capacity=state_capacity,
+                                 ratio=ratio,
+                                 slots_per_request=slots,
+-                                transaction_quota=requested,
++                                transaction_quota=transaction_quota,
+                                 other_slots=other,
+                             )
+                             if cap:
+                                 self.assertLessEqual(
+-                                    cap * ratio + cap * slots + other,
++                                    cap * ratio
++                                    + transaction_quota * slots
++                                    + other,
+                                     state_capacity,
+                                 )
+                             if cap < requested:
+                                 next_cap = cap + 1
+                                 self.assertGreater(
+-                                    next_cap * ratio + next_cap * slots + other,
++                                    next_cap * ratio
++                                    + transaction_quota * slots
++                                    + other,
+                                     state_capacity,
+                                 )
+ 
+diff --git a/test/registered/unit/mem_cache/test_transaction_row_capacity_wiring.py b/test/registered/unit/mem_cache/test_transaction_row_capacity_wiring.py
+index 055f312d8f..de84b88bd0 100644
+--- a/test/registered/unit/mem_cache/test_transaction_row_capacity_wiring.py
++++ b/test/registered/unit/mem_cache/test_transaction_row_capacity_wiring.py
+@@ -98,7 +98,11 @@ def _runtime_patches(transaction_quota=True):
+             KVCacheConfigurator,
+             "_micro_extend_reserved_rows",
+             new=lambda self, max_running_requests: (
+-                max_running_requests if transaction_quota else 0
++                max_running_requests
++                if transaction_quota is True
++                else int(transaction_quota)
++                if transaction_quota is not False
++                else 0
+             ),
+         ),
+         patch.object(
+@@ -162,3 +166,12 @@ def test_zero_transaction_quota_preserves_native_capacity():
+     assert pool.transaction_reserved_rows == 0
+     assert pool._alloc_size == 5
+     assert pool.free_slots == [1, 2, 3, 4]
++
++
++def test_independent_c32_t8_pool_has_exactly_40_physical_rows():
++    pool = _build_pool(32, transaction_quota=8)
++    assert pool.size == 32
++    assert pool.transaction_reserved_rows == 8
++    assert pool._alloc_size == 41  # 40 usable rows + padding row
++    assert pool.free_slots == list(range(1, 41))
++    assert max(pool.free_slots) == 40
