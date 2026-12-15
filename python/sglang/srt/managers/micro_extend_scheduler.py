@@ -276,6 +276,7 @@ class SchedulerMicroExtendExecutor:
         runtime.pending_operation = step.operation_id
         runtime.record(req, f"micro_extend_ready:{step.operation_id}")
         self._ready_sequence += 1
+        self._sample_resource_peak()
         self.ready[req.rid] = ReadyMicroExtendOperation(
             req=req,
             step=step,
