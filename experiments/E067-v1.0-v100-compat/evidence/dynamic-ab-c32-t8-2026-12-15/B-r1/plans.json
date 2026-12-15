@@ -1,0 +1,3174 @@
+{
+  "e067-rand-6732401-000": [
+    {
+      "after_output_tokens": 143,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-000-probe-0"
+    },
+    {
+      "after_output_tokens": 182,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-000-probe-1"
+    },
+    {
+      "after_output_tokens": 183,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-000-probe-2"
+    },
+    {
+      "after_output_tokens": 188,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-000-probe-3"
+    },
+    {
+      "after_output_tokens": 202,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-000-probe-4"
+    },
+    {
+      "after_output_tokens": 208,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-000-probe-5"
+    },
+    {
+      "after_output_tokens": 215,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-000-probe-6"
+    }
+  ],
+  "e067-rand-6732401-001": [
+    {
+      "after_output_tokens": 17,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-001-probe-0"
+    },
+    {
+      "after_output_tokens": 19,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-001-probe-1"
+    },
+    {
+      "after_output_tokens": 35,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-001-probe-2"
+    },
+    {
+      "after_output_tokens": 133,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-001-probe-3"
+    },
+    {
+      "after_output_tokens": 152,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-001-probe-4"
+    },
+    {
+      "after_output_tokens": 251,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-001-probe-5"
+    }
+  ],
+  "e067-rand-6732401-002": [
+    {
+      "after_output_tokens": 30,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-002-probe-0"
+    },
+    {
+      "after_output_tokens": 41,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-002-probe-1"
+    },
+    {
+      "after_output_tokens": 49,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-002-probe-2"
+    },
+    {
+      "after_output_tokens": 82,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-002-probe-3"
+    },
+    {
+      "after_output_tokens": 93,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-002-probe-4"
+    },
+    {
+      "after_output_tokens": 116,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-002-probe-5"
+    },
+    {
+      "after_output_tokens": 156,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-002-probe-6"
+    },
+    {
+      "after_output_tokens": 166,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-002-probe-7"
+    },
+    {
+      "after_output_tokens": 178,
+      "mode": "transient_probe",
+      "token_ids": [
+        109
+      ],
+      "candidate_token_ids": [
+        1017,
+        1018
+      ],
+      "operation_id": "e067-rand-6732401-002-probe-8"
+    },
+    {
+      "after_output_tokens": 241,
+      "mode": "transient_probe",
+      "token_ids": [
+        110
+      ],
+      "candidate_token_ids": [
+        1019,
+        1020
+      ],
+      "operation_id": "e067-rand-6732401-002-probe-9"
+    }
+  ],
+  "e067-rand-6732401-003": [
+    {
+      "after_output_tokens": 85,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-003-probe-0"
+    },
+    {
+      "after_output_tokens": 122,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-003-probe-1"
+    },
+    {
+      "after_output_tokens": 169,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-003-probe-2"
+    },
+    {
+      "after_output_tokens": 204,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-003-probe-3"
+    },
+    {
+      "after_output_tokens": 244,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-003-probe-4"
+    }
+  ],
+  "e067-rand-6732401-004": [
+    {
+      "after_output_tokens": 26,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-004-probe-0"
+    },
+    {
+      "after_output_tokens": 40,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-004-probe-1"
+    },
+    {
+      "after_output_tokens": 48,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-004-probe-2"
+    },
+    {
+      "after_output_tokens": 63,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-004-probe-3"
+    },
+    {
+      "after_output_tokens": 67,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-004-probe-4"
+    },
+    {
+      "after_output_tokens": 112,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-004-probe-5"
+    },
+    {
+      "after_output_tokens": 131,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-004-probe-6"
+    },
+    {
+      "after_output_tokens": 209,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-004-probe-7"
+    }
+  ],
+  "e067-rand-6732401-005": [
+    {
+      "after_output_tokens": 58,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-005-probe-0"
+    },
+    {
+      "after_output_tokens": 111,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-005-probe-1"
+    },
+    {
+      "after_output_tokens": 162,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-005-probe-2"
+    },
+    {
+      "after_output_tokens": 163,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-005-probe-3"
+    },
+    {
+      "after_output_tokens": 184,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-005-probe-4"
+    },
+    {
+      "after_output_tokens": 229,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-005-probe-5"
+    },
+    {
+      "after_output_tokens": 233,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-005-probe-6"
+    },
+    {
+      "after_output_tokens": 246,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-005-probe-7"
+    }
+  ],
+  "e067-rand-6732401-006": [
+    {
+      "after_output_tokens": 6,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-006-probe-0"
+    },
+    {
+      "after_output_tokens": 120,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-006-probe-1"
+    },
+    {
+      "after_output_tokens": 135,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-006-probe-2"
+    },
+    {
+      "after_output_tokens": 138,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-006-probe-3"
+    },
+    {
+      "after_output_tokens": 153,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-006-probe-4"
+    },
+    {
+      "after_output_tokens": 159,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-006-probe-5"
+    },
+    {
+      "after_output_tokens": 162,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-006-probe-6"
+    }
+  ],
+  "e067-rand-6732401-007": [
+    {
+      "after_output_tokens": 80,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-007-probe-0"
+    },
+    {
+      "after_output_tokens": 83,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-007-probe-1"
+    },
+    {
+      "after_output_tokens": 84,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-007-probe-2"
+    },
+    {
+      "after_output_tokens": 128,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-007-probe-3"
+    },
+    {
+      "after_output_tokens": 132,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-007-probe-4"
+    },
+    {
+      "after_output_tokens": 169,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-007-probe-5"
+    },
+    {
+      "after_output_tokens": 214,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-007-probe-6"
+    }
+  ],
+  "e067-rand-6732401-008": [
+    {
+      "after_output_tokens": 17,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-008-probe-0"
+    },
+    {
+      "after_output_tokens": 29,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-008-probe-1"
+    },
+    {
+      "after_output_tokens": 87,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-008-probe-2"
+    },
+    {
+      "after_output_tokens": 112,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-008-probe-3"
+    },
+    {
+      "after_output_tokens": 156,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-008-probe-4"
+    },
+    {
+      "after_output_tokens": 182,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-008-probe-5"
+    },
+    {
+      "after_output_tokens": 204,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-008-probe-6"
+    }
+  ],
+  "e067-rand-6732401-009": [
+    {
+      "after_output_tokens": 55,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-009-probe-0"
+    },
+    {
+      "after_output_tokens": 95,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-009-probe-1"
+    },
+    {
+      "after_output_tokens": 184,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-009-probe-2"
+    },
+    {
+      "after_output_tokens": 186,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-009-probe-3"
+    },
+    {
+      "after_output_tokens": 187,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-009-probe-4"
+    },
+    {
+      "after_output_tokens": 193,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-009-probe-5"
+    },
+    {
+      "after_output_tokens": 207,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-009-probe-6"
+    }
+  ],
+  "e067-rand-6732401-010": [
+    {
+      "after_output_tokens": 29,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-010-probe-0"
+    },
+    {
+      "after_output_tokens": 59,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-010-probe-1"
+    },
+    {
+      "after_output_tokens": 67,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-010-probe-2"
+    },
+    {
+      "after_output_tokens": 79,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-010-probe-3"
+    },
+    {
+      "after_output_tokens": 90,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-010-probe-4"
+    },
+    {
+      "after_output_tokens": 94,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-010-probe-5"
+    },
+    {
+      "after_output_tokens": 240,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-010-probe-6"
+    }
+  ],
+  "e067-rand-6732401-011": [
+    {
+      "after_output_tokens": 8,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-011-probe-0"
+    },
+    {
+      "after_output_tokens": 11,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-011-probe-1"
+    },
+    {
+      "after_output_tokens": 113,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-011-probe-2"
+    },
+    {
+      "after_output_tokens": 152,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-011-probe-3"
+    },
+    {
+      "after_output_tokens": 179,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-011-probe-4"
+    },
+    {
+      "after_output_tokens": 188,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-011-probe-5"
+    },
+    {
+      "after_output_tokens": 228,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-011-probe-6"
+    },
+    {
+      "after_output_tokens": 242,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-011-probe-7"
+    }
+  ],
+  "e067-rand-6732401-012": [
+    {
+      "after_output_tokens": 52,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-012-probe-0"
+    },
+    {
+      "after_output_tokens": 132,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-012-probe-1"
+    },
+    {
+      "after_output_tokens": 168,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-012-probe-2"
+    },
+    {
+      "after_output_tokens": 182,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-012-probe-3"
+    }
+  ],
+  "e067-rand-6732401-013": [
+    {
+      "after_output_tokens": 20,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-013-probe-0"
+    },
+    {
+      "after_output_tokens": 32,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-013-probe-1"
+    },
+    {
+      "after_output_tokens": 54,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-013-probe-2"
+    },
+    {
+      "after_output_tokens": 100,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-013-probe-3"
+    },
+    {
+      "after_output_tokens": 143,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-013-probe-4"
+    },
+    {
+      "after_output_tokens": 165,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-013-probe-5"
+    },
+    {
+      "after_output_tokens": 172,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-013-probe-6"
+    },
+    {
+      "after_output_tokens": 180,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-013-probe-7"
+    },
+    {
+      "after_output_tokens": 196,
+      "mode": "transient_probe",
+      "token_ids": [
+        109
+      ],
+      "candidate_token_ids": [
+        1017,
+        1018
+      ],
+      "operation_id": "e067-rand-6732401-013-probe-8"
+    },
+    {
+      "after_output_tokens": 201,
+      "mode": "transient_probe",
+      "token_ids": [
+        110
+      ],
+      "candidate_token_ids": [
+        1019,
+        1020
+      ],
+      "operation_id": "e067-rand-6732401-013-probe-9"
+    },
+    {
+      "after_output_tokens": 218,
+      "mode": "transient_probe",
+      "token_ids": [
+        111
+      ],
+      "candidate_token_ids": [
+        1021,
+        1022
+      ],
+      "operation_id": "e067-rand-6732401-013-probe-10"
+    },
+    {
+      "after_output_tokens": 224,
+      "mode": "transient_probe",
+      "token_ids": [
+        112
+      ],
+      "candidate_token_ids": [
+        1023,
+        1024
+      ],
+      "operation_id": "e067-rand-6732401-013-probe-11"
+    }
+  ],
+  "e067-rand-6732401-014": [
+    {
+      "after_output_tokens": 42,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-014-probe-0"
+    },
+    {
+      "after_output_tokens": 57,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-014-probe-1"
+    },
+    {
+      "after_output_tokens": 113,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-014-probe-2"
+    },
+    {
+      "after_output_tokens": 133,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-014-probe-3"
+    },
+    {
+      "after_output_tokens": 178,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-014-probe-4"
+    },
+    {
+      "after_output_tokens": 201,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-014-probe-5"
+    },
+    {
+      "after_output_tokens": 202,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-014-probe-6"
+    },
+    {
+      "after_output_tokens": 223,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-014-probe-7"
+    },
+    {
+      "after_output_tokens": 225,
+      "mode": "transient_probe",
+      "token_ids": [
+        109
+      ],
+      "candidate_token_ids": [
+        1017,
+        1018
+      ],
+      "operation_id": "e067-rand-6732401-014-probe-8"
+    }
+  ],
+  "e067-rand-6732401-015": [
+    {
+      "after_output_tokens": 16,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-015-probe-0"
+    },
+    {
+      "after_output_tokens": 26,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-015-probe-1"
+    },
+    {
+      "after_output_tokens": 86,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-015-probe-2"
+    },
+    {
+      "after_output_tokens": 157,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-015-probe-3"
+    },
+    {
+      "after_output_tokens": 160,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-015-probe-4"
+    },
+    {
+      "after_output_tokens": 180,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-015-probe-5"
+    },
+    {
+      "after_output_tokens": 194,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-015-probe-6"
+    },
+    {
+      "after_output_tokens": 198,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-015-probe-7"
+    },
+    {
+      "after_output_tokens": 231,
+      "mode": "transient_probe",
+      "token_ids": [
+        109
+      ],
+      "candidate_token_ids": [
+        1017,
+        1018
+      ],
+      "operation_id": "e067-rand-6732401-015-probe-8"
+    }
+  ],
+  "e067-rand-6732401-016": [
+    {
+      "after_output_tokens": 54,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-016-probe-0"
+    },
+    {
+      "after_output_tokens": 110,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-016-probe-1"
+    },
+    {
+      "after_output_tokens": 130,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-016-probe-2"
+    },
+    {
+      "after_output_tokens": 158,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-016-probe-3"
+    },
+    {
+      "after_output_tokens": 188,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-016-probe-4"
+    },
+    {
+      "after_output_tokens": 209,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-016-probe-5"
+    }
+  ],
+  "e067-rand-6732401-017": [
+    {
+      "after_output_tokens": 50,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-017-probe-0"
+    },
+    {
+      "after_output_tokens": 208,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-017-probe-1"
+    },
+    {
+      "after_output_tokens": 214,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-017-probe-2"
+    },
+    {
+      "after_output_tokens": 218,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-017-probe-3"
+    },
+    {
+      "after_output_tokens": 222,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-017-probe-4"
+    },
+    {
+      "after_output_tokens": 226,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-017-probe-5"
+    }
+  ],
+  "e067-rand-6732401-018": [
+    {
+      "after_output_tokens": 45,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-018-probe-0"
+    },
+    {
+      "after_output_tokens": 54,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-018-probe-1"
+    },
+    {
+      "after_output_tokens": 58,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-018-probe-2"
+    },
+    {
+      "after_output_tokens": 75,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-018-probe-3"
+    },
+    {
+      "after_output_tokens": 94,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-018-probe-4"
+    },
+    {
+      "after_output_tokens": 140,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-018-probe-5"
+    },
+    {
+      "after_output_tokens": 221,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-018-probe-6"
+    },
+    {
+      "after_output_tokens": 250,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-018-probe-7"
+    }
+  ],
+  "e067-rand-6732401-019": [
+    {
+      "after_output_tokens": 25,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-019-probe-0"
+    },
+    {
+      "after_output_tokens": 76,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-019-probe-1"
+    },
+    {
+      "after_output_tokens": 80,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-019-probe-2"
+    },
+    {
+      "after_output_tokens": 108,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-019-probe-3"
+    },
+    {
+      "after_output_tokens": 119,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-019-probe-4"
+    },
+    {
+      "after_output_tokens": 139,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-019-probe-5"
+    },
+    {
+      "after_output_tokens": 144,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-019-probe-6"
+    },
+    {
+      "after_output_tokens": 157,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-019-probe-7"
+    },
+    {
+      "after_output_tokens": 180,
+      "mode": "transient_probe",
+      "token_ids": [
+        109
+      ],
+      "candidate_token_ids": [
+        1017,
+        1018
+      ],
+      "operation_id": "e067-rand-6732401-019-probe-8"
+    },
+    {
+      "after_output_tokens": 191,
+      "mode": "transient_probe",
+      "token_ids": [
+        110
+      ],
+      "candidate_token_ids": [
+        1019,
+        1020
+      ],
+      "operation_id": "e067-rand-6732401-019-probe-9"
+    },
+    {
+      "after_output_tokens": 211,
+      "mode": "transient_probe",
+      "token_ids": [
+        111
+      ],
+      "candidate_token_ids": [
+        1021,
+        1022
+      ],
+      "operation_id": "e067-rand-6732401-019-probe-10"
+    },
+    {
+      "after_output_tokens": 232,
+      "mode": "transient_probe",
+      "token_ids": [
+        112
+      ],
+      "candidate_token_ids": [
+        1023,
+        1024
+      ],
+      "operation_id": "e067-rand-6732401-019-probe-11"
+    },
+    {
+      "after_output_tokens": 247,
+      "mode": "transient_probe",
+      "token_ids": [
+        113
+      ],
+      "candidate_token_ids": [
+        1025,
+        1026
+      ],
+      "operation_id": "e067-rand-6732401-019-probe-12"
+    },
+    {
+      "after_output_tokens": 254,
+      "mode": "transient_probe",
+      "token_ids": [
+        114
+      ],
+      "candidate_token_ids": [
+        1027,
+        1028
+      ],
+      "operation_id": "e067-rand-6732401-019-probe-13"
+    }
+  ],
+  "e067-rand-6732401-020": [
+    {
+      "after_output_tokens": 60,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-020-probe-0"
+    },
+    {
+      "after_output_tokens": 71,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-020-probe-1"
+    },
+    {
+      "after_output_tokens": 104,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-020-probe-2"
+    },
+    {
+      "after_output_tokens": 114,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-020-probe-3"
+    },
+    {
+      "after_output_tokens": 121,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-020-probe-4"
+    },
+    {
+      "after_output_tokens": 179,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-020-probe-5"
+    },
+    {
+      "after_output_tokens": 182,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-020-probe-6"
+    },
+    {
+      "after_output_tokens": 206,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-020-probe-7"
+    },
+    {
+      "after_output_tokens": 213,
+      "mode": "transient_probe",
+      "token_ids": [
+        109
+      ],
+      "candidate_token_ids": [
+        1017,
+        1018
+      ],
+      "operation_id": "e067-rand-6732401-020-probe-8"
+    }
+  ],
+  "e067-rand-6732401-021": [
+    {
+      "after_output_tokens": 8,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-021-probe-0"
+    },
+    {
+      "after_output_tokens": 49,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-021-probe-1"
+    },
+    {
+      "after_output_tokens": 94,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-021-probe-2"
+    },
+    {
+      "after_output_tokens": 157,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-021-probe-3"
+    },
+    {
+      "after_output_tokens": 206,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-021-probe-4"
+    }
+  ],
+  "e067-rand-6732401-022": [
+    {
+      "after_output_tokens": 15,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-022-probe-0"
+    },
+    {
+      "after_output_tokens": 18,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-022-probe-1"
+    },
+    {
+      "after_output_tokens": 27,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-022-probe-2"
+    },
+    {
+      "after_output_tokens": 79,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-022-probe-3"
+    },
+    {
+      "after_output_tokens": 85,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-022-probe-4"
+    },
+    {
+      "after_output_tokens": 93,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-022-probe-5"
+    },
+    {
+      "after_output_tokens": 160,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-022-probe-6"
+    },
+    {
+      "after_output_tokens": 180,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-022-probe-7"
+    },
+    {
+      "after_output_tokens": 211,
+      "mode": "transient_probe",
+      "token_ids": [
+        109
+      ],
+      "candidate_token_ids": [
+        1017,
+        1018
+      ],
+      "operation_id": "e067-rand-6732401-022-probe-8"
+    },
+    {
+      "after_output_tokens": 213,
+      "mode": "transient_probe",
+      "token_ids": [
+        110
+      ],
+      "candidate_token_ids": [
+        1019,
+        1020
+      ],
+      "operation_id": "e067-rand-6732401-022-probe-9"
+    },
+    {
+      "after_output_tokens": 244,
+      "mode": "transient_probe",
+      "token_ids": [
+        111
+      ],
+      "candidate_token_ids": [
+        1021,
+        1022
+      ],
+      "operation_id": "e067-rand-6732401-022-probe-10"
+    }
+  ],
+  "e067-rand-6732401-023": [
+    {
+      "after_output_tokens": 27,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-023-probe-0"
+    },
+    {
+      "after_output_tokens": 36,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-023-probe-1"
+    },
+    {
+      "after_output_tokens": 61,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-023-probe-2"
+    },
+    {
+      "after_output_tokens": 223,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-023-probe-3"
+    },
+    {
+      "after_output_tokens": 250,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-023-probe-4"
+    }
+  ],
+  "e067-rand-6732401-024": [
+    {
+      "after_output_tokens": 1,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-024-probe-0"
+    },
+    {
+      "after_output_tokens": 95,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-024-probe-1"
+    },
+    {
+      "after_output_tokens": 112,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-024-probe-2"
+    },
+    {
+      "after_output_tokens": 119,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-024-probe-3"
+    },
+    {
+      "after_output_tokens": 126,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-024-probe-4"
+    },
+    {
+      "after_output_tokens": 156,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-024-probe-5"
+    },
+    {
+      "after_output_tokens": 202,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-024-probe-6"
+    },
+    {
+      "after_output_tokens": 206,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-024-probe-7"
+    }
+  ],
+  "e067-rand-6732401-025": [
+    {
+      "after_output_tokens": 19,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-025-probe-0"
+    },
+    {
+      "after_output_tokens": 22,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-025-probe-1"
+    },
+    {
+      "after_output_tokens": 40,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-025-probe-2"
+    },
+    {
+      "after_output_tokens": 100,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-025-probe-3"
+    },
+    {
+      "after_output_tokens": 136,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-025-probe-4"
+    },
+    {
+      "after_output_tokens": 162,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-025-probe-5"
+    },
+    {
+      "after_output_tokens": 169,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-025-probe-6"
+    },
+    {
+      "after_output_tokens": 222,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-025-probe-7"
+    },
+    {
+      "after_output_tokens": 232,
+      "mode": "transient_probe",
+      "token_ids": [
+        109
+      ],
+      "candidate_token_ids": [
+        1017,
+        1018
+      ],
+      "operation_id": "e067-rand-6732401-025-probe-8"
+    },
+    {
+      "after_output_tokens": 240,
+      "mode": "transient_probe",
+      "token_ids": [
+        110
+      ],
+      "candidate_token_ids": [
+        1019,
+        1020
+      ],
+      "operation_id": "e067-rand-6732401-025-probe-9"
+    },
+    {
+      "after_output_tokens": 246,
+      "mode": "transient_probe",
+      "token_ids": [
+        111
+      ],
+      "candidate_token_ids": [
+        1021,
+        1022
+      ],
+      "operation_id": "e067-rand-6732401-025-probe-10"
+    },
+    {
+      "after_output_tokens": 253,
+      "mode": "transient_probe",
+      "token_ids": [
+        112
+      ],
+      "candidate_token_ids": [
+        1023,
+        1024
+      ],
+      "operation_id": "e067-rand-6732401-025-probe-11"
+    }
+  ],
+  "e067-rand-6732401-026": [
+    {
+      "after_output_tokens": 12,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-026-probe-0"
+    },
+    {
+      "after_output_tokens": 73,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-026-probe-1"
+    },
+    {
+      "after_output_tokens": 116,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-026-probe-2"
+    },
+    {
+      "after_output_tokens": 121,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-026-probe-3"
+    },
+    {
+      "after_output_tokens": 151,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-026-probe-4"
+    },
+    {
+      "after_output_tokens": 159,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-026-probe-5"
+    },
+    {
+      "after_output_tokens": 161,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-026-probe-6"
+    },
+    {
+      "after_output_tokens": 202,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-026-probe-7"
+    }
+  ],
+  "e067-rand-6732401-027": [
+    {
+      "after_output_tokens": 8,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-027-probe-0"
+    },
+    {
+      "after_output_tokens": 114,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-027-probe-1"
+    },
+    {
+      "after_output_tokens": 118,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-027-probe-2"
+    },
+    {
+      "after_output_tokens": 119,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-027-probe-3"
+    },
+    {
+      "after_output_tokens": 148,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-027-probe-4"
+    },
+    {
+      "after_output_tokens": 255,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-027-probe-5"
+    }
+  ],
+  "e067-rand-6732401-028": [
+    {
+      "after_output_tokens": 12,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-0"
+    },
+    {
+      "after_output_tokens": 61,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-1"
+    },
+    {
+      "after_output_tokens": 69,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-2"
+    },
+    {
+      "after_output_tokens": 88,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-3"
+    },
+    {
+      "after_output_tokens": 91,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-4"
+    },
+    {
+      "after_output_tokens": 106,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-5"
+    },
+    {
+      "after_output_tokens": 135,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-6"
+    },
+    {
+      "after_output_tokens": 149,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-7"
+    },
+    {
+      "after_output_tokens": 161,
+      "mode": "transient_probe",
+      "token_ids": [
+        109
+      ],
+      "candidate_token_ids": [
+        1017,
+        1018
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-8"
+    },
+    {
+      "after_output_tokens": 173,
+      "mode": "transient_probe",
+      "token_ids": [
+        110
+      ],
+      "candidate_token_ids": [
+        1019,
+        1020
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-9"
+    },
+    {
+      "after_output_tokens": 181,
+      "mode": "transient_probe",
+      "token_ids": [
+        111
+      ],
+      "candidate_token_ids": [
+        1021,
+        1022
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-10"
+    },
+    {
+      "after_output_tokens": 196,
+      "mode": "transient_probe",
+      "token_ids": [
+        112
+      ],
+      "candidate_token_ids": [
+        1023,
+        1024
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-11"
+    },
+    {
+      "after_output_tokens": 211,
+      "mode": "transient_probe",
+      "token_ids": [
+        113
+      ],
+      "candidate_token_ids": [
+        1025,
+        1026
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-12"
+    },
+    {
+      "after_output_tokens": 222,
+      "mode": "transient_probe",
+      "token_ids": [
+        114
+      ],
+      "candidate_token_ids": [
+        1027,
+        1028
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-13"
+    },
+    {
+      "after_output_tokens": 244,
+      "mode": "transient_probe",
+      "token_ids": [
+        115
+      ],
+      "candidate_token_ids": [
+        1029,
+        1030
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-14"
+    },
+    {
+      "after_output_tokens": 246,
+      "mode": "transient_probe",
+      "token_ids": [
+        116
+      ],
+      "candidate_token_ids": [
+        1031,
+        1032
+      ],
+      "operation_id": "e067-rand-6732401-028-probe-15"
+    }
+  ],
+  "e067-rand-6732401-029": [
+    {
+      "after_output_tokens": 5,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-029-probe-0"
+    },
+    {
+      "after_output_tokens": 10,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-029-probe-1"
+    },
+    {
+      "after_output_tokens": 99,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-029-probe-2"
+    },
+    {
+      "after_output_tokens": 131,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-029-probe-3"
+    },
+    {
+      "after_output_tokens": 172,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-029-probe-4"
+    },
+    {
+      "after_output_tokens": 188,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-029-probe-5"
+    },
+    {
+      "after_output_tokens": 200,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-029-probe-6"
+    },
+    {
+      "after_output_tokens": 214,
+      "mode": "transient_probe",
+      "token_ids": [
+        108
+      ],
+      "candidate_token_ids": [
+        1015,
+        1016
+      ],
+      "operation_id": "e067-rand-6732401-029-probe-7"
+    },
+    {
+      "after_output_tokens": 229,
+      "mode": "transient_probe",
+      "token_ids": [
+        109
+      ],
+      "candidate_token_ids": [
+        1017,
+        1018
+      ],
+      "operation_id": "e067-rand-6732401-029-probe-8"
+    },
+    {
+      "after_output_tokens": 246,
+      "mode": "transient_probe",
+      "token_ids": [
+        110
+      ],
+      "candidate_token_ids": [
+        1019,
+        1020
+      ],
+      "operation_id": "e067-rand-6732401-029-probe-9"
+    }
+  ],
+  "e067-rand-6732401-030": [
+    {
+      "after_output_tokens": 3,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-030-probe-0"
+    },
+    {
+      "after_output_tokens": 37,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-030-probe-1"
+    },
+    {
+      "after_output_tokens": 72,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-030-probe-2"
+    },
+    {
+      "after_output_tokens": 76,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-030-probe-3"
+    },
+    {
+      "after_output_tokens": 95,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-030-probe-4"
+    },
+    {
+      "after_output_tokens": 194,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-030-probe-5"
+    },
+    {
+      "after_output_tokens": 242,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-030-probe-6"
+    }
+  ],
+  "e067-rand-6732401-031": [
+    {
+      "after_output_tokens": 43,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1002
+      ],
+      "operation_id": "e067-rand-6732401-031-probe-0"
+    },
+    {
+      "after_output_tokens": 46,
+      "mode": "transient_probe",
+      "token_ids": [
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "operation_id": "e067-rand-6732401-031-probe-1"
+    },
+    {
+      "after_output_tokens": 80,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1005,
+        1006
+      ],
+      "operation_id": "e067-rand-6732401-031-probe-2"
+    },
+    {
+      "after_output_tokens": 87,
+      "mode": "transient_probe",
+      "token_ids": [
+        104
+      ],
+      "candidate_token_ids": [
+        1007,
+        1008
+      ],
+      "operation_id": "e067-rand-6732401-031-probe-3"
+    },
+    {
+      "after_output_tokens": 158,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1009,
+        1010
+      ],
+      "operation_id": "e067-rand-6732401-031-probe-4"
+    },
+    {
+      "after_output_tokens": 193,
+      "mode": "transient_probe",
+      "token_ids": [
+        106
+      ],
+      "candidate_token_ids": [
+        1011,
+        1012
+      ],
+      "operation_id": "e067-rand-6732401-031-probe-5"
+    },
+    {
+      "after_output_tokens": 199,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1013,
+        1014
+      ],
+      "operation_id": "e067-rand-6732401-031-probe-6"
+    }
+  ]
+}

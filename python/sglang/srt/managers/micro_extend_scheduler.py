@@ -766,7 +766,7 @@ class SchedulerMicroExtendExecutor:
         peak["transaction_state_slots"] = max(peak["transaction_state_slots"], active_state_slots)
 
     def _write_resource_peak(self) -> None:
-        if self._resource_peak_written or not self._evidence_path:
+        if getattr(self, "_resource_peak_written", False) or not getattr(self, "_evidence_path", None):
             return
         try:
             with open(self._evidence_path, "a", encoding="utf-8") as handle:

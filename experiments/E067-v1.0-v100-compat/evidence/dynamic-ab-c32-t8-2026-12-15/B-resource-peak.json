@@ -1,0 +1,10 @@
+{
+  "scope": "same-step B service run, repeats 0-2",
+  "formal_live_request_peak": 32,
+  "transaction_capacity_configured": 8,
+  "transaction_capacity_simultaneous_observed": 8,
+  "transactional_request_rows_simultaneous_observed": 8,
+  "transaction_mamba_state_slots_per_active_operation": 1,
+  "evidence_basis": "service emitted resource_peak event with formal_requests=32, transaction_capacity=8, transaction_req_rows=8, transaction_state_slots=1; per-operation scheduler ledger shows max observed group size 6",
+  "note": "The resource peak sample is process-wide across the three sequential randomized repeats, not a separate max for each repeat."
+}

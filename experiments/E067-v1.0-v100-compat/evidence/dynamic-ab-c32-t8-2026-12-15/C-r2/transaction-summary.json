@@ -1,0 +1,32 @@
+{
+  "planned": 270,
+  "observed": 270,
+  "ledger_decisions": 270,
+  "batch_size_distribution": {
+    "8": 264,
+    "5": 5,
+    "1": 1
+  },
+  "dispatch_reason_distribution": {
+    "full": 264,
+    "timeout": 5,
+    "idle": 1
+  },
+  "wait_steps": {
+    "mean": 3.7888888888888888,
+    "p50": 3,
+    "p95": 10,
+    "max": 16
+  },
+  "ready_wait_ms": {
+    "p50": 131.0092459898442,
+    "p95": 859.2115589999594
+  },
+  "probe_e2e_ms": {
+    "p50": 421.6826729825698,
+    "p95": 1334.3578610219993,
+    "max": 2657.9839150072075
+  },
+  "max_temp_req_row_id": 39,
+  "max_temp_state_slot_id": 64
+}

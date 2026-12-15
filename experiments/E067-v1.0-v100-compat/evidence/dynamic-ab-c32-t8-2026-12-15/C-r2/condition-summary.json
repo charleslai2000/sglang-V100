@@ -1,0 +1,17 @@
+{
+  "condition": "C",
+  "mode": "dynamic_batch",
+  "repeat": 2,
+  "seed": 6732403,
+  "duration_seconds": 45.25139360403409,
+  "effective_output_tps": 181.0330985976462,
+  "request_tpot_ms_mean": 167.06913034705553,
+  "request_latency_ms_p50": 43032.16552734375,
+  "request_latency_ms_p95": 44322.458028793335,
+  "output_tokens": 8192,
+  "planned_probes": 270,
+  "observed_probes": 270,
+  "identity_complete": true,
+  "report": "/var/tmp/e067-dynamic-ab-corrected-2026-12-15/C-r2/load-report.json",
+  "ledger": "/var/tmp/e067-dynamic-ab-corrected-2026-12-15/C-r2/transactions.jsonl"
+}

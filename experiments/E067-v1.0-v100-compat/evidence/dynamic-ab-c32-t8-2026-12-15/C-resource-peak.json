@@ -1,0 +1,7 @@
+{
+  "event": "resource_peak",
+  "formal_requests": 32,
+  "transaction_capacity": 8,
+  "transaction_req_rows": 8,
+  "transaction_state_slots": 1
+}
