@@ -80,7 +80,6 @@ def main():
             env["E067_MAX_RUNNING_REQUESTS"] = "32"
             env["E067_MAX_MAMBA_CACHE_SIZE"] = "64"
             env.pop("SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE", None)
-            env.pop("SGLANG_TEST_MICRO_EXTEND_SAME_STEP", None)
             env.pop("SGLANG_TEST_MICRO_EXTEND_MAX_WAIT_STEPS", None)
             started = time.monotonic()
             if mode == "pure_decode":
