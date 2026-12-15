@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Replay one captured operation through SGLang's native prefill/Decode kernels."""
+import argparse
+import json
+import math
+import sys
+from array import array
+from pathlib import Path
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--capture", required=True)
+    parser.add_argument("--tx", required=True)
+    parser.add_argument("--sdk", required=True)
+    parser.add_argument("--operation-id", required=True)
+    parser.add_argument("--runner-port", type=int, default=29879)
+    parser.add_argument("--tolerance", type=float, default=0.02)
+    parser.add_argument("--output", required=True)
+    args = parser.parse_args()
+
+    root = Path(__file__).resolve().parents[3]
+    sys.path.insert(0, str(root / "experiments/E068-e066-v1-migration/tools"))
+
+    import torch
+    from e068_teacher_forcing import _ReferenceTree, load_runner
+    from sglang.srt.distributed.parallel_state import destroy_distributed_environment
+    from sglang.srt.managers.overlap_utils import resolve_forward_inputs
+    from sglang.srt.managers.schedule_batch import Req, ScheduleBatch
+    from sglang.srt.model_executor.forward_batch_info import ForwardBatch
+    from sglang.srt.model_executor.forward_context import ForwardContext, forward_context
+    from sglang.srt.sampling.sampling_params import SamplingParams
+    from sglang.srt.speculative.spec_info import SpeculativeAlgorithm
+
+    capture, tx_path = Path(args.capture), Path(args.tx)
+    sdk = json.loads(Path(args.sdk).read_text())
+    operation_id = args.operation_id
+    plan_matches = [
+        op for op in sdk["runtime_test_plan"] if op["operation_id"] == operation_id
+    ]
+    sdk_matches = [
+        op for op in sdk["cognitive_operation_results"] if op["operation_id"] == operation_id
+    ]
+    if len(plan_matches) != 1 or len(sdk_matches) != 1:
+        raise RuntimeError(f"SDK operation/plan mismatch for {operation_id}")
+    tx_matches = [
+        json.loads(line)
+        for line in tx_path.read_text().splitlines()
+        if line.strip()
+        and (row := json.loads(line)).get("rid") == sdk["rid"]
+        and row.get("operation_id") == operation_id
+        and row.get("decision") == "pending"
+    ]
+    if len(tx_matches) != 1:
+        raise RuntimeError(f"expected one pending transaction for {operation_id}")
+    tx = tx_matches[0]
+    forwards = [json.loads(line) for line in capture.read_text().splitlines() if line.strip()]
+    start, stop = [int(x) for x in tx["forward_span"]]
+    full = [int(x) for x in tx["input_token_ids"] + tx["append_token_ids"]]
+    target_rows = [
+        (forward, row)
+        for forward in forwards
+        if forward.get("forward_kind") == "transaction"
+        for row in forward.get("row_slices", [])
+        if row.get("rid") == sdk["rid"]
+        and [int(x) for x in row.get("positions", [])] == list(range(start, stop))
+        and [int(x) for x in row.get("token_ids", [])] == full[start:stop]
+    ]
+    if len(target_rows) != 1:
+        raise RuntimeError(f"capture row match count {len(target_rows)} for {operation_id}")
+    _, captured = target_rows[0]
+    after = int(plan_matches[0]["after_output_tokens"])
+    prompt = [int(x) for x in sdk["prompt_token_ids"]]
+    output = [int(x) for x in sdk["response_token_ids"]]
+    prefix = prompt + output[: after - 1]
+    if full[:start] != prefix or start != len(prefix):
+        raise RuntimeError(f"formal prefix identity mismatch for {operation_id}")
+    if [int(x) for x in tx["append_token_ids"]] != [int(x) for x in plan_matches[0]["token_ids"]]:
+        raise RuntimeError(f"operation input identity mismatch for {operation_id}")
+
+    runner = config = None
+    try:
+        runner, config = load_runner(
+            args.runner_port,
+            page_size=256,
+            swa_full_tokens_ratio=0.8,
+            context_length=36868,
+            max_running_requests=32,
+        )
+        pool, allocator = runner.req_to_token_pool, runner.token_to_kv_pool_allocator
+        tree = _ReferenceTree(runner, pool, allocator)
+        req = Req(
+            rid=f"e067-sglang-stream-{sdk['rid']}",
+            origin_input_text=None,
+            origin_input_ids=array("q", prompt),
+            origin_input_ids_unpadded=array("q", prompt),
+            sampling_params=SamplingParams(
+                temperature=0, top_p=1, top_k=1, max_new_tokens=0
+            ),
+            return_logprob=True,
+            top_logprobs_num=0,
+            token_ids_logprob=None,
+            return_sampling_mask=False,
+            stream=False,
+            lora_id=None,
+            eos_token_ids=set(),
+            require_reasoning=False,
+            vocab_size=config.vocab_size,
+            time_stats=None,
+        )
+        req.refresh_fill_ids()
+        req.multimodal_inputs = None
+        req.input_embeds = None
+        req.positional_embed_overrides = None
+        req.grammar = None
+        req.kv.cache_protected_len = 0
+        req.retracted_stain = True
+        req._cache_breakdown_computed = True
+
+        def run(batch):
+            resolve_forward_inputs(batch, None)
+            forward = ForwardBatch.init_new(
+                batch, runner, return_hidden_states_before_norm=False
+            )
+            with forward_context(
+                ForwardContext(attn_backend=runner.attn_backend), forward_batch=forward
+            ):
+                result = runner.forward(forward)
+            torch.cuda.synchronize(runner.device)
+            return result.logits_output
+
+        batch = ScheduleBatch.init_new(
+            [req], pool, allocator, tree, config, enable_overlap=False,
+            spec_algorithm=SpeculativeAlgorithm.NONE,
+        )
+        req.prefix_len, req.extend_end = 0, len(prompt)
+        req.logprob_start_len = 0
+        batch.prepare_for_extend()
+        run(batch)
+        req.kv.kv_allocated_len = req.kv.kv_committed_len = len(prompt)
+
+        for token in output[: after - 1]:
+            req.output_ids.append(token)
+            batch.input_ids = torch.tensor([token], dtype=torch.int64, device=runner.device)
+            batch.prepare_for_decode()
+            run(batch)
+            committed = int(batch.seq_lens_cpu[0])
+            req.kv.kv_allocated_len = req.kv.kv_committed_len = committed
+
+        committed = len(prefix)
+        if int(req.kv.kv_committed_len) != committed:
+            raise RuntimeError(
+                f"native Decode committed {req.kv.kv_committed_len}, expected {committed}"
+            )
+        req.origin_input_ids = array("q", full)
+        req.origin_input_ids_unpadded = array("q", full)
+        req.output_ids = array("q")
+        req.refresh_fill_ids()
+        req.prefix_len, req.extend_end = committed, len(full)
+        req.logprob_start_len = committed
+        req.kv.kv_allocated_len = req.kv.kv_committed_len = committed
+        tx_batch = ScheduleBatch.init_new(
+            [req], pool, allocator, tree, config, enable_overlap=False,
+            spec_algorithm=SpeculativeAlgorithm.NONE,
+        )
+        tx_batch.prepare_for_extend()
+        logits = run(tx_batch)
+        native_span = [float(x) for x in logits.input_token_logprobs.float().cpu().tolist()]
+        native_candidates = torch.log_softmax(
+            logits.next_token_logits[-1].float(), dim=-1
+        )
+        candidate_ids = [int(x) for x in tx["candidate_token_ids"]]
+        stream_scores = [float(native_candidates[token].item()) for token in candidate_ids]
+        captured_span = [float(x) for x in captured["input_token_logprobs"]]
+        span_deltas = [abs(x - y) for x, y in zip(captured_span, native_span)]
+        sdk_scores = sdk_matches[0].get("result")
+        score_deltas = (
+            [abs(float(x) - y) for x, y in zip(sdk_scores, stream_scores)]
+            if candidate_ids and isinstance(sdk_scores, list) and len(sdk_scores) == len(stream_scores)
+            else []
+        )
+        result = {
+            "pass": len(span_deltas) == len(captured_span)
+            and all(math.isfinite(x) and x <= args.tolerance for x in span_deltas)
+            and (not candidate_ids or (len(score_deltas) == len(candidate_ids) and all(x <= args.tolerance for x in score_deltas))),
+            "rid": sdk["rid"],
+            "operation_id": operation_id,
+            "after_output_tokens": after,
+            "batch_capture_size": target_rows[0][0].get("batch_size"),
+            "identity_verified": True,
+            "transaction_token_ids": full[start:stop],
+            "captured_batch_span_logprobs": captured_span,
+            "native_sglang_stream_span_logprobs": native_span,
+            "span_absolute_deltas": span_deltas,
+            "max_span_delta": max(span_deltas, default=0.0),
+            "candidate_token_ids": candidate_ids,
+            "sdk_candidate_logprobs": sdk_scores,
+            "native_sglang_stream_candidate_logprobs": stream_scores,
+            "candidate_absolute_deltas": score_deltas,
+            "max_candidate_delta": max(score_deltas, default=0.0),
+            "tolerance": args.tolerance,
+        }
+        Path(args.output).write_text(json.dumps(result, indent=2) + "\n")
+        print(json.dumps(result, indent=2))
+        return 0 if result["pass"] else 1
+    finally:
+        destroy_distributed_environment()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

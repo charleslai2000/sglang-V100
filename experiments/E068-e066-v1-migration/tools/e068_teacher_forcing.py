@@ -43,7 +43,14 @@ from sglang.srt.sampling.sampling_params import SamplingParams
 from sglang.srt.server_args import ServerArgs
 from sglang.srt.speculative.spec_info import SpeculativeAlgorithm
 
-def load_runner(master_port: int):
+def load_runner(
+    master_port: int,
+    *,
+    page_size: int = 1,
+    swa_full_tokens_ratio: float = 1.0,
+    context_length: int = 16384,
+    max_running_requests: int = 16,
+):
     server_args = ServerArgs(
         model_path="/var/tmp/lfm3",
         tokenizer_path="/var/tmp/lfm3",
@@ -57,10 +64,10 @@ def load_runner(master_port: int):
         disable_radix_cache=True,
         skip_server_warmup=True,
         mem_fraction_static=0.82,
-        context_length=16384,
-        max_running_requests=16,
-        page_size=1,
-        swa_full_tokens_ratio=1.0,
+        context_length=context_length,
+        max_running_requests=max_running_requests,
+        page_size=page_size,
+        swa_full_tokens_ratio=swa_full_tokens_ratio,
         disable_overlap_schedule=True,
     )
     server_args.resolve_once()

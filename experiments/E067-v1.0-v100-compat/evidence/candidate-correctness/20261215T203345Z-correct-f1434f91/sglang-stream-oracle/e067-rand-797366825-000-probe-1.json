@@ -1,0 +1,35 @@
+{
+  "pass": true,
+  "rid": "e067-rand-797366825-000",
+  "operation_id": "e067-rand-797366825-000-probe-1",
+  "after_output_tokens": 12,
+  "batch_capture_size": 8,
+  "identity_verified": true,
+  "transaction_token_ids": [
+    29064,
+    301,
+    401
+  ],
+  "captured_batch_span_logprobs": [
+    -27.662322998046875,
+    -9.671512603759766,
+    -15.33602523803711
+  ],
+  "native_sglang_stream_span_logprobs": [
+    -27.664278030395508,
+    -9.67771053314209,
+    -15.333697319030762
+  ],
+  "span_absolute_deltas": [
+    0.0019550323486328125,
+    0.006197929382324219,
+    0.0023279190063476562
+  ],
+  "max_span_delta": 0.006197929382324219,
+  "candidate_token_ids": [],
+  "sdk_candidate_logprobs": null,
+  "native_sglang_stream_candidate_logprobs": [],
+  "candidate_absolute_deltas": [],
+  "max_candidate_delta": 0.0,
+  "tolerance": 0.02
+}
