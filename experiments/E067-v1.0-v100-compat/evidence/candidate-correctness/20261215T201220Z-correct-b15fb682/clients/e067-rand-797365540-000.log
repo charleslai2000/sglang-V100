@@ -1,0 +1,118 @@
+{
+  "rid": "e067-rand-797365540-000",
+  "operation_id": "e066-plan-dbadde76ae524207a246607ed7d9b125",
+  "response_id": "e067-rand-797365540-000",
+  "finish_reason": "length",
+  "text": "We need to parse the user's message: \"independentas an independent randomized request 0\". This seems like a fragment or possibly a typo. It might",
+  "response_token_ids": [
+    2083,
+    1094,
+    310,
+    22415,
+    278,
+    4695,
+    589,
+    5781,
+    34,
+    496,
+    549,
+    29064,
+    301,
+    401,
+    6553,
+    25537,
+    5439,
+    229,
+    24,
+    2784,
+    969,
+    5917,
+    1171,
+    267,
+    16184,
+    432,
+    10708,
+    267,
+    92952,
+    22,
+    810,
+    2223
+  ],
+  "sglext_output_token_ids": null,
+  "cognitive_operation_results": [
+    {
+      "operation_id": "e067-rand-797365540-000-probe-0",
+      "mode": "transient_probe",
+      "result": [
+        -18.149497985839844,
+        -15.79451847076416
+      ],
+      "score_positions": []
+    },
+    {
+      "operation_id": "e067-rand-797365540-000-probe-1",
+      "mode": "append",
+      "result": null,
+      "score_positions": null
+    }
+  ],
+  "usage": {
+    "completion_tokens": 32,
+    "prompt_tokens": 16,
+    "total_tokens": 48,
+    "completion_tokens_details": {
+      "accepted_prediction_tokens": null,
+      "audio_tokens": null,
+      "reasoning_tokens": 0,
+      "rejected_prediction_tokens": null
+    },
+    "prompt_tokens_details": null,
+    "reasoning_tokens": 0
+  },
+  "usage_consistent_with_response_token_ids": true,
+  "response_count": 1,
+  "runtime_test_plan": [
+    {
+      "after_output_tokens": 2,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1101
+      ],
+      "operation_id": "e067-rand-797365540-000-probe-0"
+    },
+    {
+      "after_output_tokens": 12,
+      "mode": "append",
+      "token_ids": [
+        301,
+        401
+      ],
+      "operation_id": "e067-rand-797365540-000-probe-1"
+    }
+  ],
+  "final_after_output_tokens": 32,
+  "plan_override": true,
+  "minimal_prompt": true,
+  "prompt_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    549,
+    29064,
+    25537,
+    5439,
+    229,
+    24,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "rid": "e066-controller-0c9034f0a8314780a5f1284df96d1d99",
+  "forward_mode": "2",
+  "runtime_phase_at_observer": "DECODE",
+  "pending_operation_at_observer": null,
+  "operation_seq_at_observer": 1,
+  "is_decode": true,
+  "can_run_graph": true,
+  "origin_input_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    52071,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901
+  ],
+  "output_ids": [
+    597,
+    4695
+  ],
+  "request_history_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    52071,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901,
+    597,
+    4695
+  ],
+  "forward_input_ids": [
+    4695
+  ],
+  "positions": [
+    12
+  ],
+  "seq_lens": [
+    13
+  ],
+  "pending_token_id": 4695,
+  "logits_shape": [
+    1,
+    128000
+  ],
+  "logits_file": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/candidate-correctness/20261215T204128Z-rowfail-fda54388/decodes/e066-controller-0c9034f0a8314780a5f1284df96d1d99-seq001.logits.pt",
+  "pool_snapshot": {
+    "size": 32,
+    "transaction_reserved_rows": 8,
+    "alloc_size": 41,
+    "physical_rows": 40,
+    "free_row_count": 39,
+    "free_row_min": 1,
+    "free_row_max": 40,
+    "allocated_rows": [
+      39
+    ],
+    "allocated_row_max": 39,
+    "transaction_capacity_in_use": 0,
+    "transaction_rows_in_use": 0,
+    "schedulable_available_size": 31
+  }
+}

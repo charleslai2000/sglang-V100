@@ -1,0 +1,95 @@
+{
+  "rid": "e067-rand-797366825-006",
+  "forward_mode": "2",
+  "runtime_phase_at_observer": "DECODE",
+  "pending_operation_at_observer": null,
+  "operation_seq_at_observer": 1,
+  "is_decode": true,
+  "can_run_graph": true,
+  "origin_input_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    549,
+    29064,
+    25537,
+    5439,
+    229,
+    30,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901
+  ],
+  "output_ids": [
+    2083,
+    1094,
+    310,
+    22415,
+    278
+  ],
+  "request_history_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    549,
+    29064,
+    25537,
+    5439,
+    229,
+    30,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901,
+    2083,
+    1094,
+    310,
+    22415,
+    278
+  ],
+  "forward_input_ids": [
+    278
+  ],
+  "positions": [
+    20
+  ],
+  "seq_lens": [
+    21
+  ],
+  "pending_token_id": 278,
+  "logits_shape": [
+    1,
+    128000
+  ],
+  "logits_file": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/candidate-correctness/20261215T203345Z-correct-f1434f91/decodes/e067-rand-797366825-006-seq001.logits.pt",
+  "pool_snapshot": {
+    "size": 32,
+    "transaction_reserved_rows": 8,
+    "alloc_size": 41,
+    "physical_rows": 40,
+    "free_row_count": 32,
+    "free_row_min": 1,
+    "free_row_max": 32,
+    "allocated_rows": [
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40
+    ],
+    "allocated_row_max": 40,
+    "transaction_capacity_in_use": 0,
+    "transaction_rows_in_use": 0,
+    "schedulable_available_size": 24
+  }
+}

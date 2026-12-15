@@ -1,0 +1,31 @@
+{
+  "run_id": "20261215T201220Z-correct-b15fb682",
+  "output_dir": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/candidate-correctness/20261215T201220Z-correct-b15fb682",
+  "sdk_results": 8,
+  "transaction_lines": 49,
+  "forward_lines": 5,
+  "pool_snapshot": {
+    "size": 32,
+    "transaction_reserved_rows": 8,
+    "alloc_size": 41,
+    "physical_rows": 40,
+    "free_row_count": 39,
+    "free_row_min": 1,
+    "free_row_max": 39,
+    "allocated_rows": [
+      40
+    ],
+    "allocated_row_max": 40,
+    "transaction_capacity_in_use": 0,
+    "transaction_rows_in_use": 0,
+    "schedulable_available_size": 31,
+    "captured_at_monotonic": 548411.372509756
+  },
+  "batch_row_oracle": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/candidate-correctness/20261215T201220Z-correct-b15fb682/batch-row-oracle.json",
+  "oracle_pass": false,
+  "matched_rows": 16,
+  "rows_over_tolerance": 4,
+  "max_row_delta": 0.027231216430664062,
+  "max_score_delta": 0.019301414489746094,
+  "passed": false
+}

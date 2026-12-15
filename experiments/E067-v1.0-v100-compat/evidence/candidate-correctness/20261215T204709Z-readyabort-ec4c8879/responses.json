@@ -1,0 +1,47 @@
+[
+  {
+    "rid": "20261215T204709Z-readyabort-ec4c8879-target",
+    "finish_reason": "abort",
+    "output_token_ids": [],
+    "operation_results": null
+  },
+  {
+    "rid": "20261215T204709Z-readyabort-ec4c8879-decode-peer",
+    "finish_reason": "length",
+    "output_token_ids": [
+      2083,
+      1094,
+      310,
+      22415,
+      278,
+      4695,
+      589,
+      5635,
+      34,
+      496,
+      3289,
+      40817,
+      229,
+      1217,
+      23808,
+      885,
+      60,
+      15285,
+      24933,
+      66,
+      21,
+      3289,
+      396,
+      446,
+      21,
+      1516,
+      28,
+      75,
+      26187,
+      33,
+      5229,
+      3454
+    ],
+    "operation_results": null
+  }
+]

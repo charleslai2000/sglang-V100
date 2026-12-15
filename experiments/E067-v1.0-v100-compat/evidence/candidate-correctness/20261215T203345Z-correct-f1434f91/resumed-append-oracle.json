@@ -1,0 +1,62 @@
+{
+  "rid": "e067-rand-797366825-000",
+  "same_request_commit_then_decode": true,
+  "forward_observer": "ForwardObserver.after_forward",
+  "forward_mode": "2",
+  "can_run_graph": true,
+  "runtime_phase_at_observer": "DECODE",
+  "operation_seq_at_observer": 2,
+  "transaction_metadata": {
+    "operation_id": "e067-rand-797366825-000-probe-1",
+    "mode": "append",
+    "decisions": [
+      "commit",
+      "pending"
+    ],
+    "forward_span": [
+      27,
+      30
+    ],
+    "append_token_ids": [
+      301,
+      401
+    ],
+    "committed_input_len": 31,
+    "pre_commit_input_len": 28,
+    "metadata_source_decision": "commit",
+    "metadata_source_stage": "before_transfer"
+  },
+  "transaction_forward_span": [
+    27,
+    30
+  ],
+  "prompt_tokens": 16,
+  "committed_output_tokens_at_observation": 15,
+  "exact_decode_history_tokens": 31,
+  "decode_input_pending_token_id": 6553,
+  "argmax_scored_next_token_id": 25537,
+  "decode_position": 30,
+  "decode_seq_len": 31,
+  "native_raw_logits_shape": [
+    1,
+    128000
+  ],
+  "teacher_forcing_chunk_size": 256,
+  "sampling_parameters": {
+    "temperature": 0,
+    "top_k": 1,
+    "top_p": 1,
+    "repetition_penalty": 1.0,
+    "logit_bias": {},
+    "grammar": null
+  },
+  "native_decode_argmax_token_logprob": -0.04089588299393654,
+  "teacher_forcing_argmax_token_logprob": -0.04031519964337349,
+  "absolute_logprob_delta": 0.0005806833505630493,
+  "native_decode_argmax_token_id": 25537,
+  "teacher_forcing_argmax_token_id": 25537,
+  "argmax_matches": true,
+  "tolerance": 0.02,
+  "pass": true,
+  "capture_file": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/candidate-correctness/20261215T203345Z-correct-f1434f91/decodes/e067-rand-797366825-000-seq002.json"
+}

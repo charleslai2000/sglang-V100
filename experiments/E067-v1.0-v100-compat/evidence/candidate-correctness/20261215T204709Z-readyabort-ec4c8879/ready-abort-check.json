@@ -1,0 +1,65 @@
+{
+  "run_id": "20261215T204709Z-readyabort-ec4c8879",
+  "ready_event": "[2026-12-15 20:48:08 PID457291] Cognitive lifecycle {'event': 'micro_extend_ready:20261215T204709Z-readyabort-ec4c8879-target-probe', 'event_seq': 2, 'monotonic_time': 550499.901247386, 'rid': '20261215T204709Z-readyabort-ec4c8879-target', 'operation_id': '20261215T204709Z-readyabort-ec4c8879-target-probe', 'operation_seq': 0, 'phase': 'PAUSED_FOR_MICRO_EXTEND', 'finished_reason': 'None', 'output_ids_len': 2, 'req_finished': False, 'cancel_requested': False, 'req_pool_idx': 39, 'kv_committed_len': 32, 'kv_allocated_len': 32}",
+  "abort_sent_monotonic": 550499.915845931,
+  "target_rid": "20261215T204709Z-readyabort-ec4c8879-target",
+  "peer_rid": "20261215T204709Z-readyabort-ec4c8879-decode-peer",
+  "target_transaction_events": [],
+  "responses": [
+    {
+      "rid": "20261215T204709Z-readyabort-ec4c8879-target",
+      "finish_reason": "abort",
+      "output_token_ids": [],
+      "operation_results": null
+    },
+    {
+      "rid": "20261215T204709Z-readyabort-ec4c8879-decode-peer",
+      "finish_reason": "length",
+      "output_token_ids": [
+        2083,
+        1094,
+        310,
+        22415,
+        278,
+        4695,
+        589,
+        5635,
+        34,
+        496,
+        3289,
+        40817,
+        229,
+        1217,
+        23808,
+        885,
+        60,
+        15285,
+        24933,
+        66,
+        21,
+        3289,
+        396,
+        446,
+        21,
+        1516,
+        28,
+        75,
+        26187,
+        33,
+        5229,
+        3454
+      ],
+      "operation_results": null
+    }
+  ],
+  "strict_idle_metrics_zero": {
+    "sglang:token_usage{": true,
+    "sglang:full_token_usage{": true,
+    "sglang:window_token_usage{": true,
+    "sglang:swa_token_usage{": true,
+    "sglang:mamba_usage{": true
+  },
+  "passed": true,
+  "server_log": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/candidate-correctness/20261215T204709Z-readyabort-ec4c8879/server.log",
+  "transactions": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/candidate-correctness/20261215T204709Z-readyabort-ec4c8879/transactions.jsonl"
+}

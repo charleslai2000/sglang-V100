@@ -1,0 +1,190 @@
+{
+  "e067-rand-797365540-000": [
+    {
+      "after_output_tokens": 2,
+      "mode": "transient_probe",
+      "token_ids": [
+        101
+      ],
+      "candidate_token_ids": [
+        1001,
+        1101
+      ],
+      "operation_id": "e067-rand-797365540-000-probe-0"
+    },
+    {
+      "after_output_tokens": 12,
+      "mode": "append",
+      "token_ids": [
+        301,
+        401
+      ],
+      "operation_id": "e067-rand-797365540-000-probe-1"
+    }
+  ],
+  "e067-rand-797365540-001": [
+    {
+      "after_output_tokens": 2,
+      "mode": "transient_probe",
+      "token_ids": [
+        102,
+        202
+      ],
+      "candidate_token_ids": [
+        1002,
+        1102
+      ],
+      "operation_id": "e067-rand-797365540-001-probe-0"
+    },
+    {
+      "after_output_tokens": 12,
+      "mode": "append",
+      "token_ids": [
+        302,
+        402
+      ],
+      "operation_id": "e067-rand-797365540-001-probe-1"
+    }
+  ],
+  "e067-rand-797365540-002": [
+    {
+      "after_output_tokens": 3,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        1003,
+        1103
+      ],
+      "operation_id": "e067-rand-797365540-002-probe-0"
+    },
+    {
+      "after_output_tokens": 12,
+      "mode": "append",
+      "token_ids": [
+        303,
+        403
+      ],
+      "operation_id": "e067-rand-797365540-002-probe-1"
+    }
+  ],
+  "e067-rand-797365540-003": [
+    {
+      "after_output_tokens": 3,
+      "mode": "transient_probe",
+      "token_ids": [
+        104,
+        204
+      ],
+      "candidate_token_ids": [
+        1004,
+        1104
+      ],
+      "operation_id": "e067-rand-797365540-003-probe-0"
+    },
+    {
+      "after_output_tokens": 12,
+      "mode": "append",
+      "token_ids": [
+        304,
+        404
+      ],
+      "operation_id": "e067-rand-797365540-003-probe-1"
+    }
+  ],
+  "e067-rand-797365540-004": [
+    {
+      "after_output_tokens": 4,
+      "mode": "transient_probe",
+      "token_ids": [
+        105
+      ],
+      "candidate_token_ids": [
+        1005,
+        1105
+      ],
+      "operation_id": "e067-rand-797365540-004-probe-0"
+    },
+    {
+      "after_output_tokens": 12,
+      "mode": "append",
+      "token_ids": [
+        305,
+        405
+      ],
+      "operation_id": "e067-rand-797365540-004-probe-1"
+    }
+  ],
+  "e067-rand-797365540-005": [
+    {
+      "after_output_tokens": 4,
+      "mode": "transient_probe",
+      "token_ids": [
+        106,
+        206
+      ],
+      "candidate_token_ids": [
+        1006,
+        1106
+      ],
+      "operation_id": "e067-rand-797365540-005-probe-0"
+    },
+    {
+      "after_output_tokens": 12,
+      "mode": "append",
+      "token_ids": [
+        306,
+        406
+      ],
+      "operation_id": "e067-rand-797365540-005-probe-1"
+    }
+  ],
+  "e067-rand-797365540-006": [
+    {
+      "after_output_tokens": 5,
+      "mode": "transient_probe",
+      "token_ids": [
+        107
+      ],
+      "candidate_token_ids": [
+        1007,
+        1107
+      ],
+      "operation_id": "e067-rand-797365540-006-probe-0"
+    },
+    {
+      "after_output_tokens": 12,
+      "mode": "append",
+      "token_ids": [
+        307,
+        407
+      ],
+      "operation_id": "e067-rand-797365540-006-probe-1"
+    }
+  ],
+  "e067-rand-797365540-007": [
+    {
+      "after_output_tokens": 5,
+      "mode": "transient_probe",
+      "token_ids": [
+        108,
+        208
+      ],
+      "candidate_token_ids": [
+        1008,
+        1108
+      ],
+      "operation_id": "e067-rand-797365540-007-probe-0"
+    },
+    {
+      "after_output_tokens": 12,
+      "mode": "append",
+      "token_ids": [
+        308,
+        408
+      ],
+      "operation_id": "e067-rand-797365540-007-probe-1"
+    }
+  ]
+}

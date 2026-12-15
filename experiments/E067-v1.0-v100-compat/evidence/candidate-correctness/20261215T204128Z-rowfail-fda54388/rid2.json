@@ -1,0 +1,99 @@
+{
+  "rid": "e066-controller-0c9034f0a8314780a5f1284df96d1d99",
+  "operation_id": "e066-plan-ed625aa403d349e29c4b974344ff2108",
+  "response_id": "e066-controller-0c9034f0a8314780a5f1284df96d1d99",
+  "finish_reason": "length",
+  "text": "The user says \"hello\". We need to respond in a friendly manner. There's no request for disallowed content. Just greet them.\n\nWe should follow the guidelines",
+  "response_token_ids": [
+    597,
+    4695,
+    2997,
+    496,
+    52071,
+    2784,
+    1275,
+    1094,
+    310,
+    6119,
+    296,
+    267,
+    16243,
+    9109,
+    22,
+    1978,
+    589,
+    794,
+    5439,
+    374,
+    117377,
+    3639,
+    22,
+    5446,
+    63554,
+    876,
+    63908,
+    2083,
+    1252,
+    1360,
+    278,
+    11473
+  ],
+  "sglext_output_token_ids": null,
+  "cognitive_operation_results": [
+    {
+      "operation_id": "rid2-probe",
+      "mode": "transient_probe",
+      "result": [
+        -9.412724494934082,
+        -9.383427619934082
+      ],
+      "score_positions": []
+    }
+  ],
+  "usage": {
+    "completion_tokens": 32,
+    "prompt_tokens": 11,
+    "total_tokens": 43,
+    "completion_tokens_details": {
+      "accepted_prediction_tokens": null,
+      "audio_tokens": null,
+      "reasoning_tokens": 0,
+      "rejected_prediction_tokens": null
+    },
+    "prompt_tokens_details": null,
+    "reasoning_tokens": 0
+  },
+  "usage_consistent_with_response_token_ids": true,
+  "response_count": 1,
+  "runtime_test_plan": [
+    {
+      "after_output_tokens": 2,
+      "mode": "transient_probe",
+      "token_ids": [
+        211,
+        212
+      ],
+      "candidate_token_ids": [
+        221,
+        222
+      ],
+      "operation_id": "rid2-probe"
+    }
+  ],
+  "final_after_output_tokens": 32,
+  "plan_override": true,
+  "minimal_prompt": true,
+  "prompt_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    52071,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901
+  ]
+}

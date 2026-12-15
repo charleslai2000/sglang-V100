@@ -1,0 +1,6 @@
+{
+  "condition": "A",
+  "error": "RuntimeError: server exited 1; see /data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/dynamic-c32-t8-acceptance/20261215T195416Z-53210db354/service-A/server.log",
+  "server_log": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/dynamic-c32-t8-acceptance/20261215T195416Z-53210db354/service-A/server.log",
+  "ledger": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/dynamic-c32-t8-acceptance/20261215T195416Z-53210db354/service-A/transactions.jsonl"
+}

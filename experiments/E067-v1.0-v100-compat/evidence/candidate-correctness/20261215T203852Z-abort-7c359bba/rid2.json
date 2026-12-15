@@ -1,0 +1,90 @@
+{
+  "rid": "20261215T203852Z-abort-7c359bba-abort-rid2",
+  "operation_id": "e066-plan-e5dd805f66da4c1cb0e272292241efce",
+  "response_id": "20261215T203852Z-abort-7c359bba-abort-rid2",
+  "finish_reason": "length",
+  "text": "The user typed \"x\". This is ambiguous. Possibly they want to know what \"x\" means? Or",
+  "response_token_ids": [
+    597,
+    4695,
+    2093,
+    290,
+    496,
+    96,
+    2784,
+    969,
+    355,
+    54644,
+    22,
+    40806,
+    13173,
+    685,
+    1976,
+    310,
+    1341,
+    1119,
+    496,
+    96,
+    10,
+    2754,
+    39,
+    1746
+  ],
+  "sglext_output_token_ids": null,
+  "cognitive_operation_results": [
+    {
+      "operation_id": "20261215T203852Z-abort-7c359bba-abort-rid2-probe",
+      "mode": "transient_probe",
+      "result": [
+        -12.304436683654785,
+        -14.392815589904785
+      ],
+      "score_positions": []
+    }
+  ],
+  "usage": {
+    "completion_tokens": 24,
+    "prompt_tokens": 11,
+    "total_tokens": 35,
+    "completion_tokens_details": {
+      "accepted_prediction_tokens": null,
+      "audio_tokens": null,
+      "reasoning_tokens": 0,
+      "rejected_prediction_tokens": null
+    },
+    "prompt_tokens_details": null,
+    "reasoning_tokens": 0
+  },
+  "usage_consistent_with_response_token_ids": true,
+  "response_count": 1,
+  "runtime_test_plan": [
+    {
+      "after_output_tokens": 2,
+      "mode": "transient_probe",
+      "token_ids": [
+        103
+      ],
+      "candidate_token_ids": [
+        104,
+        105
+      ],
+      "operation_id": "20261215T203852Z-abort-7c359bba-abort-rid2-probe"
+    }
+  ],
+  "final_after_output_tokens": 24,
+  "plan_override": true,
+  "minimal_prompt": true,
+  "prompt_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    96,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901
+  ]
+}

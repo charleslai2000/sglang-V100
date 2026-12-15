@@ -129,12 +129,22 @@ def main() -> int:
     ], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1800)
     (out / "batch-row-oracle.log").write_text(oracle.stdout)
     if oracle.returncode:
-        raise RuntimeError(f"independent batch-row oracle failed: {oracle.stdout[-4000:]}")
+        oracle_data = json.loads(oracle_path.read_text()) if oracle_path.exists() else None
+        result = {"run_id": run_id, "output_dir": str(out), "sdk_results": len(sdk_results),
+                  "transaction_lines": sum(1 for _ in tx.open()),
+                  "forward_lines": sum(1 for _ in forwards.open()),
+                  "pool_snapshot": json.loads(pool_snapshot.read_text()) if pool_snapshot.exists() else None,
+                  "batch_row_oracle": str(oracle_path), "oracle_pass": False,
+                  "oracle_errors": oracle_data.get("errors") if oracle_data else oracle.stdout[-4000:],
+                  "passed": False}
+        (out / "correctness-summary.json").write_text(json.dumps(result, indent=2))
+        print(json.dumps(result, indent=2))
+        return 1
     result = {"run_id": run_id, "output_dir": str(out), "sdk_results": len(sdk_results),
               "transaction_lines": sum(1 for _ in tx.open()),
               "forward_lines": sum(1 for _ in forwards.open()),
               "pool_snapshot": json.loads(pool_snapshot.read_text()) if pool_snapshot.exists() else None,
-              "batch_row_oracle": str(oracle_path), "passed": True}
+              "batch_row_oracle": str(oracle_path), "oracle_pass": True, "passed": True}
     (out / "correctness-summary.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result, indent=2))
     return 0

@@ -1,0 +1,44 @@
+Skipping import of cpp extensions due to incompatible torch version. Please upgrade to torch >= 2.11.0 (found 2.9.1+cu128).
+[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
+[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
+[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
+[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
+Ignore import error when loading sglang.srt.models.deepseek_v4: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.deepseek_v4_boundary: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.deepseek_v4_dspark: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.deepseek_v4_mhc: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.deepseek_v4_nextn: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.deepseek_v4_platform_stage: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.deepseek_v4_replay_tail: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.ernie55: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.ernie55_dspark: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.ernie55_nextn: No module named 'deep_gemm'
+
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+Multi-thread loading shards: 100% Completed | 1/1 [00:03<00:00,  3.71s/it]
+Multi-thread loading shards: 100% Completed | 1/1 [00:03<00:00,  3.71s/it]
+{
+  "pass": false,
+  "transaction_capture_forward_count": 2,
+  "matched_round_trip_count": 16,
+  "matched_unique_operation_count": 16,
+  "captured_rids": [
+    "e067-rand-797366825-000",
+    "e067-rand-797366825-001",
+    "e067-rand-797366825-002",
+    "e067-rand-797366825-003",
+    "e067-rand-797366825-004",
+    "e067-rand-797366825-005",
+    "e067-rand-797366825-006",
+    "e067-rand-797366825-007"
+  ],
+  "max_row_delta": 0.04906463623046875,
+  "max_score_delta": 0.016996383666992188,
+  "errors": [
+    "row oracle failed for ['e067-rand-797366825-001', 'e067-rand-797366825-001-probe-0']",
+    "row oracle failed for ['e067-rand-797366825-003', 'e067-rand-797366825-003-probe-0']",
+    "row oracle failed for ['e067-rand-797366825-007', 'e067-rand-797366825-007-probe-1']",
+    "row oracle failed for ['e067-rand-797366825-003', 'e067-rand-797366825-003-probe-1']",
+    "row oracle failed for ['e067-rand-797366825-001', 'e067-rand-797366825-001-probe-1']"
+  ]
+}
