@@ -593,6 +593,11 @@ class SchedulerMicroExtendExecutor:
                 except BaseException as abort_error:
                     _raise_if_fatal_resource_error(abort_error)
                     logger.exception("Cognitive abort failed")
+        # A resolved transaction may have returned T while compatible Ready
+        # work was queued. Give already-eligible work its synchronous scheduler
+        # turn before get_next_batch_to_run can launch another Decode. The
+        # caller ingests AbortReqs before entering this method.
+        self._dispatch_ready(source_batch=None)
 
     # -- step execution --
 

@@ -137,18 +137,30 @@ def test_dynamic_queue_dispatches_full_compatible_batch_immediately():
     assert all(req.cognitive_runtime.phase is None for req, _ in executor.dispatched[0][0])
 
 
-def test_dynamic_queue_timeout_dispatches_oldest_compatible_group():
-    first = _request("oldest", "op-oldest") + (16,)
+def test_dynamic_queue_dispatches_at_wait_limit_without_batch_of_one_override():
+    first = _request("oldest", "op-oldest") + (15,)
     younger_req, younger_step = _request("younger", "op-younger")
     younger_step.mode = "append"
     younger_step.token_ids = (10, 11)
-    younger = (younger_req, younger_step, 15)
-    executor, schedule = _executor([first, younger], max_batch=1, has_decode=True)
+    younger = (younger_req, younger_step, 0)
+    executor, schedule = _executor([first, younger], max_batch=8, has_decode=True)
+    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
+        executor._dispatch_ready(source_batch=None)
+    assert executor.dispatched == []
+    executor.ready["oldest"].waited_decode_steps = 16
     with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
         executor._dispatch_ready(source_batch=None)
     groups = [members for members, _ in executor.dispatched]
     assert [req.rid for req, _ in groups[0]] == ["oldest"]
     assert executor.dispatched[0][0][0][0].rid == "oldest"
+
+
+def test_resolve_pending_dispatches_due_ready_before_next_decode():
+    req, step = _request("overdue", "op-overdue")
+    executor, schedule = _executor([(req, step, 16)], max_batch=8, has_decode=True)
+    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
+        executor.resolve_pending()
+    assert [len(group) for group, _ in executor.dispatched] == [1]
 
 
 def test_dynamic_queue_dispatches_partial_group_when_decode_is_blocked():
