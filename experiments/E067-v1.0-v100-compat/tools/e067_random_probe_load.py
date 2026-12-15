@@ -41,6 +41,7 @@ def main():
     parser.add_argument("--probe-probability", type=float, default=1 / 32)
     parser.add_argument("--seed", type=int, default=20261214)
     parser.add_argument("--timeout", type=int, default=900)
+    parser.add_argument("--client-start-gap-ms", type=float, default=0.0)
     parser.add_argument("--plans-file", help="Replay exact per-request randomized plans from a prior run")
     args = parser.parse_args()
     if args.requests < 1 or args.tokens < 1 or not 0 < args.probe_probability <= 1:
@@ -76,6 +77,8 @@ def main():
         log = (out / f"{rid}.log").open("w")
         launched_at = time.time()
         processes.append((rid, subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT), log, launched_at))
+        if args.client_start_gap_ms > 0:
+            time.sleep(args.client_start_gap_ms / 1000.0)
 
     results = []
     for rid, proc, log, launched_at in processes:

@@ -41,7 +41,10 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--conditions", nargs="+", choices=("A", "B", "C"), default=("A", "B", "C"))
     parser.add_argument("--timeout", type=int, default=900)
+    parser.add_argument("--client-start-gap-ms", type=float, default=0.0)
     args = parser.parse_args()
+    import atexit
+    atexit.register(lambda: print("E067_AB_DONE", flush=True))
     if args.concurrency != 32 or args.requests != 32:
         parser.error("this acceptance run is fixed at C=32 with 32 offered requests")
     out = Path(args.output_dir)
@@ -66,6 +69,8 @@ def main():
             run_dir = out / f"{condition}-r{repeat}"
             run_dir.mkdir(parents=True, exist_ok=True)
             env = dict(os.environ)
+            env["E067_AB_RUN_MODE"] = mode
+            env["E067_AB_REPEAT"] = str(repeat)
             env.pop("SGLANG_E066_HOLD_PENDING_MS", None)
             env["SGLANG_E066_TX_EVIDENCE_FILE"] = str(run_dir / "transactions.jsonl")
             env["E067_MAX_RUNNING_REQUESTS"] = "32"
@@ -102,7 +107,7 @@ def main():
                            "--output-dir", str(run_dir), "--requests", str(args.requests),
                            "--tokens", str(args.tokens), "--probe-probability", str(args.probe_probability),
                            "--seed", str(seed), "--timeout", str(args.timeout)]
-                command += ["--plans-file", str(plans_path)]
+                command += ["--plans-file", str(plans_path), "--client-start-gap-ms", str(args.client_start_gap_ms)]
                 if mode == "same_step_batch":
                     env["SGLANG_TEST_MICRO_EXTEND_SAME_STEP"] = "1"
                 duration = _run(command, env=env, log_path=run_dir / "load.log")
