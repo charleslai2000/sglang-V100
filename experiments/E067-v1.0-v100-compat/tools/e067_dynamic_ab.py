@@ -18,6 +18,7 @@ import uuid
 from pathlib import Path
 
 import requests
+import httpx
 from openai import OpenAI
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -25,6 +26,11 @@ TOOLS = ROOT / "experiments/E067-v1.0-v100-compat/tools"
 SERVER = TOOLS / "run_paged_server.sh"
 RUN_ISOLATED = ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"
 DEFAULT_PLANS = ROOT / "experiments/E067-v1.0-v100-compat/evidence/dynamic-ab-c32-t8-2026-12-15"
+
+# The host exports a corporate HTTP proxy. SDK calls to the local server must
+# bypass it explicitly; NO_PROXY CIDR parsing differs between HTTP stacks.
+LOCAL_HTTP = requests.Session()
+LOCAL_HTTP.trust_env = False
 
 
 def _extra(choice, name):
@@ -199,7 +205,7 @@ def _run_round(client, *, run_id, condition, repeat_label, plans, seed, tokens, 
 
 
 def _server_info(base_url):
-    response = requests.get(base_url.rsplit("/v1", 1)[0] + "/server_info", timeout=30)
+    response = LOCAL_HTTP.get(base_url.rsplit("/v1", 1)[0] + "/server_info", timeout=30)
     response.raise_for_status()
     return response.json()
 
@@ -235,7 +241,7 @@ def _wait_ready(proc, port, log_path, timeout):
         if code is not None:
             raise RuntimeError(f"server exited {code}; see {log_path}")
         try:
-            response = requests.get(url, timeout=2)
+            response = LOCAL_HTTP.get(url, timeout=2)
             if response.status_code == 200:
                 return
         except requests.RequestException:
@@ -418,7 +424,13 @@ def main():
                 if mismatches:
                     raise RuntimeError(f"server config mismatch: {mismatches}; see {log_path}")
 
-                client = OpenAI(base_url=base_url, api_key="not-required", timeout=900, max_retries=0)
+                client = OpenAI(
+                    base_url=base_url,
+                    api_key="not-required",
+                    timeout=900,
+                    max_retries=0,
+                    http_client=httpx.Client(trust_env=False, timeout=900),
+                )
                 rounds = []
                 warmup = {}
                 from e067_random_probe_load import make_plan
@@ -478,7 +490,7 @@ def main():
                 # Let the native metrics reporter flush the final stable Decode window.
                 time.sleep(2)
                 _server_info(base_url)
-                idle_metrics = requests.get(
+                idle_metrics = LOCAL_HTTP.get(
                     base_url.rsplit("/v1", 1)[0] + "/metrics", timeout=30
                 )
                 idle_metrics.raise_for_status()
