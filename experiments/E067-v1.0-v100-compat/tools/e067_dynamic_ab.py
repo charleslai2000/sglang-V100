@@ -72,6 +72,10 @@ def main():
             env["E067_AB_RUN_MODE"] = mode
             env["E067_AB_REPEAT"] = str(repeat)
             env.pop("SGLANG_E066_HOLD_PENDING_MS", None)
+            if mode == "same_step_batch":
+                env["SGLANG_TEST_MICRO_EXTEND_SAME_STEP"] = "1"
+            else:
+                env.pop("SGLANG_TEST_MICRO_EXTEND_SAME_STEP", None)
             env["SGLANG_E066_TX_EVIDENCE_FILE"] = str(run_dir / "transactions.jsonl")
             env["E067_MAX_RUNNING_REQUESTS"] = "32"
             env["E067_MAX_MAMBA_CACHE_SIZE"] = "64"
@@ -108,8 +112,6 @@ def main():
                            "--tokens", str(args.tokens), "--probe-probability", str(args.probe_probability),
                            "--seed", str(seed), "--timeout", str(args.timeout)]
                 command += ["--plans-file", str(plans_path), "--client-start-gap-ms", str(args.client_start_gap_ms)]
-                if mode == "same_step_batch":
-                    env["SGLANG_TEST_MICRO_EXTEND_SAME_STEP"] = "1"
                 duration = _run(command, env=env, log_path=run_dir / "load.log")
                 report = json.loads((run_dir / "load-report.json").read_text())
             completed = [r for r in report["results"] if (r.get("output_tokens") or r.get("usage", {}).get("completion_tokens"))]

@@ -18,20 +18,18 @@ def main():
         reports=[]; ledgers=[]
         for repeat in range(3):
             d=root/f'{mode}-r{repeat}'
-            report_path=d/'load-report.json' if mode=='A' else d/'load.log'
-            if mode=='A':
-                report=json.loads(report_path.read_text())
-            else:
-                report=json.loads(report_path.read_text())
+            report_path=d/'load-report.json'
+            report=json.loads(report_path.read_text())
             summary=json.loads((d/'condition-summary.json').read_text())
             report['_condition_summary']=summary
             reports.append(report)
-            ledger=d/'transactions.jsonl'
+            ledger=Path(report.get('scheduler_ledger', d/'transactions.jsonl'))
             rows=[json.loads(x) for x in ledger.read_text().splitlines() if x.strip()] if ledger.exists() else []
             ledgers.append(rows)
         repeats=[]
         for i,(report,rows) in enumerate(zip(reports,ledgers)):
-            ops=[r for r in rows if r.get('snapshot_stage')=='decision' and r.get('decision')=='pending']
+            observed_ids={op for result in report['results'] for op in result.get('observed_operation_ids', [])}
+            ops=[r for r in rows if r.get('operation_id') in observed_ids and r.get('snapshot_stage')=='decision' and r.get('decision')=='pending']
             batches=Counter(int(x.get('execution_batch_size',1)) for x in ops)
             reasons=Counter(x.get('ready_dispatch_reason','immediate') for x in ops)
             pending=Counter(x.get('snapshot_stage') for x in rows)
@@ -58,7 +56,9 @@ def main():
              'probe_end_to_end_ms':{'p50':percentile(lat,.5),'p95':percentile(lat,.95),'max':max(lat,default=0)},
              'resource_peak':resource[-1] if resource else None,
              'resource_peak_missing':not bool(resource),
-             'transaction_capacity_limit':8,'maximum_configured_wait_steps':16})
+             'transaction_capacity_limit':8,'maximum_configured_wait_steps':16,
+             'temporary_row_peak_observed':len({x.get('transaction_req_row') for x in ops if x.get('transaction_req_row') is not None}),
+             'temporary_state_slots_observed':len({x.get('transaction_mamba_slot') for x in ops if x.get('transaction_mamba_slot') is not None})})
         tps=[r['effective_output_tps'] for r in repeats]; tpot=[r['request_tpot_ms_mean'] for r in repeats]
         conditions[mode]={'median_effective_output_tps':statistics.median(tps),'median_request_tpot_ms':statistics.median(tpot),'repeats':repeats}
     payload={'source_run_dir':str(root),'configuration':{'C':32,'T':8,'max_transaction_batch':8,'max_wait_decode_steps':16,'artificial_pending_hold_ms':0,'plans_identical_per_repeat':True},'conditions':conditions}
