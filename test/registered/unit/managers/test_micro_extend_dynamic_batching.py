@@ -159,6 +159,23 @@ def test_dynamic_queue_dispatches_partial_group_when_decode_is_blocked():
     assert [len(group) for group, _ in executor.dispatched] == [3]
 
 
+def test_same_step_control_never_combines_different_decode_boundaries():
+    from sglang.srt.environ import envs
+
+    first = _request("same1", "op-same1") + (0,)
+    second = _request("same2", "op-same2") + (0,)
+    third = _request("later", "op-later") + (0,)
+    executor, schedule = _executor([first, second, third], max_batch=8)
+    executor.ready["same2"].decode_boundary = executor.ready["same1"].decode_boundary
+    with envs.SGLANG_TEST_MICRO_EXTEND_SAME_STEP.override(True):
+        with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
+            executor._dispatch_ready(source_batch="test")
+    groups = [members for members, _ in executor.dispatched]
+    assert [len(group) for group in groups] == [2, 1]
+    assert {req.rid for req, _ in groups[0]} == {"same1", "same2"}
+    assert {req.rid for req, _ in groups[1]} == {"later"}
+
+
 def test_dynamic_queue_respects_remaining_transaction_quota():
     ready = [_request(f"rid{i}", f"op{i}") + (0,) for i in range(1, 9)]
     executor, schedule = _executor(ready, available=3, has_decode=True)
