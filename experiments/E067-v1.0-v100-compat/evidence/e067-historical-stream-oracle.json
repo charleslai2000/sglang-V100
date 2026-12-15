@@ -1,0 +1,129 @@
+{
+  "pass": true,
+  "source_scope": "historical diagnostic samples only; archived performance runs remain invalid",
+  "reference": "Transformers LFM3 autoregressive cache, prompt prefill + tokenwise Decode replay",
+  "model": "/data/t011/models_lfm3/lfm3",
+  "transformers_version": "5.19.0",
+  "torch_version": "2.9.1+cu128",
+  "dtype": "float16",
+  "attention_implementation": "eager",
+  "tolerance": 0.02,
+  "rows": [
+    {
+      "condition": "B",
+      "rid": "e067-rand-6732401-000",
+      "operation_id": "e067-rand-6732401-000-probe-1",
+      "after_output_tokens": 61,
+      "formal_prefix_identity_verified": true,
+      "row_token_ids": [
+        708,
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "archived_candidate_logprobs": [
+        -16.89916229248047,
+        -17.74974822998047
+      ],
+      "hf_stream_candidate_logprobs": [
+        -16.901622772216797,
+        -17.760021209716797
+      ],
+      "absolute_deltas": [
+        0.002460479736328125,
+        0.010272979736328125
+      ],
+      "max_absolute_delta": 0.010272979736328125,
+      "pass": true
+    },
+    {
+      "condition": "C",
+      "rid": "e067-rand-6732401-000",
+      "operation_id": "e067-rand-6732401-000-probe-1",
+      "after_output_tokens": 61,
+      "formal_prefix_identity_verified": true,
+      "row_token_ids": [
+        708,
+        102
+      ],
+      "candidate_token_ids": [
+        1003,
+        1004
+      ],
+      "archived_candidate_logprobs": [
+        -16.905872344970703,
+        -17.772083282470703
+      ],
+      "hf_stream_candidate_logprobs": [
+        -16.901622772216797,
+        -17.760021209716797
+      ],
+      "absolute_deltas": [
+        0.00424957275390625,
+        0.01206207275390625
+      ],
+      "max_absolute_delta": 0.01206207275390625,
+      "pass": true
+    },
+    {
+      "condition": "B",
+      "rid": "e067-rand-6732401-003",
+      "operation_id": "e067-rand-6732401-003-probe-9",
+      "after_output_tokens": 225,
+      "formal_prefix_identity_verified": true,
+      "row_token_ids": [
+        15488,
+        110
+      ],
+      "candidate_token_ids": [
+        1019,
+        1020
+      ],
+      "archived_candidate_logprobs": [
+        -11.34579849243164,
+        -17.67734146118164
+      ],
+      "hf_stream_candidate_logprobs": [
+        -11.344808578491211,
+        -17.67146873474121
+      ],
+      "absolute_deltas": [
+        0.0009899139404296875,
+        0.0058727264404296875
+      ],
+      "max_absolute_delta": 0.0058727264404296875,
+      "pass": true
+    },
+    {
+      "condition": "C",
+      "rid": "e067-rand-6732401-003",
+      "operation_id": "e067-rand-6732401-003-probe-9",
+      "after_output_tokens": 225,
+      "formal_prefix_identity_verified": true,
+      "row_token_ids": [
+        15488,
+        110
+      ],
+      "candidate_token_ids": [
+        1019,
+        1020
+      ],
+      "archived_candidate_logprobs": [
+        -11.329643249511719,
+        -17.65288543701172
+      ],
+      "hf_stream_candidate_logprobs": [
+        -11.344808578491211,
+        -17.67146873474121
+      ],
+      "absolute_deltas": [
+        0.015165328979492188,
+        0.018583297729492188
+      ],
+      "max_absolute_delta": 0.018583297729492188,
+      "pass": true
+    }
+  ]
+}
