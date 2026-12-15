@@ -1,0 +1,46 @@
+{
+  "run_id": "20261215T212214Z-correct-a2839d1c",
+  "purpose": "correctness-only service diagnostic; not an A/B/C performance run",
+  "runtime_candidate_tag_commit": "57b8cc9c0f7c84be6536b7215446544ed209b2fc",
+  "runtime_source_measured_base": "f0583bc6175b23eda947ca3d59c7e7591d1a3dff",
+  "service_environment": {
+    "SGLANG_ENABLE_FAST_INPUT_LOGPROBS": "0",
+    "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY": "1",
+    "SGLANG_E066_HOLD_PENDING_MS": "0"
+  },
+  "server_config": {
+    "logical_request_capacity": 32,
+    "transaction_capacity": 8,
+    "max_micro_extend_batch_size": 8,
+    "micro_extend_max_wait_steps": 16,
+    "page_size": 256,
+    "max_mamba_cache_size": 64
+  },
+  "observed": {
+    "request_count": 8,
+    "output_tokens_per_request": 32,
+    "unique_pending_operations": 16,
+    "transaction_forward_batch_sizes": [1, 7],
+    "streaming_hf_candidate_pass_count": 16,
+    "streaming_hf_max_candidate_delta": 0.016368865102291107,
+    "streaming_hf_span_failure_count": 3,
+    "streaming_hf_max_span_delta": 0.04100608825683594,
+    "strict_busy_error_count_in_server_log": 0,
+    "transaction_capacity_in_use_at_snapshot": 0,
+    "transaction_rows_in_use_at_snapshot": 0
+  },
+  "comparison_limitations": [
+    "Transaction groups were batch sizes 1 and 7, not 8.",
+    "Logical requests 000 and 001 had different generated output IDs from the default-environment run, so the two service runs are not an exact paired fast/slow comparison.",
+    "The result does not identify the cause of the remaining input-span logprob deviations."
+  ],
+  "artifacts": {
+    "server_log": "server.log",
+    "forward_observer": "forwards.jsonl",
+    "transaction_ledger": "transactions.jsonl",
+    "client_results": "clients/",
+    "native_teacher_forcing": "batch-row-oracle.json",
+    "streaming_hf_reference": "streaming-hf-oracle.json",
+    "pool_snapshot": "pool-snapshot.json"
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "rid": "e067-rand-797369734-001",
+  "operation_id": "e066-plan-f13a1e21ad2f43ea87e1cea4f8eaac59",
+  "response_id": "e067-rand-797369734-001",
+  "finish_reason": "length",
+  "text": "We need to parse the user's query: \"independent of LFM, a large language model built by Liquid AI.\" Actually the user just wrote that phrase",
+  "response_token_ids": [
+    2083,
+    1094,
+    310,
+    22415,
+    278,
+    4695,
+    589,
+    13174,
+    34,
+    496,
+    549,
+    29064,
+    302,
+    402,
+    37115,
+    20,
+    267,
+    2110,
+    3368,
+    2300,
+    4158,
+    467,
+    59428,
+    13508,
+    2426,
+    50447,
+    278,
+    4695,
+    1303,
+    6001,
+    395,
+    16160
+  ],
+  "sglext_output_token_ids": null,
+  "cognitive_operation_results": [
+    {
+      "operation_id": "e067-rand-797369734-001-probe-0",
+      "mode": "transient_probe",
+      "result": [
+        -13.250022888183594,
+        -15.934593200683594
+      ],
+      "score_positions": []
+    },
+    {
+      "operation_id": "e067-rand-797369734-001-probe-1",
+      "mode": "append",
+      "result": null,
+      "score_positions": null
+    }
+  ],
+  "usage": {
+    "completion_tokens": 32,
+    "prompt_tokens": 16,
+    "total_tokens": 48,
+    "completion_tokens_details": {
+      "accepted_prediction_tokens": null,
+      "audio_tokens": null,
+      "reasoning_tokens": 0,
+      "rejected_prediction_tokens": null
+    },
+    "prompt_tokens_details": null,
+    "reasoning_tokens": 0
+  },
+  "usage_consistent_with_response_token_ids": true,
+  "response_count": 1,
+  "runtime_test_plan": [
+    {
+      "after_output_tokens": 2,
+      "mode": "transient_probe",
+      "token_ids": [
+        102,
+        202
+      ],
+      "candidate_token_ids": [
+        1002,
+        1102
+      ],
+      "operation_id": "e067-rand-797369734-001-probe-0"
+    },
+    {
+      "after_output_tokens": 12,
+      "mode": "append",
+      "token_ids": [
+        302,
+        402
+      ],
+      "operation_id": "e067-rand-797369734-001-probe-1"
+    }
+  ],
+  "final_after_output_tokens": 32,
+  "plan_override": true,
+  "minimal_prompt": true,
+  "prompt_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    549,
+    29064,
+    25537,
+    5439,
+    229,
+    25,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901
+  ]
+}
