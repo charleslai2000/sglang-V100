@@ -208,3 +208,50 @@ def test_dynamic_queue_respects_remaining_transaction_quota():
     assert [len(group) for group, _ in executor.dispatched] == [3]
     assert used == 3
     assert len(executor.ready) == 5
+
+
+def test_equal_resource_peak_refreshes_snapshot_for_later_run():
+    executor = object.__new__(SchedulerMicroExtendExecutor)
+
+    class Allocator:
+        size = 64
+
+        def available_size(self):
+            return 63
+
+    class KVAllocator:
+        def available_size(self):
+            return 100
+
+        def full_available_size(self):
+            return 90
+
+        def swa_available_size(self):
+            return 10
+
+    pool = SimpleNamespace(
+        _transaction_capacity_in_use=1,
+        _transaction_rows_in_use=1,
+        size=32,
+        _alloc_size=41,
+        mamba_allocator=Allocator(),
+        available_size=lambda: 39,
+    )
+    executor.scheduler = SimpleNamespace(
+        running_reqs=[], req_to_token_pool=pool,
+        token_to_kv_pool_allocator=KVAllocator(),
+    )
+    executor.paused = []
+    executor._resource_peak = {
+        "formal_requests": 0,
+        "transaction_capacity": 0,
+        "transaction_req_rows": 0,
+        "transaction_state_slots": 0,
+    }
+    with patch(
+        "sglang.srt.managers.micro_extend_scheduler.time.monotonic",
+        side_effect=[10.0, 20.0],
+    ):
+        executor._sample_resource_peak(1)
+        executor._sample_resource_peak(1)
+    assert executor._resource_peak_snapshot["sampled_monotonic"] == 20.0

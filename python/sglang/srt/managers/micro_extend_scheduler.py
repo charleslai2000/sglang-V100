@@ -838,7 +838,10 @@ class SchedulerMicroExtendExecutor:
             }
             score = (capacity, running, rows, active_state_slots)
             old_score = getattr(self, "_resource_snapshot_score", None)
-            if old_score is None or score > old_score:
+            # Refresh an equal peak as well: the earlier identical maximum may
+            # belong to warmup, while a later run must carry its own timestamp
+            # and same-instant resource snapshot into the ledger.
+            if old_score is None or score >= old_score:
                 self._resource_snapshot_score = score
                 self._resource_peak_snapshot = snapshot
 
