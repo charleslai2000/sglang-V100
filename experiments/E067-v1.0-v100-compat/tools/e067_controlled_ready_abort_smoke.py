@@ -24,15 +24,6 @@ sys.path.insert(0, str(TOOLS))
 from e067_dynamic_ab import _gpu_is_idle, _stop_server, _wait_ready  # noqa: E402
 
 
-def _paused_requests(session, port):
-    response = session.get(f"http://127.0.0.1:{port}/metrics", timeout=2)
-    response.raise_for_status()
-    for line in response.text.splitlines():
-        if line.startswith("sglang:num_paused_reqs"):
-            return int(float(line.rsplit(" ", 1)[-1]))
-    raise RuntimeError("sglang:num_paused_reqs metric missing")
-
-
 def main() -> int:
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-readyabort-" + uuid.uuid4().hex[:8]
     out = ROOT / "experiments/E067-v1.0-v100-compat/evidence/candidate-correctness" / run_id
@@ -58,7 +49,7 @@ def main() -> int:
     session.trust_env = False
     proc = None
     abort_sent_at = None
-    paused_before_abort = None
+    ready_event_line = None
     try:
         _gpu_is_idle()
         with log_path.open("w") as log:
@@ -119,9 +110,12 @@ def main() -> int:
                     events = [json.loads(x) for x in tx.read_text().splitlines()] if tx.exists() else []
                     if any(e.get("rid") == target_rid and e.get("decision") == "pending" for e in events):
                         raise RuntimeError("target reached Pending before the Ready Abort was issued")
-                    paused = _paused_requests(session, port)
-                    if paused >= 1:
-                        paused_before_abort = paused
+                    ready_prefix = f"Cognitive lifecycle {{'event': 'micro_extend_ready:{target_op}'"
+                    ready_event_line = next(
+                        (line for line in log_path.read_text().splitlines() if ready_prefix in line),
+                        None,
+                    )
+                    if ready_event_line is not None:
                         result = session.post(
                             f"http://127.0.0.1:{port}/abort_request",
                             headers={"Authorization": "Bearer m01-local-profiler"},
@@ -166,7 +160,7 @@ def main() -> int:
     events = [json.loads(x) for x in tx.read_text().splitlines()] if tx.exists() else []
     target_events = [e for e in events if e.get("rid") == target_rid]
     passed = (
-        paused_before_abort is not None
+        ready_event_line is not None
         and by_rid[target_rid]["finish_reason"] == "abort"
         and not by_rid[target_rid]["output_token_ids"]
         and not target_events
@@ -176,7 +170,7 @@ def main() -> int:
         and all(idle_metrics.values())
     )
     report = {
-        "run_id": run_id, "paused_requests_before_abort": paused_before_abort,
+        "run_id": run_id, "ready_event": ready_event_line,
         "abort_sent_monotonic": abort_sent_at, "target_rid": target_rid,
         "peer_rid": peer_rid, "target_transaction_events": target_events,
         "responses": results, "strict_idle_metrics_zero": idle_metrics,
