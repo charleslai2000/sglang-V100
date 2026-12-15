@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import argparse
 import json
-import statistics
-import subprocess
-import time
-from pathlib import Path
 import os
 import random
+import statistics
+import subprocess
 import sys
+import time
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "experiments/E067-v1.0-v100-compat/tools"))
 RUN_ISOLATED = ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"
 RANDOM_LOAD = ROOT / "experiments/E067-v1.0-v100-compat/tools/e067_random_probe_load.py"
 PLAIN_CLIENT = ROOT / "experiments/E067-v1.0-v100-compat/tools/e067_plain_decode_client.py"
@@ -38,13 +39,15 @@ def main():
     parser.add_argument("--probe-probability", type=float, default=1 / 32)
     parser.add_argument("--seed", type=int, default=6732201)
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--conditions", nargs="+", choices=("A", "B", "C"), default=("A", "B", "C"))
     parser.add_argument("--timeout", type=int, default=900)
     args = parser.parse_args()
     if args.concurrency != 32 or args.requests != 32:
         parser.error("this acceptance run is fixed at C=32 with 32 offered requests")
     out = Path(args.output_dir)
     out.mkdir(parents=True, exist_ok=True)
-    order = [("A", "pure_decode"), ("B", "same_step_batch"), ("C", "dynamic_batch")]
+    modes = {"A": "pure_decode", "B": "same_step_batch", "C": "dynamic_batch"}
+    order = [(condition, modes[condition]) for condition in args.conditions]
     rows = []
     for repeat in range(args.repeats):
         seed = args.seed + repeat
@@ -55,7 +58,10 @@ def main():
         for i in range(args.requests):
             rid = f"e067-rand-{seed}-{i:03d}"
             plans[rid] = make_plan(rid, args.tokens, args.probe_probability, rng)
-        plans_path.write_text(json.dumps(plans, indent=2))
+        if not plans_path.exists():
+            plans_path.write_text(json.dumps(plans, indent=2))
+        else:
+            plans = json.loads(plans_path.read_text())
         for condition, mode in order:
             run_dir = out / f"{condition}-r{repeat}"
             run_dir.mkdir(parents=True, exist_ok=True)
@@ -65,6 +71,8 @@ def main():
             env["E067_MAX_RUNNING_REQUESTS"] = "32"
             env["E067_MAX_MAMBA_CACHE_SIZE"] = "64"
             env.pop("SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE", None)
+            env.pop("SGLANG_TEST_MICRO_EXTEND_SAME_STEP", None)
+            env.pop("SGLANG_TEST_MICRO_EXTEND_MAX_WAIT_STEPS", None)
             started = time.monotonic()
             if mode == "pure_decode":
                 results = []
@@ -74,11 +82,12 @@ def main():
                     command = [str(RUN_ISOLATED), str(PLAIN_CLIENT), "--base-url", args.base_url,
                                "--tokens", str(args.tokens), "--timeout", str(args.timeout),
                                "--output", str(result)]
-                    proc_rows.append((i, result, subprocess.Popen(command, cwd=ROOT, env=env,
-                                     stdout=(run_dir / f"rid-{i:03d}.log").open("w"),
-                                     stderr=subprocess.STDOUT)))
-                for i, result, proc in proc_rows:
+                    log_handle = (run_dir / f"rid-{i:03d}.log").open("w")
+                    proc_rows.append((i, result, log_handle, subprocess.Popen(command, cwd=ROOT, env=env,
+                                     stdout=log_handle, stderr=subprocess.STDOUT)))
+                for i, result, log_handle, proc in proc_rows:
                     code = proc.wait(timeout=args.timeout + 60)
+                    log_handle.close()
                     if code or not result.exists():
                         raise RuntimeError(f"A request {i} failed; inspect {run_dir}")
                     results.append(json.loads(result.read_text()))
@@ -116,7 +125,7 @@ def main():
             (run_dir / "condition-summary.json").write_text(json.dumps(row, indent=2))
             print(json.dumps(row), flush=True)
     summary = {}
-    for condition in ("A", "B", "C"):
+    for condition in args.conditions:
         selected = [r for r in rows if r["condition"] == condition]
         summary[condition] = {"median_effective_output_tps": statistics.median(r["effective_output_tps"] for r in selected),
                               "median_request_tpot_ms": statistics.median(r["request_tpot_ms_mean"] for r in selected),
