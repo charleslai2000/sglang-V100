@@ -88,7 +88,19 @@ for i in (1, 2):
     else:
         rid_plan = [dict(step) for step in PLANS[i]]
     abort_args = ("--abort-after-pending",) if plan_mode == "batch_abort" and i == int(os.environ.get("E067_FAIL_RID", "1")) else ()
-    procs.append(start(i, plan=rid_plan, final_tokens=final_tokens, max_tokens=max_tokens, extra_args=abort_args))
+    is_injected_failure = (
+        plan_mode == "batch_failure"
+        and i == int(os.environ.get("E067_FAIL_RID", "1"))
+    )
+    failure_args = ("--failure-point", "score_readout") if is_injected_failure else ()
+    procs.append(start(
+        i,
+        plan=rid_plan,
+        final_tokens=final_tokens,
+        max_tokens=max_tokens,
+        scenario="failure" if is_injected_failure else "success",
+        extra_args=(*failure_args, *abort_args),
+    ))
 deadline = time.monotonic() + 120
 ready_files = [OUTPUT / f"rid{i}.ready" for i in (1, 2)]
 while time.monotonic() < deadline and not all(p.exists() for p in ready_files):
