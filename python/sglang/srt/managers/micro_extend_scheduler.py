@@ -747,14 +747,23 @@ class SchedulerMicroExtendExecutor:
             raise
 
     def _sample_resource_peak(self, active_state_slots: int = 0) -> None:
-        pool = self.scheduler.req_to_token_pool
-        running = len(getattr(self.scheduler, "running_reqs", ()))
+        scheduler = getattr(self, "scheduler", None)
+        pool = getattr(scheduler, "req_to_token_pool", None)
+        running = len(getattr(scheduler, "running_reqs", ()))
         capacity = int(getattr(pool, "_transaction_capacity_in_use", 0))
         rows = int(getattr(pool, "_transaction_rows_in_use", 0))
-        self._resource_peak["formal_requests"] = max(self._resource_peak["formal_requests"], running)
-        self._resource_peak["transaction_capacity"] = max(self._resource_peak["transaction_capacity"], capacity)
-        self._resource_peak["transaction_req_rows"] = max(self._resource_peak["transaction_req_rows"], rows)
-        self._resource_peak["transaction_state_slots"] = max(self._resource_peak["transaction_state_slots"], active_state_slots)
+        peak = getattr(self, "_resource_peak", None)
+        if peak is None:
+            peak = self._resource_peak = {
+                "formal_requests": 0,
+                "transaction_capacity": 0,
+                "transaction_req_rows": 0,
+                "transaction_state_slots": 0,
+            }
+        peak["formal_requests"] = max(peak["formal_requests"], running)
+        peak["transaction_capacity"] = max(peak["transaction_capacity"], capacity)
+        peak["transaction_req_rows"] = max(peak["transaction_req_rows"], rows)
+        peak["transaction_state_slots"] = max(peak["transaction_state_slots"], active_state_slots)
 
     def _write_resource_peak(self) -> None:
         if self._resource_peak_written or not self._evidence_path:
