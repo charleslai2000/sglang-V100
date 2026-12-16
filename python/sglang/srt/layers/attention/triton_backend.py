@@ -3353,13 +3353,22 @@ class TritonAttnBackend(AttentionBackend):
                             None if swa_space is None else swa_space.read_mapping()
                         )
                         if swa_v2p is None:
-                            max_page = max(
-                                (int(token) // self.page_size
-                                 for row in req_virtual_rows for token in row),
-                                default=0,
+                            allocator_v2p = getattr(
+                                self.token_to_kv_pool_allocator,
+                                "swa_v2p_page_table",
+                                None,
                             )
-                            window_v2p = list(range(max_page + 1))
-                            mapping_source = "identity"
+                            if allocator_v2p is None:
+                                max_page = max(
+                                    (int(token) // self.page_size
+                                     for row in req_virtual_rows for token in row),
+                                    default=0,
+                                )
+                                window_v2p = list(range(max_page + 1))
+                                mapping_source = "identity"
+                            else:
+                                window_v2p = allocator_v2p.detach().cpu().tolist()
+                                mapping_source = "req_to_token+allocator_swa_v2p"
                         else:
                             window_v2p = swa_v2p.detach().cpu().tolist()
                             mapping_source = "req_to_token+allocator_window_v2p"
