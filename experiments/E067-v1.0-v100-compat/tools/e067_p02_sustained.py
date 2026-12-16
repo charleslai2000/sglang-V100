@@ -261,7 +261,7 @@ def _export_nsys_sqlite(report_path: Path, sqlite_path: Path, target_pids):
             rows = db.execute(
                 "SELECT correlationId FROM CUPTI_ACTIVITY_KIND_RUNTIME "
                 "WHERE globalTid >= ? AND globalTid < ?",
-                (global_pid, global_pid + (1 << 32)),
+                (global_pid, global_pid + (1 << 24)),
             ).fetchall()
             target_runtime_count += len(rows)
             runtime_correlations_by_target.update(row[0] for row in rows)
@@ -285,7 +285,7 @@ def _export_nsys_sqlite(report_path: Path, sqlite_path: Path, target_pids):
                 "SELECT COUNT(*) FROM NVTX_EVENTS "
                 "WHERE globalTid >= ? AND globalTid < ? "
                 "AND text LIKE 'e067.micro_extend.%'",
-                (global_pid, global_pid + (1 << 32)),
+                (global_pid, global_pid + (1 << 24)),
             ).fetchone()[0]
             for global_pid in target_global_pids
         )
@@ -379,7 +379,9 @@ def _condition(root: Path, experiment_id: str, condition: str, plans_dir: Path, 
         "E067_RUN_ID": service_id,
     })
     if profile_forward:
-        env["SGLANG_E067_CUDA_PROFILE_MIN_HISTORY"] = "16"
+        env["SGLANG_E067_CUDA_PROFILE_MIN_HISTORY"] = os.environ.get(
+            "SGLANG_E067_CUDA_PROFILE_MIN_HISTORY", "128"
+        )
         env["SGLANG_E067_STAGE_TIMING_FILE"] = str(stage_path)
     for key in (
         "SGLANG_TEST_MICRO_EXTEND_SAME_STEP",
@@ -577,6 +579,10 @@ def main():
         "interpretation": "sustained offered workload; not comparable as an optimization delta to P01's 32-request finite batch",
         "conditions": {},
         "profile_only_diagnostic": args.profile_forward,
+        "profile_min_history_tokens_per_request": (
+            int(os.environ.get("SGLANG_E067_CUDA_PROFILE_MIN_HISTORY", "128"))
+            if args.profile_forward else None
+        ),
     }
     (root / "experiment.json").write_text(json.dumps(meta, indent=2))
     for condition in args.conditions:
