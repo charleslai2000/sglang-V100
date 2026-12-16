@@ -12,6 +12,7 @@ import datetime as dt
 import json
 import os
 import random
+import signal
 import statistics
 import subprocess
 import sys
@@ -37,6 +38,10 @@ OUT = ROOT / "experiments/E067-v1.0-v100-compat/evidence/p02-sustained"
 PORT = 31767
 C = 32
 TOKENS = 256
+NSYS = Path(os.environ.get(
+    "E067_NSYS_BIN",
+    "/data/t011/toolkit/cuda-12.8.1/nsight-systems-2024.6.2/bin/nsys",
+))
 
 
 def _client(base_url):
@@ -81,14 +86,10 @@ def _plan_digest(plan):
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-def _stop_profile_server(proc):
-    """Stop the SGLang child first so Nsight can flush its report."""
-    ps = subprocess.check_output(
-        ["ps", "-eo", "pid=,ppid=,args="], text=True
-    )
+def _descendant_commands(root_pid: int, ps_output: str):
     children = {}
     commands = {}
-    for line in ps.splitlines():
+    for line in ps_output.splitlines():
         fields = line.strip().split(None, 2)
         if len(fields) != 3:
             continue
@@ -96,17 +97,32 @@ def _stop_profile_server(proc):
         children.setdefault(parent, []).append(pid)
         commands[pid] = fields[2]
     descendants = []
-    todo = list(children.get(proc.pid, []))
+    todo = list(children.get(root_pid, []))
     while todo:
         pid = todo.pop()
-        descendants.append(pid)
+        descendants.append((pid, commands.get(pid, "")))
         todo.extend(children.get(pid, []))
+    return descendants
+
+
+def _check_profile_exit(returncode):
+    if returncode != 0:
+        raise RuntimeError(f"Nsight profiler exited with status {returncode}")
+
+
+def _stop_profile_server(proc):
+    """Stop the SGLang child first so Nsight can flush its report."""
+    ps = subprocess.check_output(
+        ["ps", "-eo", "pid=,ppid=,args="], text=True
+    )
+    descendants = _descendant_commands(proc.pid, ps)
     server_pids = [
-        pid for pid in descendants
-        if "sglang.launch_server" in commands.get(pid, "")
+        pid for pid, command in descendants
+        if "sglang.launch_server" in command
     ]
     if not server_pids:
         _stop_server(proc)
+        _check_profile_exit(proc.returncode)
         return
     for pid in server_pids:
         try:
@@ -118,6 +134,7 @@ def _stop_profile_server(proc):
     except subprocess.TimeoutExpired:
         _stop_server(proc)
         raise RuntimeError("Nsight did not finish after graceful server shutdown")
+    _check_profile_exit(proc.returncode)
     # The Nsight parent has now flushed the capture. Reap any detached worker
     # still in this run's process group, then let GPU-idle validation confirm it.
     deadline = time.monotonic() + 15
@@ -142,6 +159,119 @@ def _stop_profile_server(proc):
         os.killpg(proc.pid, signal.SIGKILL)
     except ProcessLookupError:
         return
+
+
+def _server_command(*, profile_forward: bool, nsys_path: Path):
+    if not profile_forward:
+        return [str(SERVER)]
+    return [
+        str(NSYS),
+        "profile",
+        "--trace=cuda,nvtx,osrt",
+        "--sample=none",
+        "--capture-range=cudaProfilerApi",
+        "--capture-range-end=stop",
+        "--force-overwrite=true",
+        f"--output={nsys_path.with_suffix('')}",
+        str(SERVER),
+    ]
+
+
+def _start_server(*, profile_forward: bool, nsys_path: Path, log, env):
+    """Select the command and pass that exact argv to Popen."""
+    server_command = _server_command(
+        profile_forward=profile_forward, nsys_path=nsys_path
+    )
+    return subprocess.Popen(
+        server_command,
+        cwd=ROOT,
+        env=env,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+
+
+def _export_nsys_sqlite(report_path: Path, sqlite_path: Path, target_pids):
+    if not report_path.is_file() or report_path.stat().st_size == 0:
+        raise RuntimeError(f"Nsight report missing or empty: {report_path}")
+    subprocess.run(
+        [
+            str(NSYS), "export", "--type=sqlite",
+            f"--output={sqlite_path}", "--force-overwrite=true",
+            str(report_path),
+        ],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    import sqlite3
+
+    with sqlite3.connect(sqlite_path) as db:
+        tables = {
+            row[0] for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        required = {
+            "PROCESSES", "CUPTI_ACTIVITY_KIND_RUNTIME",
+            "CUPTI_ACTIVITY_KIND_KERNEL", "CUPTI_ACTIVITY_KIND_MEMCPY",
+        }
+        if missing := required - tables:
+            raise RuntimeError(f"Nsight SQLite missing tables: {sorted(missing)}")
+        counts = {
+            name: db.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0]
+            for name in required
+        }
+        if not all(counts.values()):
+            raise RuntimeError(f"Nsight SQLite has empty CUDA activity: {counts}")
+        placeholders = ",".join("?" for _ in target_pids)
+        target_processes = db.execute(
+            f"SELECT globalPid,pid,name FROM PROCESSES WHERE pid IN ({placeholders})",
+            list(target_pids),
+        ).fetchall()
+        if not target_processes:
+            raise RuntimeError(
+                f"Nsight report has no process records for target PIDs {target_pids}"
+            )
+        target_global_pids = [row[0] for row in target_processes]
+        target_global_placeholders = ",".join("?" for _ in target_global_pids)
+        target_kernel_rows = db.execute(
+            "SELECT correlationId FROM CUPTI_ACTIVITY_KIND_KERNEL "
+            f"WHERE globalPid IN ({target_global_placeholders})",
+            target_global_pids,
+        ).fetchall()
+        if not target_kernel_rows:
+            raise RuntimeError(
+                "Nsight target process tree has no GPU kernels; "
+                f"processes={target_processes}"
+            )
+        correlations = sorted({row[0] for row in target_kernel_rows})
+        correlation_placeholders = ",".join("?" for _ in correlations)
+        runtime_correlations = db.execute(
+            "SELECT COUNT(*) FROM CUPTI_ACTIVITY_KIND_RUNTIME "
+            f"WHERE correlationId IN ({correlation_placeholders})",
+            correlations,
+        ).fetchone()[0]
+        memcpy_correlations = db.execute(
+            "SELECT COUNT(*) FROM CUPTI_ACTIVITY_KIND_MEMCPY "
+            f"WHERE correlationId IN ({correlation_placeholders})",
+            correlations,
+        ).fetchone()[0]
+        if not runtime_correlations:
+            raise RuntimeError("target CUDA kernels have no correlated CUDA runtime records")
+        target_kernel_count = len(target_kernel_rows)
+        return {
+            "all_capture_counts": counts,
+            "target_processes": [
+                {"pid": row[1], "name": row[2]} for row in target_processes
+            ],
+            "target_kernel_count": target_kernel_count,
+            "target_kernel_correlation_ids": len(correlations),
+            "target_correlated_runtime_count": runtime_correlations,
+            "target_correlated_memcpy_count": memcpy_correlations,
+        }
 
 
 def _run_jobs(client, *, run_id, condition, jobs):
@@ -196,6 +326,7 @@ def _condition(root: Path, experiment_id: str, condition: str, plans_dir: Path, 
     log_path = service_dir / "server.log"
     evidence_path = service_dir / "transactions.jsonl"
     stage_path = service_dir / "micro-extend-stages.jsonl"
+    scheduler_batch_path = service_dir / "scheduler-batches.jsonl"
     nsys_path = service_dir / "server-profile.nsys-rep"
     env = dict(os.environ)
     env.update({
@@ -211,23 +342,13 @@ def _condition(root: Path, experiment_id: str, condition: str, plans_dir: Path, 
         "SGLANG_RECORD_STEP_TIME": "1",
         "SGLANG_E066_TX_EVIDENCE_FILE": str(evidence_path),
         "SGLANG_E068_SCORE_INPUTS_FILE": "/dev/null",
+        "SGLANG_E067_SCHEDULER_BATCH_FILE": str(scheduler_batch_path),
+        "SGLANG_E067_STAGE_TIMING_FILE": str(stage_path),
         "E067_RUN_ID": service_id,
     })
-    server_command = [str(SERVER)]
     if profile_forward:
         env["SGLANG_E067_CUDA_PROFILE_MIN_HISTORY"] = "16"
         env["SGLANG_E067_STAGE_TIMING_FILE"] = str(stage_path)
-        server_command = [
-            "/data/t011/toolkit/cuda-12.8.1/nsight-systems-2024.6.2/bin/nsys",
-            "profile",
-            "--trace=cuda,nvtx,osrt",
-            "--sample=none",
-            "--capture-range=cudaProfilerApi",
-            "--capture-range-end=stop",
-            "--force-overwrite=true",
-            f"--output={nsys_path.with_suffix('')}",
-            str(SERVER),
-        ]
     for key in (
         "SGLANG_TEST_MICRO_EXTEND_SAME_STEP",
         "E067_D2_RID_FILE",
@@ -242,12 +363,43 @@ def _condition(root: Path, experiment_id: str, condition: str, plans_dir: Path, 
     client = None
     with log_path.open("w") as log:
         try:
-            proc = subprocess.Popen(
-                [str(SERVER)], cwd=ROOT, env=env, stdout=log,
-                stderr=subprocess.STDOUT, start_new_session=True,
+            proc = _start_server(
+                profile_forward=profile_forward, nsys_path=nsys_path,
+                log=log, env=env,
             )
             print(f"[{condition}] service pid={proc.pid}; log={log_path}", flush=True)
             _wait_ready(proc, PORT, log_path, 600)
+            if profile_forward:
+                expected_argv = _server_command(
+                    profile_forward=True, nsys_path=nsys_path
+                )
+                if list(proc.args) != expected_argv:
+                    raise RuntimeError(
+                        f"Nsight Popen argv mismatch: {proc.args!r} != {expected_argv!r}"
+                    )
+                version = subprocess.run(
+                    [str(NSYS), "--version"], check=True, capture_output=True,
+                    text=True,
+                ).stdout.strip()
+                ps_output = subprocess.check_output(
+                    ["ps", "-eo", "pid=,ppid=,args="], text=True
+                )
+                descendants = _descendant_commands(proc.pid, ps_output)
+                server_commands = [
+                    row for row in descendants if "sglang.launch_server" in row[1]
+                ]
+                if not server_commands:
+                    raise RuntimeError(
+                        "profile target process missing below Nsight: "
+                        f"pid={proc.pid}, descendants={descendants}"
+                    )
+                (service_dir / "profile-preflight.json").write_text(json.dumps({
+                    "popen_argv": list(proc.args),
+                    "nsys_version": version,
+                    "capture_range": "cudaProfilerApi",
+                    "target_processes": server_commands,
+                    "descendant_processes": descendants,
+                }, indent=2) + "\n")
             base_url = f"http://127.0.0.1:{PORT}/v1"
             info = _server_info(base_url)
             args = info.get("server_args") or info
@@ -324,6 +476,15 @@ def _condition(root: Path, experiment_id: str, condition: str, plans_dir: Path, 
                 if len(profiled) != 1 or profiled[0].get("batch_size") != 8:
                     raise RuntimeError(f"expected one profiled batch-8 Forward; got {len(profiled)} records")
                 (service_dir / "profiled-forward.json").write_text(json.dumps(profiled[0], indent=2))
+                _stop_profile_server(proc)
+                proc = None
+                activity_counts = _export_nsys_sqlite(
+                    nsys_path, service_dir / "server-profile.sqlite",
+                    [row[0] for row in descendants],
+                )
+                (service_dir / "nsys-activity-counts.json").write_text(
+                    json.dumps(activity_counts, indent=2) + "\n"
+                )
             print(json.dumps({
                 "condition": condition,
                 "jobs": result["job_count"],
@@ -395,10 +556,13 @@ def main():
             profile_file = root / f"service-{condition}/server-profile.nsys-rep"
             meta["nsys_report"] = {
                 "path": str(profile_file),
-                "status": "present" if profile_file.is_file() else "missing",
+                "status": "validated" if profile_file.is_file() else "missing",
                 "stage_capture_api_confirmed": (
                     root / f"service-{condition}/profiled-forward.json"
                 ).is_file(),
+                "sqlite_activity_counts": json.loads(
+                    (root / f"service-{condition}/nsys-activity-counts.json").read_text()
+                ),
             }
         # Keep the compact manifest free of 96 full response histories.
         (root / "experiment.json").write_text(json.dumps(meta, indent=2))

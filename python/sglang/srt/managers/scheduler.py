@@ -14,6 +14,7 @@
 
 import dataclasses
 import faulthandler
+import json
 import logging
 import math
 import os
@@ -2232,7 +2233,48 @@ class Scheduler(
 
             # Launch the current batch
             if batch:
-                result = self.run_batch(batch)
+                batch_stat_path = os.environ.get("SGLANG_E067_SCHEDULER_BATCH_FILE")
+                if batch_stat_path:
+                    batch_sequence = getattr(self, "_e067_batch_stat_sequence", 0) + 1
+                    self._e067_batch_stat_sequence = batch_sequence
+                    batch_stat = {
+                        "event": "scheduler_run_batch",
+                        "sequence": batch_sequence,
+                        "started_monotonic_ns": time.monotonic_ns(),
+                        "forward_mode": getattr(
+                            batch.forward_mode, "name", str(batch.forward_mode)
+                        ),
+                        "batch_size": len(batch.reqs),
+                        "rids": [req.rid for req in batch.reqs],
+                        "running_batch_size": len(self.running_batch.reqs)
+                        if self.running_batch is not None else 0,
+                        "waiting_queue_size": len(self.waiting_queue),
+                        "micro_ready_count": len(self.micro_extend_executor.ready),
+                        "micro_paused_count": len(self.micro_extend_executor.paused),
+                        "micro_pending_count": len(self.micro_extend_executor.pending),
+                    }
+                    batch_stat["status"] = "ok"
+                    try:
+                        result = self.run_batch(batch)
+                    except BaseException:
+                        batch_stat["status"] = "error"
+                        raise
+                    finally:
+                        batch_stat["ended_monotonic_ns"] = time.monotonic_ns()
+                        batch_stat["run_batch_wall_ms"] = (
+                            batch_stat["ended_monotonic_ns"]
+                            - batch_stat["started_monotonic_ns"]
+                        ) / 1e6
+                        try:
+                            with open(batch_stat_path, "a") as stats_file:
+                                stats_file.write(json.dumps(batch_stat) + "\n")
+                        except OSError:
+                            logger.warning(
+                                "Failed to write E067 scheduler batch diagnostics",
+                                exc_info=True,
+                            )
+                else:
+                    result = self.run_batch(batch)
                 self.process_batch_result(batch, result)
                 # Decode boundaries enqueue operations; the executor runs only
                 # a full, expired, or otherwise-unblocked compatible ready group.

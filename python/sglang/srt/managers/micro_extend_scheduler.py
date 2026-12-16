@@ -1009,7 +1009,15 @@ class SchedulerMicroExtendExecutor:
         stage_started = stage_total_started
         stage_times = {}
         profile_started = False
-        profile_forward = False
+        profile_min_history = int(os.environ.get(_CUDA_PROFILE_HISTORY_ENV, "0"))
+        profile_forward = (
+            profile_min_history > 0
+            and not getattr(self, "_p01_cuda_profile_captured", False)
+            and len(prepared_rows) == 8
+            and sum(len(row.req.output_ids) - 1 for row in prepared_rows)
+            >= profile_min_history * len(prepared_rows)
+        )
+        nvtx_started = False
 
         def mark_stage(name):
             nonlocal stage_started
@@ -1056,6 +1064,14 @@ class SchedulerMicroExtendExecutor:
                 )
 
         try:
+            if profile_forward:
+                torch.cuda.profiler.start()
+                profile_started = True
+                torch.cuda.nvtx.range_push(
+                    "e067.micro_extend.batch:"
+                    + str(prepared_rows[0].operation.get("_execution_batch_id"))
+                )
+                nvtx_started = True
             batch = self._build_batch([row.temp_req for row in prepared_rows])
             if batch.multimodal_inputs is None:
                 batch.multimodal_inputs = [None] * len(prepared_rows)
@@ -1085,17 +1101,6 @@ class SchedulerMicroExtendExecutor:
                         f"{req_pool_idx} != {row.reservation.row}"
                     )
             mark_stage("native_prepare_and_reservation_adopt")
-            profile_min_history = int(os.environ.get(_CUDA_PROFILE_HISTORY_ENV, "0"))
-            profile_forward = (
-                profile_min_history > 0
-                and not getattr(self, "_p01_cuda_profile_captured", False)
-                and len(prepared_rows) == 8
-                and sum(len(row.req.output_ids) - 1 for row in prepared_rows)
-                >= profile_min_history * len(prepared_rows)
-            )
-            if profile_forward:
-                torch.cuda.profiler.start()
-                profile_started = True
             for row in prepared_rows:
                 if (
                     (
@@ -1146,18 +1151,32 @@ class SchedulerMicroExtendExecutor:
             )
             mark_stage("forward_batch_and_geometry")
             started = time.monotonic()
-            with scheduler._forward_isolation(batch, overlap=False):
-                result = worker.forward_batch_generation(batch, is_verify=True)
+            if profile_forward:
+                torch.cuda.nvtx.range_push("e067.micro_extend.tp_worker_forward")
+            try:
+                with scheduler._forward_isolation(batch, overlap=False):
+                    result = worker.forward_batch_generation(batch, is_verify=True)
+            finally:
+                if profile_forward:
+                    torch.cuda.nvtx.range_pop()
             mark_stage("forward_host_enqueue")
             if result.copy_done is not None:
-                result.copy_done.synchronize()
+                if profile_forward:
+                    torch.cuda.nvtx.range_push("e067.micro_extend.copy_done_synchronize")
+                try:
+                    result.copy_done.synchronize()
+                finally:
+                    if profile_forward:
+                        torch.cuda.nvtx.range_pop()
             mark_stage("copy_done_wait")
-            torch.cuda.synchronize(model_runner.device)
+            if profile_forward:
+                torch.cuda.nvtx.range_push("e067.micro_extend.cuda_synchronize")
+            try:
+                torch.cuda.synchronize(model_runner.device)
+            finally:
+                if profile_forward:
+                    torch.cuda.nvtx.range_pop()
             mark_stage("cuda_synchronize_wait")
-            if profile_started:
-                torch.cuda.profiler.stop()
-                profile_started = False
-                self._p01_cuda_profile_captured = True
             completed = time.monotonic()
             for row in prepared_rows:
                 row.req.cognitive_runtime.raise_if_cancelled()
@@ -1183,9 +1202,21 @@ class SchedulerMicroExtendExecutor:
                 except BaseException as exc:
                     outputs.append(exc)
             mark_stage("row_result_and_forward_batch_slice")
+            if nvtx_started:
+                torch.cuda.nvtx.range_pop()
+                nvtx_started = False
+            if profile_started:
+                torch.cuda.profiler.stop()
+                profile_started = False
+                self._p01_cuda_profile_captured = True
             write_stage_timing("ok", geometry.batch_size)
             return outputs
         except BaseException as forward_error:
+            if nvtx_started:
+                try:
+                    torch.cuda.nvtx.range_pop()
+                except BaseException:
+                    logger.exception("Failed to close the P02 NVTX range")
             if profile_started:
                 try:
                     torch.cuda.profiler.stop()

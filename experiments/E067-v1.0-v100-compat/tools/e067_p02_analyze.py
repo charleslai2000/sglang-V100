@@ -93,6 +93,87 @@ def summarize_condition(root, condition):
         "sampling_limit": "native Decode log interval is sampled; these rows are not a complete per-Forward trace",
     }
 
+    batch_path = service / "scheduler-batches.jsonl"
+    if not batch_path.is_file():
+        raise RuntimeError(f"{condition}: scheduler batch trace missing: {batch_path}")
+    batches = [
+        json.loads(line) for line in batch_path.read_text().splitlines() if line.strip()
+    ]
+    batches = [
+        row for row in batches
+        if started_mono * 1e9 <= row["started_monotonic_ns"]
+        and row["ended_monotonic_ns"] <= ended_mono * 1e9
+    ]
+    by_mode = collections.defaultdict(list)
+    for row in batches:
+        by_mode[row["forward_mode"].upper()].append(row)
+    ordinary_decode = [
+        row for mode, rows in by_mode.items()
+        if "DECODE" in mode and "VERIFY" not in mode
+        for row in rows
+    ]
+    prefill = [
+        row for mode, rows in by_mode.items()
+        if any(name in mode for name in ("EXTEND", "PREFILL"))
+        for row in rows
+    ]
+    decode_sizes = collections.Counter(row["batch_size"] for row in ordinary_decode)
+    batch_seconds = [row["run_batch_wall_ms"] / 1000 for row in ordinary_decode]
+    result["scheduler_forwards"] = {
+        "prefill_forward_count": len(prefill),
+        "prefill_batch_size_distribution": dict(sorted(collections.Counter(
+            row["batch_size"] for row in prefill
+        ).items())),
+        "ordinary_decode_forward_count": len(ordinary_decode),
+        "ordinary_decode_batch_size_distribution": dict(sorted(decode_sizes.items())),
+        "ordinary_decode_average_batch_size": (
+            statistics.fmean(row["batch_size"] for row in ordinary_decode)
+            if ordinary_decode else None
+        ),
+        "ordinary_decode_run_batch_wall_seconds": sum(batch_seconds),
+        "ordinary_decode_run_batch_wall_ms_mean": (
+            statistics.fmean(row["run_batch_wall_ms"] for row in ordinary_decode)
+            if ordinary_decode else None
+        ),
+        "all_scheduled_forwards": len(batches),
+        "occupancy_by_recorded_decode_forward": {
+            key: {
+                "mean": statistics.fmean(row[key] for row in ordinary_decode)
+                if ordinary_decode else None,
+                "min": min((row[key] for row in ordinary_decode), default=None),
+                "max": max((row[key] for row in ordinary_decode), default=None),
+            }
+            for key in (
+                "running_batch_size", "waiting_queue_size", "micro_ready_count",
+                "micro_paused_count", "micro_pending_count",
+            )
+        },
+        "window": "filtered by first SDK start to final SDK completion; excludes warmup and tail drain",
+    }
+    if condition == "C1":
+        stage_path = service / "micro-extend-stages.jsonl"
+        stage_rows = [
+            json.loads(line) for line in stage_path.read_text().splitlines()
+            if line.strip()
+        ]
+        stage_rows = [
+            row for row in stage_rows
+            if row.get("status") == "ok" and row.get("batch_size")
+        ]
+        result["transaction_stage_timing"] = {
+            "forward_count": len(stage_rows),
+            "batch_size_distribution": dict(sorted(collections.Counter(
+                row["batch_size"] for row in stage_rows
+            ).items())),
+            "stage_elapsed_seconds_summed_once_by_forward": {
+                key: sum(row["stages_ms"].get(key, 0.0) for row in stage_rows) / 1000
+                for key in sorted({
+                    key for row in stage_rows for key in row["stages_ms"]
+                })
+            },
+            "timing_boundary_note": "CPU stage wall intervals around native operations; forward_host_enqueue includes worker-call effects and must not be read as pure CPU time; explicit sync stages are measured waits, not automatically removable cost",
+        }
+
     if condition == "A":
         if any(row["planned_operations"] or row["observed_operations"] for row in requests):
             raise RuntimeError("A: cognitive operations present in pure Decode responses")
