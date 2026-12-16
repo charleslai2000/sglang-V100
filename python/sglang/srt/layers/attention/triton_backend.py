@@ -173,6 +173,7 @@ def _e067_record_tl_dispatch(
     include_mapping: bool = False,
     allow_unmarked: bool = False,
     swa_window: int | None = None,
+    extra: dict | None = None,
 ) -> None:
     """Opt-in transaction-path trace; mapping readback is diagnostic-only."""
     output = os.environ.get("SGLANG_E067_TL_DISPATCH_FILE")
@@ -227,10 +228,35 @@ def _e067_record_tl_dispatch(
             else physical_mapping == expected_mapping
         ),
     }
+    if extra:
+        record.update(extra)
     parent = os.path.dirname(os.path.abspath(output))
     os.makedirs(parent, exist_ok=True)
     with open(output, "a", encoding="utf-8") as stream:
         stream.write(json.dumps(record, separators=(",", ":")) + "\n")
+
+
+def _e067_expected_swa_slots(req_virtual_rows, window_v2p, page_size: int):
+    """Translate live Req token ids through the allocator's SWA page map.
+
+    This diagnostic oracle deliberately starts from req_to_token and the
+    allocator-owned virtual-to-physical table, independently of WindowRail.
+    """
+    expected = []
+    for row in req_virtual_rows:
+        slots = []
+        for virtual_token in row:
+            virtual_page, offset = divmod(int(virtual_token), page_size)
+            if virtual_page >= len(window_v2p):
+                raise AssertionError(f"SWA virtual page {virtual_page} is out of range")
+            physical_page = int(window_v2p[virtual_page])
+            if physical_page <= 0:
+                raise AssertionError(
+                    f"SWA virtual page {virtual_page} is not allocated: {physical_page}"
+                )
+            slots.append(physical_page * page_size + offset)
+        expected.append(slots)
+    return expected
 _M01_TL_SHARED_SORT_LEVELS = 4
 _M01_TL_SHARED_VERIFY = os.environ.get("SGLANG_TL_SHARED_VERIFY", "0") == "1"
 
@@ -3301,29 +3327,79 @@ class TritonAttnBackend(AttentionBackend):
                     rail = self._window_rail_of(layer)
                     expected_slots = None
                     table = None
+                    rail_checks = None
                     if trace_mapping:
+                        req_indices = forward_batch.req_pool_indices[
+                            : forward_batch.batch_size
+                        ].detach().cpu().tolist()
+                        req_virtual_rows = []
+                        starts = []
+                        for req_index, prefix, extend in zip(
+                            req_indices, prefixes, extends
+                        ):
+                            first = max(0, prefix - window)
+                            starts.append(first)
+                            req_virtual_rows.append(
+                                self.req_to_token[
+                                    int(req_index), first : prefix + extend
+                                ]
+                                .detach()
+                                .cpu()
+                                .tolist()
+                            )
+                        sub_pool = self.kv_layers.route(layer.layer_id).sub_pool
+                        swa_space = self.runner_ids.space(sub_pool)
+                        swa_v2p = (
+                            None if swa_space is None else swa_space.read_mapping()
+                        )
+                        if swa_v2p is None:
+                            max_page = max(
+                                (int(token) // self.page_size
+                                 for row in req_virtual_rows for token in row),
+                                default=0,
+                            )
+                            window_v2p = list(range(max_page + 1))
+                            mapping_source = "identity"
+                        else:
+                            window_v2p = swa_v2p.detach().cpu().tolist()
+                            mapping_source = "req_to_token+allocator_window_v2p"
+                        expected_slots = _e067_expected_swa_slots(
+                            req_virtual_rows, window_v2p, self.page_size
+                        )
+                        rail_indptr = rail.kv_indptr[
+                            : forward_batch.batch_size + 1
+                        ].detach().cpu().tolist()
                         rail_ids = rail.kv_indices.detach().cpu().tolist()
                         write_ids = rail.out_cache_loc.detach().cpu().tolist()
-                        rail_lens = [min(prefix, window) for prefix in prefixes]
-                        rail_base = [0]
-                        for length in rail_lens:
-                            rail_base.append(rail_base[-1] + length)
+                        rail_checks = []
+                        rail_base = [int(value) for value in rail_indptr]
                         query_base = [0]
                         for length in extends:
                             query_base.append(query_base[-1] + length)
-                        expected_slots = []
-                        for index, (prefix, extend) in enumerate(zip(prefixes, extends)):
-                            rail_start = prefix - rail_lens[index]
-                            first = max(0, prefix - window)
-                            skip = first - rail_start
-                            prefix_n = prefix - first
-                            prefix_slots = rail_ids[
-                                rail_base[index] + skip : rail_base[index] + skip + prefix_n
+                        for index, (prefix, extend, first) in enumerate(
+                            zip(prefixes, extends, starts)
+                        ):
+                            expected_prefix = expected_slots[index][: prefix - first]
+                            expected_writes = expected_slots[index][len(expected_prefix) :]
+                            actual_prefix = rail_ids[
+                                rail_base[index] : rail_base[index + 1]
                             ]
-                            new_slots = write_ids[
-                                query_base[index] : query_base[index] + extend
+                            actual_writes = write_ids[
+                                query_base[index] : query_base[index + 1]
                             ]
-                            expected_slots.append(prefix_slots + new_slots)
+                            rail_checks.append(
+                                {
+                                    "row": index,
+                                    "rail_indptr": [rail_base[index], rail_base[index + 1]],
+                                    "expected_prefix_count": len(expected_prefix),
+                                    "rail_prefix_matches_req_and_allocator": (
+                                        actual_prefix == expected_prefix
+                                    ),
+                                    "new_slots_match_req_and_allocator": (
+                                        actual_writes == expected_writes
+                                    ),
+                                }
+                            )
                         table = ctx[2]
                     _e067_record_tl_dispatch(
                         forward_batch,
@@ -3335,6 +3411,14 @@ class TritonAttnBackend(AttentionBackend):
                         expected_mapping=expected_slots,
                         include_mapping=trace_mapping,
                         swa_window=window,
+                        extra=(
+                            {
+                                "swa_expected_mapping_source": mapping_source,
+                                "swa_rail_row_checks": rail_checks,
+                            }
+                            if trace_mapping
+                            else None
+                        ),
                     )
                 compare_native_and_tilelang("tilelang_swa", o)
                 return o

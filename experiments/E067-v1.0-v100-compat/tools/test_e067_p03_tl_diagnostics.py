@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "python"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sglang.srt.layers.attention.triton_backend import (  # noqa: E402
+    _e067_expected_swa_slots,
     _e067_record_tl_dispatch,
 )
 from e067_p03_tl_dispatch_analyze import FULL_LAYERS, SWA_LAYERS, analyze  # noqa: E402
@@ -56,6 +57,18 @@ class DiagnosticsGuardTest(unittest.TestCase):
             row = json.loads(output.read_text())
             self.assertFalse(row["mapping_check_enabled"])
             self.assertIsNone(row["physical_mapping"])
+
+    def test_independent_swa_mapping_rejects_distinct_positions_aliasing(self):
+        # Virtual positions 511 and 512 straddle a page.  The allocator maps
+        # them to distinct physical pages; a rail pointing both at one slot
+        # must fail even though its own copied expected list could agree.
+        expected = _e067_expected_swa_slots([[511, 512]], [0, 3, 7], 256)
+        self.assertEqual(expected, [[1023, 1792]])
+        self.assertNotEqual(expected, [[1023, 1023]])
+
+    def test_independent_swa_mapping_rejects_released_oldest_page(self):
+        with self.assertRaisesRegex(AssertionError, "not allocated"):
+            _e067_expected_swa_slots([[255]], [0, -1], 256)
 
 
 def _fixture(duplicate=False):
