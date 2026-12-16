@@ -374,10 +374,13 @@ def _condition(root: Path, experiment_id: str, condition: str, plans_dir: Path, 
         "SGLANG_RECORD_STEP_TIME": "1",
         "SGLANG_E066_TX_EVIDENCE_FILE": str(evidence_path),
         "SGLANG_E068_SCORE_INPUTS_FILE": "/dev/null",
-        "SGLANG_E067_SCHEDULER_BATCH_FILE": str(scheduler_batch_path),
         "SGLANG_E067_STAGE_TIMING_FILE": str(stage_path),
         "E067_RUN_ID": service_id,
     })
+    if os.environ.get("SGLANG_E067_DISABLE_SCHEDULER_BATCH_TRACE") == "1":
+        env.pop("SGLANG_E067_SCHEDULER_BATCH_FILE", None)
+    else:
+        env["SGLANG_E067_SCHEDULER_BATCH_FILE"] = str(scheduler_batch_path)
     if profile_forward:
         env["SGLANG_E067_CUDA_PROFILE_MIN_HISTORY"] = os.environ.get(
             "SGLANG_E067_CUDA_PROFILE_MIN_HISTORY", "128"
