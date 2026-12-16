@@ -5,8 +5,8 @@
   "source_plan_sha256": "9d372e5904b51c47e809aee5dca881ab247efdf1fcb17be7a747f044fc4af6ce",
   "archive": {
     "path": "sequence-score-consumer/e067-sequence-score-state-diagnosis-2026-12-16.tar.gz",
-    "bytes": 26195056,
-    "sha256": "872f3917e9932e6cc6c5f6f4c8a7a6a8ac645820114ccbfa75145812596cf454",
+    "bytes": 26195276,
+    "sha256": "b93ec12e1f7a987bd8f9c816a01cf78af0484e1e989ef7d48531eb22fad90973",
     "contains": [
       "20261216T073037Z-sequence-score-5a49bbce/",
       "controlled-state-replay/20261216T0736Z-rid000/",
@@ -14,12 +14,12 @@
     ]
   },
   "checksums": {
-    "e067-sequence-score-rework-diagnosis-2026-12-16.md": "230f25bd7730a3e77e937a3f1bdb462fdc7d64eff5160701c0ccffe34bc169d4",
+    "e067-sequence-score-rework-diagnosis-2026-12-16.md": "ab52cc25f78de584a952655488a8112a1da53c120ef76f97575ceb300b088c0f",
     "sequence-score-consumer/20261216T073037Z-sequence-score-5a49bbce/identity-and-forward-check.json": "d5796db43317f943956f957a1d952f09a8b072802169a163f612a6f9c3720077",
     "sequence-score-consumer/20261216T073037Z-sequence-score-5a49bbce/sequence-layer-diagnosis.json": "f327be3cbc98be85c974214546841f4d81039e621f94c27009357687458e31b6",
-    "sequence-score-consumer/controlled-state-replay/20261216T0736Z-rid000/controlled-replay-diagnosis.json": "ef4a106650db1d7b715c8c0e609f6543e51bd9749933f4d12590b6d9a0e5d891",
-    "sequence-score-consumer/controlled-state-replay/20261216T0740Z-rid001/controlled-replay-diagnosis.json": "07ced2127dfbf34daf118e484b50d0319fdca2895c6ce64a7728bd9e8f6d545f",
-    "sequence-score-consumer/e067-sequence-score-state-diagnosis-2026-12-16.tar.gz": "872f3917e9932e6cc6c5f6f4c8a7a6a8ac645820114ccbfa75145812596cf454"
+    "sequence-score-consumer/controlled-state-replay/20261216T0736Z-rid000/controlled-replay-diagnosis.json": "e061a823f075df50de515d0f8fa8f43a884ad5c4a49ea4fea027d28c294a4f55",
+    "sequence-score-consumer/controlled-state-replay/20261216T0740Z-rid001/controlled-replay-diagnosis.json": "17c0afbdbdc65a61adc7227797daae2f33e1e8c923135f842c4fbe9a37c0b1d5",
+    "sequence-score-consumer/e067-sequence-score-state-diagnosis-2026-12-16.tar.gz": "b93ec12e1f7a987bd8f9c816a01cf78af0484e1e989ef7d48531eb22fad90973"
   },
   "earlier_preserved_runs": {
     "20261216T064741Z-sequence-score-baa27748": "incomplete layer capture",

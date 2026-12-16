@@ -41,6 +41,8 @@ RID `...-000`'s singleton Oracle result was -22.96898842 (HF delta 0.01367188); 
 
 The controlled singleton SequenceScore differed from the batch SDK result by 0.01562119 for RID `...-000` and 0.01976967 for RID `...-001`, both within 0.02. This is evidence of a batch-shape-sensitive FP16 compute boundary with identical inputs. It does not explain the full batch-versus-HF error by itself, and the first divergence within formal Decode remains unlocalized. No production precision change or single-row workaround was made.
 
+At D, the fixed-state RID `...-000` last hidden state differs by max 0.03515625 (RMS 0.00942129), full logits by max 0.04882813 (RMS 0.00857575), target-token logit by 0.015625, and target logsumexp by only 0.00000381. Its batch/singleton input-token logprob delta is 0.01562119 and final SDK batch result is `-22.98851585`. RID `...-001` hidden/logits max deltas are 0.03710938/0.046875, target-logit delta 0.00415039, logsumexp delta 0.01561928, and input-token logprob delta 0.01976967. Full tensors and per-row scalars are in the controlled replay records.
+
 ## Earlier diagnostic runs
 
 All earlier run directories remain preserved. `064741` had incomplete layer capture; `065126` lacked KV value capture; `065723`, `070135`, and `070513` predate complete state capture; `071639` and `072425` captured sliding-window KV with the wrong index mapping and must not be used for state-difference conclusions. The authoritative KV/state comparison is the corrected `073037` run only.
