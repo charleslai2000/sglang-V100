@@ -81,29 +81,19 @@ def prefill_projection(root: Path, rid: str) -> dict:
         (root / "formal-state-batch" / f"{rid}-prefill.pt.json").read_text()
     )
     layer_rows = read_jsonl(root / "batch-prefill-layer-tensors.jsonl")
-    req_index = batch_state["forward_batch_rids"].index(rid)
-    req_rows = batch_state.get("forward_batch_req_rows")
-    if req_rows is None:
-        # The request's own physical row is also recorded in its state sidecar.
-        req_rows = [None] * len(batch_state["forward_batch_rids"])
-        req_rows[req_index] = batch_state["req_row"]
-        layer_matches = [
-            row for row in layer_rows
-            if row.get("req_pool_indices") and len(row["req_pool_indices"]) == len(req_rows)
-            and row["req_pool_indices"][req_index] == batch_state["req_row"]
-        ]
-    else:
-        layer_matches = []
-    if req_rows is not None and not layer_matches:
-        layer_matches = [
-            row for row in layer_rows
-            if row.get("req_pool_indices") and row["req_pool_indices"][req_index] == batch_state["req_row"]
-        ]
+    rid_forward_index = batch_state["forward_batch_rids"].index(rid)
+    # Match on the actual Req row present in this specific forward. Forward row
+    # ordering can change independently of a sidecar's RID ordering.
+    layer_matches = [
+        row for row in layer_rows
+        if batch_state["req_row"] in row.get("req_pool_indices", [])
+    ]
     if len(layer_matches) != 1:
         raise RuntimeError(f"expected one batch prefill layer capture for {rid}; got {len(layer_matches)}")
     row = layer_matches[0]
+    batch_slot = row["req_pool_indices"].index(batch_state["req_row"])
     starts, lengths = row["extend_start_loc"], row["extend_seq_lens"]
-    token_start, token_len = int(starts[req_index]), int(lengths[req_index])
+    token_start, token_len = int(starts[batch_slot]), int(lengths[batch_slot])
     batch = torch.load(row["tensor_file"], map_location="cpu", weights_only=False)
     row_index = int(rid.rsplit("-", 1)[1])
     singleton_rows = read_jsonl(root / f"single-row-{row_index:02d}.prefill-layers.jsonl")
@@ -111,6 +101,30 @@ def prefill_projection(root: Path, rid: str) -> dict:
         raise RuntimeError(f"expected one singleton prefill layer trace for {rid}")
     single_meta = singleton_rows[0]
     single = torch.load(single_meta["tensor_file"], map_location="cpu", weights_only=False)
+    batch_conv = batch.get("conv_prefill")
+    single_conv = single.get("conv_prefill")
+    if batch_conv is None or single_conv is None:
+        raise RuntimeError(f"missing prefill conv state capture for {rid}")
+    if row["input_ids"][token_start : token_start + token_len] != batch_state["forward_input_token_ids"]:
+        raise RuntimeError(f"prefill token identity mismatch for {rid}")
+    token_end = token_start + token_len
+    conv_diagnosis = {
+        "req_row_mapping_verified": True,
+        "batch_mamba_slot": int(batch_conv["mamba_indices"][batch_slot]),
+        "singleton_mamba_slot": int(single_conv["mamba_indices"][0]),
+        "same_mamba_slot_id": int(batch_conv["mamba_indices"][batch_slot])
+        == int(single_conv["mamba_indices"][0]),
+    }
+    for key in ("proj", "output"):
+        batch_tensor = batch_conv[key][token_start:token_end]
+        single_tensor = single_conv[key]
+        conv_diagnosis[f"{key}_equal"] = torch.equal(batch_tensor, single_tensor)
+        conv_diagnosis[f"{key}_delta"] = delta(batch_tensor, single_tensor)
+    for key in ("initial_state", "final_state"):
+        batch_tensor = batch_conv[key][batch_slot : batch_slot + 1]
+        single_tensor = single_conv[key]
+        conv_diagnosis[f"{key}_equal"] = torch.equal(batch_tensor, single_tensor)
+        conv_diagnosis[f"{key}_delta"] = delta(batch_tensor, single_tensor)
     module = "model.layers.0.conv.in_proj"
     batch_input = batch["component_inputs"][module][token_start : token_start + token_len]
     single_input = single["component_inputs"][module]
@@ -129,6 +143,23 @@ def prefill_projection(root: Path, rid: str) -> dict:
                 batch["components"][name][token_start : token_start + token_len],
                 single["components"][name],
             )
+    output_projection = "model.layers.0.conv.out_proj"
+    linear_diagnosis = {}
+    if output_projection in batch["components"] and output_projection in single["components"]:
+        linear_batch_input = batch["component_inputs"][output_projection][token_start:token_end]
+        linear_single_input = single["component_inputs"][output_projection]
+        linear_batch_output = batch["components"][output_projection][token_start:token_end]
+        linear_single_output = single["components"][output_projection]
+        batch_reference = batch["fp32_component_references"][output_projection][token_start:token_end]
+        single_reference = single["fp32_component_references"][output_projection]
+        linear_diagnosis = {
+            "inputs_equal": torch.equal(linear_batch_input, linear_single_input),
+            "input_delta": delta(linear_batch_input, linear_single_input),
+            "fp16_output_equal": torch.equal(linear_batch_output, linear_single_output),
+            "fp16_output_delta": delta(linear_batch_output, linear_single_output),
+            "batch_fp32_error": delta(linear_batch_output, batch_reference),
+            "singleton_fp32_error": delta(linear_single_output, single_reference),
+        }
     layer_deltas = [
         {
             "layer": int(layer),
@@ -141,6 +172,8 @@ def prefill_projection(root: Path, rid: str) -> dict:
     ]
     return {
         "forward_batch_size": len(row["extend_seq_lens"]),
+        "forward_batch_rid_index": rid_forward_index,
+        "forward_batch_slot": batch_slot,
         "batch_extend_seq_lens": row["extend_seq_lens"],
         "request_slice": {"start": token_start, "length": token_len},
         "prefill_input_ids_equal": row["input_ids"][token_start : token_start + token_len]
@@ -162,6 +195,8 @@ def prefill_projection(root: Path, rid: str) -> dict:
             ),
         },
         "layer0_component_deltas": component_output_deltas,
+        "conv_prefill_diagnosis": conv_diagnosis,
+        "first_layer_out_projection_diagnosis": linear_diagnosis,
         "per_layer_output_deltas": layer_deltas,
     }
 
