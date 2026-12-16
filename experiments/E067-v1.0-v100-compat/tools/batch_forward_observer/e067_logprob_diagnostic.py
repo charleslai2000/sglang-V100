@@ -351,6 +351,16 @@ def capture_req_mamba_state(runner, req, output_path: str | None = None) -> None
     prefix_map = [
         int(x) for x in table[row, :prefix_len].detach().cpu().tolist()
     ]
+    kv_layer_ids = os.environ.get("E067_CAPTURE_KV_LAYER_IDS")
+    if kv_layer_ids:
+        kv_pool = allocator.get_kvcache()
+        indices = torch.as_tensor(
+            prefix_map, dtype=torch.int64, device=table.device
+        )
+        for layer_id in (int(x) for x in kv_layer_ids.split(",")):
+            key_cache, value_cache = kv_pool.get_kv_buffer(layer_id)
+            tensors[f"k_{layer_id}"] = key_cache.index_select(0, indices).detach().cpu().clone()
+            tensors[f"v_{layer_id}"] = value_cache.index_select(0, indices).detach().cpu().clone()
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(tensors, path)

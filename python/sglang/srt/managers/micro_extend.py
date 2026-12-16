@@ -18,6 +18,7 @@ import json
 import os
 from dataclasses import dataclass, field
 from enum import Enum, auto
+from pathlib import Path
 from typing import Callable, Iterable, Optional, Sequence
 
 import torch
@@ -322,6 +323,48 @@ class TemporaryKVReservation:
                     os.write(fd, (json.dumps(event, separators=(",", ":")) + "\n").encode())
                 finally:
                     os.close(fd)
+                tensor_trace = os.environ.get("SGLANG_E067_TRACE_KV_TENSORS_FILE")
+                if tensor_trace:
+                    # E067's LFM3 attention layers are declared by the model
+                    # config. Capture the committed prefix before transaction
+                    # Extend so singleton and batch runs can compare A (the
+                    # formal Decode KV state) independently of row IDs.
+                    kv_pool = allocator.get_kvcache()
+                    layer_ids_value = os.environ.get(
+                        "SGLANG_E067_TRACE_KV_LAYER_IDS"
+                    )
+                    if not layer_ids_value:
+                        raise RuntimeError(
+                            "KV diagnostic requires explicit attention layer IDs"
+                        )
+                    layer_ids = [int(value) for value in layer_ids_value.split(",")]
+                    kv_indices = torch.as_tensor(
+                        source_mapping, dtype=torch.int64, device=table.device
+                    )
+                    kv_tensors = {}
+                    for layer_id in layer_ids:
+                        key_cache, value_cache = kv_pool.get_kv_buffer(layer_id)
+                        kv_tensors[f"k_{layer_id}"] = key_cache.index_select(
+                            0, kv_indices
+                        ).detach().cpu().clone()
+                        kv_tensors[f"v_{layer_id}"] = value_cache.index_select(
+                            0, kv_indices
+                        ).detach().cpu().clone()
+                    tensor_base = Path(tensor_trace)
+                    tensor_base.parent.mkdir(parents=True, exist_ok=True)
+                    tensor_path = tensor_base.with_name(
+                        tensor_base.stem + "-" + str(getattr(live_req, "rid", "unknown"))
+                        + tensor_base.suffix
+                    )
+                    torch.save(kv_tensors, tensor_path)
+                    tensor_path.with_suffix(tensor_path.suffix + ".json").write_text(
+                        json.dumps({
+                            "rid": str(getattr(live_req, "rid", "")),
+                            "prefix_len": int(prefix_len),
+                            "layer_ids": layer_ids,
+                            "tensor_file": str(tensor_path),
+                        }, indent=2) + "\n"
+                    )
             temp_req.kv.kv_allocated_len = prefix_len
             temp_req.kv.kv_committed_len = prefix_len
             # Seed the slot through the native deferred copy-on-write: the
