@@ -68,6 +68,9 @@ def main():
         planned_candidates = [
             int(x) for x in plan[operation_id].get("candidate_token_ids", [])
         ]
+        planned_score_positions = [
+            int(x) for x in plan[operation_id].get("score_positions", [])
+        ]
         if [int(x) for x in tx["append_token_ids"]] != planned_inputs:
             raise RuntimeError(f"transaction input identity mismatch for {key}")
         if [int(x) for x in tx["candidate_token_ids"]] != planned_candidates:
@@ -139,11 +142,56 @@ def main():
             if candidates and isinstance(sdk_scores, list) and len(sdk_scores) == len(oracle_scores)
             else []
         )
-        score_pass = not candidates or (
+        score_positions = [
+            int(x) for x in sdk_ops[operation_id].get("score_positions", [])
+        ]
+        if planned_score_positions:
+            if len(score_positions) != len(planned_score_positions):
+                errors.append(f"SDK SequenceScore position count mismatch for {key}")
+            score_rows = [position - start - 1 for position in score_positions]
+            if any(row < 0 or row >= len(span_lps) for row in score_rows):
+                errors.append(f"SequenceScore position outside transaction span for {key}")
+                score_rows = []
+            sequence_sdk_scores = (
+                [float(x) for x in sdk_scores]
+                if isinstance(sdk_scores, list)
+                else []
+            )
+            sequence_hf_scores = [span_lps[row] for row in score_rows]
+            sequence_native_scores = [native[row] for row in score_rows]
+            sequence_hf_deltas = [
+                abs(a - b)
+                for a, b in zip(sequence_sdk_scores, sequence_hf_scores)
+            ]
+            sequence_native_deltas = [
+                abs(a - b)
+                for a, b in zip(sequence_sdk_scores, sequence_native_scores)
+            ]
+            sequence_score_pass = (
+                len(sequence_sdk_scores) == len(score_rows)
+                and all(
+                    math.isfinite(delta) and delta <= args.tolerance
+                    for delta in sequence_hf_deltas
+                )
+            )
+        else:
+            score_rows = []
+            sequence_sdk_scores = []
+            sequence_hf_scores = []
+            sequence_native_scores = []
+            sequence_hf_deltas = []
+            sequence_native_deltas = []
+            sequence_score_pass = None
+        score_pass = (
             len(score_deltas) == len(candidates)
             and all(math.isfinite(d) and d <= args.tolerance for d in score_deltas)
+            if candidates
+            else sequence_score_pass
+            if planned_score_positions
+            else None
         )
         span_pass = all(math.isfinite(d) and d <= args.tolerance for d in span_deltas)
+        operation_pass = span_pass and (score_pass is not False)
         rows.append({
             "rid": rid,
             "operation_id": operation_id,
@@ -164,8 +212,17 @@ def main():
             "hf_stream_candidate_logprobs": oracle_scores,
             "candidate_absolute_deltas": score_deltas,
             "max_candidate_delta": max(score_deltas, default=0.0),
-            "candidate_pass": score_pass,
-            "pass": span_pass and score_pass,
+            "candidate_pass": score_pass if candidates else None,
+            "sequence_score_positions": score_positions,
+            "sequence_score_rows": score_rows,
+            "sdk_sequence_logprobs": sequence_sdk_scores,
+            "hf_stream_sequence_logprobs": sequence_hf_scores,
+            "captured_batch_sequence_logprobs": sequence_native_scores,
+            "sequence_hf_absolute_deltas": sequence_hf_deltas,
+            "sequence_native_absolute_deltas": sequence_native_deltas,
+            "sequence_score_pass": sequence_score_pass,
+            "operation_pass": operation_pass,
+            "pass": span_pass and (score_pass is not False),
         })
 
     result = {
@@ -174,6 +231,10 @@ def main():
         "transaction_evidence": str(Path(args.tx).resolve()),
         "capture_forward_count": len(capture_forwards),
         "matched_operation_count": len(rows),
+        "probe_count": sum(row["mode"] == "transient_probe" for row in rows),
+        "candidate_score_count": sum(bool(row["candidate_token_ids"]) for row in rows),
+        "sequence_score_count": sum(bool(row["sequence_score_positions"]) for row in rows),
+        "append_count": sum(row["mode"] == "append" for row in rows),
         "model": str(Path(args.model).resolve()),
         "transformers_version": transformers.__version__,
         "torch_version": torch.__version__,
@@ -188,7 +249,12 @@ def main():
         "pass": result["pass"],
         "matched_operation_count": len(rows),
         "span_fail_count": sum(not row["span_pass"] for row in rows),
-        "candidate_fail_count": sum(not row["candidate_pass"] for row in rows),
+        "candidate_fail_count": sum(
+            row["candidate_pass"] is False for row in rows
+        ),
+        "sequence_score_fail_count": sum(
+            row["sequence_score_pass"] is False for row in rows
+        ),
         "max_span_delta": max((row["max_span_delta"] for row in rows), default=None),
         "max_candidate_delta": max((row["max_candidate_delta"] for row in rows), default=None),
         "errors": errors,

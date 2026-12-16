@@ -179,10 +179,29 @@ def main():
             if candidate_ids and isinstance(sdk_scores, list) and len(sdk_scores) == len(stream_scores)
             else []
         )
+        sequence_positions = [
+            int(x) for x in sdk_matches[0].get("score_positions", [])
+        ]
+        sequence_rows = [position - start - 1 for position in sequence_positions]
+        if any(row < 0 or row >= len(native_span) for row in sequence_rows):
+            raise RuntimeError(
+                f"SequenceScore positions {sequence_positions} outside transaction span for {operation_id}"
+            )
+        sequence_single_scores = [native_span[row] for row in sequence_rows]
+        sequence_deltas = (
+            [abs(float(a) - b) for a, b in zip(sdk_scores, sequence_single_scores)]
+            if sequence_positions and isinstance(sdk_scores, list) and len(sdk_scores) == len(sequence_single_scores)
+            else []
+        )
+        sequence_pass = not sequence_positions or (
+            len(sequence_deltas) == len(sequence_positions)
+            and all(math.isfinite(x) and x <= args.tolerance for x in sequence_deltas)
+        )
         result = {
             "pass": len(span_deltas) == len(captured_span)
             and all(math.isfinite(x) and x <= args.tolerance for x in span_deltas)
-            and (not candidate_ids or (len(score_deltas) == len(candidate_ids) and all(x <= args.tolerance for x in score_deltas))),
+            and (not candidate_ids or (len(score_deltas) == len(candidate_ids) and all(x <= args.tolerance for x in score_deltas)))
+            and sequence_pass,
             "rid": sdk["rid"],
             "operation_id": operation_id,
             "after_output_tokens": after,
@@ -198,6 +217,13 @@ def main():
             "native_sglang_stream_candidate_logprobs": stream_scores,
             "candidate_absolute_deltas": score_deltas,
             "max_candidate_delta": max(score_deltas, default=0.0),
+            "sequence_score_positions": sequence_positions,
+            "sequence_score_rows": sequence_rows,
+            "sdk_sequence_logprobs": sdk_scores if sequence_positions else None,
+            "native_sglang_stream_sequence_logprobs": sequence_single_scores,
+            "sequence_absolute_deltas": sequence_deltas,
+            "max_sequence_delta": max(sequence_deltas, default=0.0),
+            "sequence_score_pass": sequence_pass,
             "tolerance": args.tolerance,
         }
         Path(args.output).write_text(json.dumps(result, indent=2) + "\n")

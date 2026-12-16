@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Run the reviewed eight-row Probe shape through real SDK SequenceScore."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+TOOLS = Path(__file__).resolve().parent
+RUNNER = ROOT / "experiments/M01-v100-v100-compat/tools/run_isolated.sh"
+SERVER = TOOLS / "run_paged_server.sh"
+SOURCE = ROOT / "experiments/E067-v1.0-v100-compat/evidence/candidate-correctness/20261215T203345Z-correct-f1434f91"
+sys.path.insert(0, str(TOOLS))
+from e067_dynamic_ab import _gpu_is_idle, _stop_server, _wait_ready  # noqa: E402
+
+
+def read_jsonl(path: Path):
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def main() -> int:
+    run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-sequence-score-" + uuid.uuid4().hex[:8]
+    out = ROOT / "experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer" / run_id
+    out.mkdir(parents=True, exist_ok=False)
+    original_plans_path = SOURCE / "plans.json"
+    original_plans = json.loads(original_plans_path.read_text())
+    original_clients = {
+        path.stem: json.loads(path.read_text())
+        for path in sorted((SOURCE / "clients").glob("e067-rand-797366825-*.json"))
+    }
+    original_rids = list(original_plans)
+    if len(original_rids) != 8 or set(original_rids) != set(original_clients):
+        raise RuntimeError("reviewed eight-RID source inputs are incomplete or duplicated")
+    converted_plans = {}
+    for rid in original_rids:
+        probe_steps = [step for step in original_plans[rid] if step["mode"] == "transient_probe"]
+        if len(probe_steps) != 1:
+            raise RuntimeError(f"expected one original Probe per RID, got {rid}: {probe_steps}")
+        step = dict(probe_steps[0])
+        step["mode"] = "sequence_score"
+        step["score_positions"] = [0]
+        step.pop("candidate_token_ids", None)
+        converted_plans[rid] = [step]
+    plans_path = out / "sequence-score-plans.json"
+    plans_path.write_text(json.dumps(converted_plans, indent=2) + "\n")
+    targets = out / "target-rids.txt"
+    targets.write_text("\n".join(original_rids) + "\n")
+    arm = out / "observer-armed"
+    arm.touch()
+    tx = out / "transactions.jsonl"
+    forwards = out / "forwards.jsonl"
+    pool = out / "pool-snapshot.json"
+    server_log = out / "server.log"
+    seed = 797366825
+    port = 31771
+    env = dict(os.environ)
+    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        env.pop(key, None)
+    env.update({
+        "E067_RUN_ID": run_id,
+        "E067_PORT": str(port),
+        "E067_MAX_RUNNING_REQUESTS": "32",
+        "E067_MAX_MAMBA_CACHE_SIZE": "64",
+        "E067_TRANSACTION_CAPACITY": "8",
+        "E067_MAX_BATCH_SIZE": "8",
+        "E067_MAX_WAIT_STEPS": "16",
+        "SGLANG_E066_HOLD_PENDING_MS": "0",
+        "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY": "1",
+        "SGLANG_E066_TX_EVIDENCE_FILE": str(tx),
+        "SGLANG_E068_SCORE_INPUTS_FILE": "/dev/null",
+        "E067_BATCH_FORWARD_ARM_FILE": str(arm),
+        "E067_BATCH_FORWARD_CAPTURE_FILE": str(forwards),
+        "E067_BATCH_FORWARD_TARGET_RIDS_FILE": str(targets),
+        "E067_POOL_SNAPSHOT_FILE": str(pool),
+    })
+    proc = None
+    try:
+        _gpu_is_idle()
+        with server_log.open("w") as log:
+            proc = subprocess.Popen(
+                [str(SERVER)], cwd=ROOT, env=env, stdout=log,
+                stderr=subprocess.STDOUT, start_new_session=True,
+            )
+            _wait_ready(proc, port, server_log, 600)
+            client = subprocess.run([
+                str(RUNNER), str(TOOLS / "e067_random_probe_load.py"),
+                "--base-url", f"http://127.0.0.1:{port}/v1",
+                "--output-dir", str(out / "clients"), "--requests", "8",
+                "--tokens", "32", "--seed", str(seed), "--plans-file", str(plans_path),
+                "--timeout", "300",
+            ], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, timeout=600)
+            (out / "client-run.log").write_text(client.stdout)
+            if client.returncode:
+                raise RuntimeError(f"SequenceScore SDK clients failed: {client.stdout[-4000:]}")
+    except BaseException as exc:
+        (out / "invalid.json").write_text(json.dumps({"error": f"{type(exc).__name__}: {exc}"}, indent=2) + "\n")
+        raise
+    finally:
+        if proc is not None:
+            _stop_server(proc)
+        _gpu_is_idle()
+
+    sdk_paths = sorted((out / "clients").glob("e067-rand-*.json"))
+    if len(sdk_paths) != 8 or not tx.exists() or not forwards.exists():
+        raise RuntimeError("missing current-run SequenceScore SDK, transaction, or Forward evidence")
+    sdk_by_rid = {json.loads(path.read_text())["rid"]: json.loads(path.read_text()) for path in sdk_paths}
+    client_identity = {}
+    for rid in original_rids:
+        current = sdk_by_rid[rid]
+        old = original_clients[rid]
+        old_step = converted_plans[rid][0]
+        current_step = next(x for x in current["runtime_test_plan"] if x["operation_id"] == old_step.get("operation_id", f"{rid}-probe-0"))
+        current_op = [x for x in current["cognitive_operation_results"] if x["operation_id"] == current_step["operation_id"]]
+        client_identity[rid] = {
+            "prompt_ids_match": current["prompt_token_ids"] == old["prompt_token_ids"],
+            "formal_output_history_match": current["response_token_ids"] == old["response_token_ids"],
+            "operation_boundary_match": current_step["after_output_tokens"] == old_step["after_output_tokens"],
+            "transaction_tokens_match": current_step["token_ids"] == old_step["token_ids"],
+            "transaction_length_match": len(current_step["token_ids"]) == len(old_step["token_ids"]),
+            "sdk_operation_result": current_op[0] if len(current_op) == 1 else None,
+        }
+
+    pending = [row for row in read_jsonl(tx) if row.get("decision") == "pending"]
+    transaction_forwards = [row for row in read_jsonl(forwards) if row.get("forward_kind") == "transaction"]
+    batch_matches = []
+    for forward in transaction_forwards:
+        members = [
+            (row.get("rid"), row.get("operation_id"))
+            for row in forward.get("row_slices", [])
+            if row.get("rid") in original_rids
+        ]
+        if len(members) == 8:
+            batch_matches.append({"batch_size": forward["batch_size"], "members": members, "capture": forward})
+    expected_members = {(rid, f"{rid}-probe-0") for rid in original_rids}
+    batch_pass = (
+        len(batch_matches) == 1
+        and batch_matches[0]["batch_size"] == 8
+        and set(batch_matches[0]["members"]) == expected_members
+    )
+    transaction_pass = (
+        len(pending) == 8
+        and {(row["rid"], row["operation_id"]) for row in pending} == expected_members
+        and all(row.get("mode") == "sequence_score" for row in pending)
+        and all(len(row.get("candidate_token_ids", [])) == 0 for row in pending)
+    )
+    (out / "identity-and-forward-check.json").write_text(json.dumps({
+        "run_id": run_id,
+        "source_run": str(SOURCE),
+        "source_plans_sha256": hashlib.sha256(original_plans_path.read_bytes()).hexdigest(),
+        "all_prompt_history_boundary_and_span_identities_match": all(
+            all(value[k] for k in ("prompt_ids_match", "formal_output_history_match", "operation_boundary_match", "transaction_tokens_match", "transaction_length_match"))
+            for value in client_identity.values()
+        ),
+        "per_rid": client_identity,
+        "actual_batch8_sequence_score_forward": batch_pass,
+        "actual_sequence_score_transactions": transaction_pass,
+        "transaction_forward_batch": batch_matches[0] if batch_matches else None,
+        "forward_count": len(transaction_forwards),
+    }, indent=2) + "\n")
+
+    oracle = subprocess.run([
+        str(RUNNER), str(TOOLS / "e067_streaming_hf_oracle.py"),
+        "--capture", str(forwards), "--tx", str(tx),
+        "--sdk-results", *map(str, sdk_paths),
+        "--model", "/var/tmp/lfm3", "--tolerance", "0.02",
+        "--output", str(out / "streaming-hf-oracle.json"),
+    ], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, timeout=1800)
+    (out / "streaming-hf-oracle.log").write_text(oracle.stdout)
+
+    native_rows = []
+    for index, rid in enumerate(original_rids):
+        operation_id = f"{rid}-probe-0"
+        native_path = out / f"single-row-{index:02d}.json"
+        result = subprocess.run([
+            str(RUNNER), str(TOOLS / "e067_sglang_stream_oracle.py"),
+            "--capture", str(forwards), "--tx", str(tx),
+            "--sdk", str(out / "clients" / f"{rid}.json"),
+            "--operation-id", operation_id,
+            "--runner-port", str(29880 + index), "--tolerance", "0.02",
+            "--output", str(native_path),
+        ], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, timeout=900)
+        (out / f"single-row-{index:02d}.log").write_text(result.stdout)
+        if native_path.exists():
+            native_rows.append(json.loads(native_path.read_text()))
+
+    summary = {
+        "run_id": run_id,
+        "identity_and_forward": str(out / "identity-and-forward-check.json"),
+        "identity_pass": all(
+            all(value[k] for k in ("prompt_ids_match", "formal_output_history_match", "operation_boundary_match", "transaction_tokens_match", "transaction_length_match"))
+            for value in client_identity.values()
+        ),
+        "batch8_sequence_score_pass": batch_pass and transaction_pass,
+        "hf_oracle_exit_code": oracle.returncode,
+        "hf_oracle": str(out / "streaming-hf-oracle.json"),
+        "single_row_result_count": len(native_rows),
+        "single_row_results": [str(out / f"single-row-{i:02d}.json") for i in range(len(native_rows))],
+        "single_row_pass_count": sum(bool(row.get("pass")) for row in native_rows),
+        "evidence": {"clients": str(out / "clients"), "transactions": str(tx), "forwards": str(forwards), "server_log": str(server_log)},
+    }
+    (out / "sequence-score-summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    print(json.dumps(summary, indent=2))
+    return 0 if summary["identity_pass"] and summary["batch8_sequence_score_pass"] and oracle.returncode == 0 and summary["single_row_result_count"] == 8 and summary["single_row_pass_count"] == 8 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
