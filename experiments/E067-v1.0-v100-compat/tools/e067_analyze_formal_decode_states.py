@@ -98,9 +98,8 @@ def prefill_projection(root: Path, rid: str) -> dict:
     starts, lengths = row["extend_start_loc"], row["extend_seq_lens"]
     token_start, token_len = int(starts[req_index]), int(lengths[req_index])
     batch = torch.load(row["tensor_file"], map_location="cpu", weights_only=False)
-    singleton_rows = read_jsonl(
-        root / "formal-state-singleton" / rid / f"{rid}-prefill.layers.jsonl"
-    )
+    row_index = int(rid.rsplit("-", 1)[1])
+    singleton_rows = read_jsonl(root / f"single-row-{row_index:02d}.prefill-layers.jsonl")
     if len(singleton_rows) != 1:
         raise RuntimeError(f"expected one singleton prefill layer trace for {rid}")
     single_meta = singleton_rows[0]
