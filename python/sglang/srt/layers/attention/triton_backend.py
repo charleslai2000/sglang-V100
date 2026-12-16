@@ -170,12 +170,14 @@ def _e067_record_tl_dispatch(
     table_lengths=None,
     table_unit: str | None = None,
     expected_mapping=None,
+    allow_unmarked: bool = False,
 ) -> None:
     """Opt-in transaction-path trace; mapping readback is diagnostic-only."""
     output = os.environ.get("SGLANG_E067_TL_DISPATCH_FILE")
-    if not output or not getattr(
-        forward_batch, "_e067_micro_extend_transaction", False
-    ):
+    transaction = bool(
+        getattr(forward_batch, "_e067_micro_extend_transaction", False)
+    )
+    if not output or (not transaction and not allow_unmarked):
         return
     batch_size = int(forward_batch.batch_size)
 
@@ -198,6 +200,7 @@ def _e067_record_tl_dispatch(
             forward_batch, "_e067_micro_extend_forward_id", None
         ),
         "path": path,
+        "transaction_marker": transaction,
         "reason": reason,
         "layer_id": int(layer.layer_id),
         "forward_mode": str(forward_batch.forward_mode),
@@ -3014,9 +3017,23 @@ class TritonAttnBackend(AttentionBackend):
         ):
             return o
 
-        trace_tl = bool(os.environ.get("SGLANG_E067_TL_DISPATCH_FILE")) and getattr(
-            forward_batch, "_e067_micro_extend_transaction", False
+        trace_output = os.environ.get("SGLANG_E067_TL_DISPATCH_FILE")
+        trace_transaction = bool(
+            getattr(forward_batch, "_e067_micro_extend_transaction", False)
         )
+        trace_tl = bool(trace_output) and trace_transaction
+        if (
+            trace_output
+            and not trace_transaction
+            and _M01_TL_PREFILL_MICRO_EXTEND_ONLY
+        ):
+            _e067_record_tl_dispatch(
+                forward_batch,
+                layer,
+                path="unmarked_extend_entry",
+                reason="transaction_marker_missing_at_attention_backend",
+                allow_unmarked=True,
+            )
         full_ready = self._m01_tl_prefill_ready(
             layer, forward_batch, causal, sinks, score_mod, aux_tensors
         )
