@@ -51,6 +51,8 @@ _STAGE_TIMING_ENV = "SGLANG_E067_STAGE_TIMING_FILE"
 _REPLAY_TRANSIENT_SAMPLER_ENV = "SGLANG_E067_REPLAY_TRANSIENT_SAMPLER_HISTORY"
 _REPLAY_TOKEN_PENALTY_ENV = "SGLANG_E067_REPLAY_TOKEN_PENALTY_HISTORY"
 _CUDA_PROFILE_HISTORY_ENV = "SGLANG_E067_CUDA_PROFILE_MIN_HISTORY"
+_TORCH_PROFILE_FILE_ENV = "SGLANG_E067_TORCH_PROFILE_FILE"
+_TORCH_PROFILE_MIN_HISTORY_ENV = "SGLANG_E067_TORCH_PROFILE_MIN_HISTORY"
 
 logger = logging.getLogger(__name__)
 
@@ -1019,6 +1021,25 @@ class SchedulerMicroExtendExecutor:
             and sum(len(row.req.output_ids) - 1 for row in prepared_rows)
             >= profile_min_history * len(prepared_rows)
         )
+        torch_profile_file = os.environ.get(_TORCH_PROFILE_FILE_ENV)
+        torch_profile_min_history = int(
+            os.environ.get(_TORCH_PROFILE_MIN_HISTORY_ENV, "128")
+        )
+        profile_torch_forward = (
+            bool(torch_profile_file)
+            and not getattr(self, "_e067_torch_profile_captured", False)
+            and len(prepared_rows) == 8
+            and all(row.span.length == 2 for row in prepared_rows)
+            and all(
+                row.operation.get("mode") == MicroExtendMode.TRANSIENT_PROBE.value
+                for row in prepared_rows
+            )
+            and min(len(row.req.output_ids) - 1 for row in prepared_rows)
+            >= torch_profile_min_history
+        )
+        torch_profiler = None
+        torch_profile_started = False
+        torch_profile_start_ns = 0
         nvtx_started = False
 
         def mark_stage(name):
@@ -1192,7 +1213,27 @@ class SchedulerMicroExtendExecutor:
             )
             try:
                 with scheduler._forward_isolation(batch, overlap=False):
-                    result = worker.forward_batch_generation(batch, is_verify=True)
+                    if profile_torch_forward:
+                        torch_profiler = torch.profiler.profile(
+                            activities=[
+                                torch.profiler.ProfilerActivity.CPU,
+                                torch.profiler.ProfilerActivity.CUDA,
+                            ],
+                            record_shapes=False,
+                            profile_memory=False,
+                            with_stack=False,
+                        )
+                        torch_profile_start_ns = time.monotonic_ns()
+                        torch_profiler.start()
+                        torch_profile_started = True
+                        with torch.profiler.record_function(
+                            "e067.micro_extend.tp_worker_forward_generation"
+                        ):
+                            result = worker.forward_batch_generation(
+                                batch, is_verify=True
+                            )
+                    else:
+                        result = worker.forward_batch_generation(batch, is_verify=True)
             finally:
                 set_current_micro_extend_forward_id(previous_scope_forward_id)
                 attention_backend._e067_micro_extend_forward_id = (
@@ -1243,6 +1284,68 @@ class SchedulerMicroExtendExecutor:
                 except BaseException as exc:
                     outputs.append(exc)
             mark_stage("row_result_and_forward_batch_slice")
+            if torch_profile_started:
+                torch_profile_started = False
+                self._e067_torch_profile_captured = True
+                try:
+                    torch_profiler.stop()
+                    profile_wall_ms = (
+                        time.monotonic_ns() - torch_profile_start_ns
+                    ) / 1e6
+                    profile_path = os.path.abspath(torch_profile_file)
+                    os.makedirs(os.path.dirname(profile_path), exist_ok=True)
+                    torch_profiler.export_chrome_trace(profile_path)
+                    averages = sorted(
+                        torch_profiler.key_averages(),
+                        key=lambda item: item.self_cpu_time_total,
+                        reverse=True,
+                    )
+                    summary = {
+                        "forward_batch_id": prepared_rows[0].operation.get(
+                            "_execution_batch_id"
+                        ),
+                        "members": [
+                            {
+                                "rid": row.req.rid,
+                                "operation_id": row.operation.get("operation_id"),
+                                "mode": row.operation.get("mode"),
+                                "formal_history_tokens": max(
+                                    0, len(row.req.output_ids) - 1
+                                ),
+                                "forward_span_tokens": row.span.length,
+                            }
+                            for row in prepared_rows
+                        ],
+                        "batch_size": len(prepared_rows),
+                        "profiled_wall_ms": profile_wall_ms,
+                        "trace_file": profile_path,
+                        "activities": ["CPU", "CUDA"],
+                        "record_shapes": False,
+                        "with_stack": False,
+                        "top_cpu_operators": [
+                            {
+                                "key": item.key,
+                                "count": item.count,
+                                "self_cpu_time_total_us": item.self_cpu_time_total,
+                                "cpu_time_total_us": item.cpu_time_total,
+                                "self_cuda_time_total_us": getattr(
+                                    item, "self_cuda_time_total", None
+                                ),
+                            }
+                            for item in averages[:60]
+                        ],
+                    }
+                    summary_path = (
+                        os.path.splitext(profile_path)[0] + ".summary.json"
+                    )
+                    with open(summary_path, "w", encoding="utf-8") as stream:
+                        json.dump(summary, stream, indent=2)
+                        stream.write("\n")
+                except Exception:
+                    logger.warning(
+                        "Failed to export one-shot E067 Torch profile",
+                        exc_info=True,
+                    )
             if nvtx_started:
                 torch.cuda.nvtx.range_pop()
                 nvtx_started = False
@@ -1268,6 +1371,14 @@ class SchedulerMicroExtendExecutor:
                     torch.cuda.profiler.stop()
                 except BaseException:
                     logger.exception("Failed to stop the P01 CUDA capture range")
+            if torch_profile_started:
+                try:
+                    torch_profiler.stop()
+                    torch_profiler.export_chrome_trace(
+                        os.path.abspath(torch_profile_file)
+                    )
+                except BaseException:
+                    logger.exception("Failed to close/export E067 Torch profile")
             mark_stage("failed_prepare_forward_or_slice")
             write_stage_timing("error", None if batch is None else len(batch.reqs))
             cleanup_errors = []
