@@ -178,13 +178,21 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-dir", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument(
+        "--conditions",
+        nargs="+",
+        choices=("A", "B", "C", "C0", "C1"),
+        default=("A", "B", "C"),
+    )
     args = parser.parse_args()
     root = Path(args.run_dir)
     experiment = _read_json(root / "experiment-summary.json")
     if not experiment.get("valid") or not experiment.get("plan_digest_identity_verified"):
-        raise RuntimeError("experiment driver did not mark all A/B/C runs valid")
+        raise RuntimeError("experiment driver did not validate the fixed plans")
     final = {"experiment_id": experiment["experiment_id"], "config": experiment["config"], "conditions": {}}
-    for condition in "ABC":
+    for condition in args.conditions:
+        if condition not in experiment["conditions"]:
+            raise RuntimeError(f"missing {condition} condition from experiment summary")
         directory = root / f"service-{condition}"
         ledger_path = directory / "transactions.jsonl"
         ledger = _read_ledger(ledger_path) if ledger_path.exists() else []
