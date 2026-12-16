@@ -40,9 +40,16 @@ def load_state_pair(root: Path, rid: str, phase: str):
     logits_batch = torch.load(bm["next_token_logits_file"], map_location="cpu", weights_only=False).float()
     logits_single = torch.load(sm["next_token_logits_file"], map_location="cpu", weights_only=False).float()
     history_equal = bm["request_history_token_ids"] == sm["request_history_token_ids"]
+    # A batched prompt prefill processes every prompt position in one forward,
+    # while a singleton stream replay captures only the final position at the
+    # same boundary. Compare the boundary and actual input, not representation.
+    batch_positions = bm["processed_positions"]
+    single_positions = sm["processed_positions"]
     position_equal = (
         bm["prefix_len"] == sm["prefix_len"]
-        and bm["processed_positions"] == sm["processed_positions"]
+        and bool(batch_positions)
+        and bool(single_positions)
+        and batch_positions[-1] == single_positions[-1] == bm["prefix_len"] - 1
         and bm["forward_input_token_ids"] == sm["forward_input_token_ids"]
     )
     return {
