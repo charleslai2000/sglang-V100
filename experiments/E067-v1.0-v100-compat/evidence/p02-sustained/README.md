@@ -211,21 +211,25 @@ complete-to-last-cleanup = 11.498 s (64.2%); the remaining 6.420 s is
 **UNKNOWN** in that official run. The new diagnostic pair shows Decode
 `run_batch` wall +7.091 s and Prefill +2.450 s versus A, but those are from a
 different instrumented run and are not arithmetically assigned to the old
-17.918 s delta. The diagnostic C1 transaction stage aggregate is 9.023 s;
-its components and the between-stage residual remain in `analysis.json`.
+17.918 s delta. The diagnostic C1 unique transaction-forward wall is
+8.981 s, computed once from each Forward's monotonic start-to-record
+interval. The previously quoted 9.023 s was a sum of component timers and
+double-counted 43 ms across nested boundaries; component values remain in
+`analysis.json` as non-additive measurements.
 
 ## Limits and status
 
-Exact old-P02 Decode batch counts remain unavailable because that run sampled
-native counters every 40 Decode Forwards. The R1 diagnostic pair supplies the
-first full per-Forward trace. Its client throughput is observer-affected and
-not a replacement performance baseline. Nsight is one transaction Forward,
+Exact Decode batch counts in the original official P02 throughput run remain
+unavailable because that run sampled native counters every 40 Decode Forwards.
+The separate R1 diagnostic pair has complete per-Forward traces: A 765 Decode
+Forwards, C1 918. Its client throughput is observer-affected and is not a
+replacement performance baseline. Nsight is one transaction Forward,
 not an end-to-end profile; pure GPU vs exposed scheduler/Host time beyond the
 captured timeline remains **UNKNOWN**. Resource peaks are selective same-time
 snapshots, not continuous occupancy. No production Scheduler, allocator,
 admission, capacity, B8/W16, numerical behavior, or P01 decision changed.
-The historical Strict BUSY status and production NO-GO are unchanged. No P03
-optimization has begun.
+The historical Strict BUSY status and production NO-GO are unchanged. P03
+TileLang transaction dispatch validation is now in progress.
 
 ## Reproduction and raw evidence
 

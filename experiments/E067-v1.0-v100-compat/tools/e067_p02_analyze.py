@@ -226,16 +226,38 @@ def summarize_condition(root, condition):
             if key not in non_duration_stage_fields
             and isinstance(value, (int, float))
         })
+        component_elapsed_seconds = {
+            key: sum(row["stages_ms"].get(key, 0.0) for row in stage_rows) / 1000
+            for key in duration_keys
+        }
+        forward_intervals = sorted(
+            (row["started_monotonic_ns"], row["recorded_monotonic_ns"])
+            for row in stage_rows
+        )
+        interval_union_ns = 0
+        interval_start = interval_end = None
+        for start_ns, end_ns in forward_intervals:
+            if interval_start is None:
+                interval_start, interval_end = start_ns, end_ns
+            elif start_ns <= interval_end:
+                interval_end = max(interval_end, end_ns)
+            else:
+                interval_union_ns += interval_end - interval_start
+                interval_start, interval_end = start_ns, end_ns
+        if interval_start is not None:
+            interval_union_ns += interval_end - interval_start
         result["transaction_stage_timing"] = {
             "forward_count": len(stage_rows),
             "batch_size_distribution": dict(sorted(collections.Counter(
                 row["batch_size"] for row in stage_rows
             ).items())),
-            "stage_elapsed_seconds_summed_once_by_forward": {
-                key: sum(row["stages_ms"].get(key, 0.0) for row in stage_rows) / 1000
-                for key in duration_keys
-            },
-            "timing_boundary_note": "CPU stage wall intervals around native operations; forward_host_enqueue includes worker-call effects and must not be read as pure CPU time; explicit sync stages are measured waits, not automatically removable cost",
+            "forward_wall_seconds_summed_once": sum(
+                row["recorded_monotonic_ns"] - row["started_monotonic_ns"]
+                for row in stage_rows
+            ) / 1e9,
+            "forward_interval_union_seconds": interval_union_ns / 1e9,
+            "component_elapsed_seconds_non_additive": component_elapsed_seconds,
+            "timing_boundary_note": "Forward wall uses one monotonic start-to-record interval per unique Forward. Component timer sums are individually useful but not additive because nested timer boundaries overlap; forward_host_enqueue includes worker-call effects and is not pure CPU time; synchronization wait is not assumed removable.",
             "profile_capture_note": "CUDA profiler start/stop control overhead is reported separately and profile-only runs are excluded from the A/C1 diagnostic throughput pair",
         }
 
@@ -388,7 +410,14 @@ def main():
         "source_commit": manifest["source_commit"],
         "conditions": conditions,
         "paired_request_plan_identity_match": paired_identity_match,
-        "decode_forward_count": "UNKNOWN: native logs and step_time_dict are sampled, not a complete per-Forward trace",
+        "ordinary_decode_forward_count_by_condition": {
+            condition: (
+                value["scheduler_forwards"]["ordinary_decode_forward_count"]
+                if "scheduler_forwards" in value
+                else "UNKNOWN: no complete per-Forward Scheduler trace in this run"
+            )
+            for condition, value in conditions.items()
+        },
         "admission": {
             "client_workers": 32,
             "client_jobs_queued_initially": 64,

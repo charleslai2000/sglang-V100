@@ -276,7 +276,9 @@
           "7": 1,
           "8": 98
         },
-        "stage_elapsed_seconds_summed_once_by_forward": {
+        "forward_wall_seconds_summed_once": 8.980909003,
+        "forward_interval_union_seconds": 8.980909003,
+        "component_elapsed_seconds_non_additive": {
           "batched_sampling_info_construct_ms": 0.043945421000000005,
           "copy_done_wait": 0.00036882500000000003,
           "cuda_synchronize_wait": 3.037894018,
@@ -287,7 +289,7 @@
           "sampling_history_replay_ms": 0.001706059,
           "sampling_state_prepare": 0.053565404999999996
         },
-        "timing_boundary_note": "CPU stage wall intervals around native operations; forward_host_enqueue includes worker-call effects and must not be read as pure CPU time; explicit sync stages are measured waits, not automatically removable cost",
+        "timing_boundary_note": "Forward wall uses one monotonic start-to-record interval per unique Forward. Component timer sums are individually useful but not additive because nested timer boundaries overlap; forward_host_enqueue includes worker-call effects and is not pure CPU time; synchronization wait is not assumed removable.",
         "profile_capture_note": "CUDA profiler start/stop control overhead is reported separately and profile-only runs are excluded from the A/C1 diagnostic throughput pair"
       },
       "planned_operations": 795,
@@ -369,7 +371,10 @@
     }
   },
   "paired_request_plan_identity_match": true,
-  "decode_forward_count": "UNKNOWN: native logs and step_time_dict are sampled, not a complete per-Forward trace",
+  "ordinary_decode_forward_count_by_condition": {
+    "A": 765,
+    "C1": 918
+  },
   "admission": {
     "client_workers": 32,
     "client_jobs_queued_initially": 64,
