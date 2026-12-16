@@ -90,9 +90,10 @@ def main() -> int:
 
     batch_log_meta = load_meta(run / "batch-logprob-tensors.jsonl")
     single_log_meta = load_meta(replay / f"{stem}.logprobs.jsonl")
-    batch_log_json = batch_log_meta["rows"][0]
+    batch_token_index = int(slices[args.rid]["start"])
+    batch_log_json = batch_log_meta["rows"][batch_token_index]
     single_log_json = single_log_meta["rows"][0]
-    batch_logits = torch.load(batch_log_meta["tensor_file"], map_location="cpu", weights_only=False)["logits"][0].float()
+    batch_logits = torch.load(batch_log_meta["tensor_file"], map_location="cpu", weights_only=False)["logits"][batch_token_index].float()
     single_logits = torch.load(single_log_meta["tensor_file"], map_location="cpu", weights_only=False)["logits"][0].float()
     token_id = int(batch_log_json["target_token_id"])
     report["target_token"] = {
