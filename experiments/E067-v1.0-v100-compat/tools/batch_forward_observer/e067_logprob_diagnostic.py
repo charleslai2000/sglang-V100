@@ -229,12 +229,16 @@ def install_layer_diagnostic(runner) -> None:
         for name, module in runner.model.named_modules():
             if name in (
                 "model.layers.0.conv.in_proj",
+                "model.layers.0.conv.out_proj",
                 "model.layers.0.conv",
                 "model.layers.0.feed_forward",
                 "model.layers.0",
             ):
                 handles.append(module.register_forward_hook(make_component_hook(name)))
-            if name == "model.layers.0.conv.in_proj":
+            if name in (
+                "model.layers.0.conv.in_proj",
+                "model.layers.0.conv.out_proj",
+            ):
                 handles.append(module.register_forward_pre_hook(make_component_pre_hook(name)))
         conv = dict(runner.model.named_modules()).get("model.layers.0.conv")
         if conv is not None and not getattr(conv, "_e067_prefill_state_capture", False):
