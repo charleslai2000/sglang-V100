@@ -207,7 +207,12 @@ def install_layer_diagnostic(runner) -> None:
                 lengths = [int(x) for x in raw.detach().cpu().tolist()]
         # The batch probe has a unique reviewed shape. Single-row oracles have
         # one 2- or 3-token transaction span. Ordinary prompt extends are longer.
-        selected = lengths == [3, 2, 3, 2, 3, 2, 2, 3] or (
+        selected = (
+            lengths is not None
+            and len(lengths) == 8
+            and sum(lengths) == 20
+            and all(length in (2, 3) for length in lengths)
+        ) or (
             lengths is not None and len(lengths) == 1 and lengths[0] in (2, 3)
         )
         if not selected:
