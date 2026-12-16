@@ -65,6 +65,7 @@ def main() -> int:
     arm = out / "observer-armed"
     arm.touch()
     tx = out / "transactions.jsonl"
+    kv_prefix_trace = out / "kv-prefix-map.jsonl"
     forwards = out / "forwards.jsonl"
     mamba_state_trace = out / "mamba-state-copy.jsonl"
     batch_logprob_tensors = out / "batch-logprob-tensors.jsonl"
@@ -87,6 +88,7 @@ def main() -> int:
         "SGLANG_E066_HOLD_PENDING_MS": "0",
         "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY": "1",
         "SGLANG_E066_TX_EVIDENCE_FILE": str(tx),
+        "SGLANG_E067_TRACE_KV_PREFIX_FILE": str(kv_prefix_trace),
         "SGLANG_E068_SCORE_INPUTS_FILE": "/dev/null",
         "E067_BATCH_FORWARD_ARM_FILE": str(arm),
         "E067_BATCH_FORWARD_CAPTURE_FILE": str(forwards),
@@ -125,7 +127,7 @@ def main() -> int:
         _gpu_is_idle()
 
     sdk_paths = sorted((out / "clients").glob("e067-rand-*.json"))
-    if len(sdk_paths) != 8 or not tx.exists() or not forwards.exists():
+    if len(sdk_paths) != 8 or not tx.exists() or not forwards.exists() or not kv_prefix_trace.exists():
         raise RuntimeError("missing current-run SequenceScore SDK, transaction, or Forward evidence")
     sdk_by_rid = {json.loads(path.read_text())["rid"]: json.loads(path.read_text()) for path in sdk_paths}
     client_identity = {}
@@ -177,6 +179,12 @@ def main() -> int:
         and all(row.get("mode") == "sequence_score" for row in pending)
         and all(len(row.get("candidate_token_ids", [])) == 0 for row in pending)
     )
+    kv_prefix_rows = read_jsonl(kv_prefix_trace)
+    kv_prefix_pass = (
+        len(kv_prefix_rows) == 8
+        and {row.get("rid") for row in kv_prefix_rows} == set(original_rids)
+        and all(row.get("prefix_mapping_identical") for row in kv_prefix_rows)
+    )
     (out / "identity-and-forward-check.json").write_text(json.dumps({
         "run_id": run_id,
         "source_run": str(SOURCE),
@@ -188,6 +196,8 @@ def main() -> int:
         "per_rid": client_identity,
         "actual_batch8_sequence_score_forward": batch_pass,
         "actual_sequence_score_transactions": transaction_pass,
+        "transaction_prefix_kv_mapping_identical_to_live_req": kv_prefix_pass,
+        "kv_prefix_mapping_by_rid": kv_prefix_rows,
         "transaction_forward_batch": batch_matches[0] if batch_matches else None,
         "forward_count": len(transaction_forwards),
     }, indent=2) + "\n")
@@ -240,7 +250,9 @@ def main() -> int:
         "single_row_pass_count": sum(bool(row.get("pass")) for row in native_rows),
         "batch_logprob_tensors": str(batch_logprob_tensors),
         "mamba_state_copy_trace": str(mamba_state_trace),
-        "evidence": {"clients": str(out / "clients"), "transactions": str(tx), "forwards": str(forwards), "server_log": str(server_log)},
+        "batch_layer_tensors": str(batch_layer_tensors),
+        "kv_prefix_trace": str(kv_prefix_trace),
+        "evidence": {"clients": str(out / "clients"), "transactions": str(tx), "forwards": str(forwards), "kv_prefix_map": str(kv_prefix_trace), "server_log": str(server_log)},
     }
     (out / "sequence-score-summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary, indent=2))

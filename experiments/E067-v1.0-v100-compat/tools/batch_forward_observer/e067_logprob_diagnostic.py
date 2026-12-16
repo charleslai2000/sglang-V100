@@ -174,7 +174,13 @@ def install_layer_diagnostic(runner) -> None:
     import torch
 
     original_forward = runner.forward
-    context = {"active": False, "layers": {}, "metadata": None, "layer_count": 0}
+    context = {
+        "active": False,
+        "layers": {},
+        "components": {},
+        "metadata": None,
+        "layer_count": 0,
+    }
     handles = []
 
     def make_hook(index):
@@ -184,6 +190,19 @@ def install_layer_diagnostic(runner) -> None:
             value = output[0] if isinstance(output, (tuple, list)) else output
             if isinstance(value, torch.Tensor):
                 context["layers"][index] = value.detach().to("cpu").clone()
+        return hook
+
+    def make_component_hook(name):
+        def hook(_module, _inputs, output):
+            if not context["active"]:
+                return
+            value = output
+            while isinstance(value, (tuple, list)):
+                value = next((x for x in value if isinstance(x, torch.Tensor)), None)
+                if value is None:
+                    return
+            if isinstance(value, torch.Tensor):
+                context["components"][name] = value.detach().to("cpu").clone()
         return hook
 
     def ensure_hooks():
@@ -196,6 +215,14 @@ def install_layer_diagnostic(runner) -> None:
         for index, layer in enumerate(layers):
             handles.append(layer.register_forward_hook(make_hook(index)))
         context["layer_count"] = len(layers)
+        for name, module in runner.model.named_modules():
+            if name in (
+                "model.layers.0.conv.in_proj",
+                "model.layers.0.conv",
+                "model.layers.0.feed_forward",
+                "model.layers.0",
+            ):
+                handles.append(module.register_forward_hook(make_component_hook(name)))
 
     def forward_with_layer_trace(self, forward_batch, *args, **kwargs):
         ensure_hooks()
@@ -221,6 +248,7 @@ def install_layer_diagnostic(runner) -> None:
         input_ids = getattr(forward_batch, "input_ids", None)
         positions = getattr(forward_batch, "positions", None)
         context["layers"] = {}
+        context["components"] = {}
         context["metadata"] = {
             "forward_mode": str(mode),
             "extend_seq_lens": lengths,
@@ -237,7 +265,10 @@ def install_layer_diagnostic(runner) -> None:
                 raise RuntimeError(f"layer diagnostic missed model layers: {missing}")
             tensor_path = f"{output_path}.{time_id():06d}.pt"
             Path(tensor_path).parent.mkdir(parents=True, exist_ok=True)
-            torch.save(context["layers"], tensor_path)
+            torch.save(
+                {"layers": context["layers"], "components": context["components"]},
+                tensor_path,
+            )
             row = {**context["metadata"], "tensor_file": tensor_path}
             with _lock, open(output_path, "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(row, separators=(",", ":")) + "\n")

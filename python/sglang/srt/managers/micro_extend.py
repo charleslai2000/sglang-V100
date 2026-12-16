@@ -14,6 +14,8 @@ page/window bookkeeping stays in the cache implementation.
 
 from __future__ import annotations
 
+import json
+import os
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Callable, Iterable, Optional, Sequence
@@ -281,6 +283,45 @@ class TemporaryKVReservation:
             table[reservation.row, :prefix_len].copy_(
                 table[_live_row(live_req), :prefix_len]
             )
+            trace_path = os.environ.get("SGLANG_E067_TRACE_KV_PREFIX_FILE")
+            if trace_path:
+                source_row = _live_row(live_req)
+                source_mapping = [
+                    int(x)
+                    for x in table[source_row, :prefix_len].detach().cpu().tolist()
+                ]
+                destination_mapping = [
+                    int(x)
+                    for x in table[reservation.row, :prefix_len]
+                    .detach()
+                    .cpu()
+                    .tolist()
+                ]
+                event = {
+                    "rid": str(getattr(live_req, "rid", "")),
+                    "prefix_len": int(prefix_len),
+                    "main_req_row": int(source_row),
+                    "transaction_req_row": int(reservation.row),
+                    "main_mamba_slot": (
+                        int(live_req.kv.mamba_pool_idx.item())
+                        if live_req.kv.mamba_pool_idx is not None
+                        else None
+                    ),
+                    "transaction_mamba_slot": (
+                        int(temp_req.kv.mamba_pool_idx.item())
+                        if temp_req.kv.mamba_pool_idx is not None
+                        else None
+                    ),
+                    "source_prefix_cache_indices": source_mapping,
+                    "transaction_prefix_cache_indices": destination_mapping,
+                    "prefix_mapping_identical": source_mapping == destination_mapping,
+                    "allocator_page_size": int(allocator.page_size),
+                }
+                fd = os.open(trace_path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+                try:
+                    os.write(fd, (json.dumps(event, separators=(",", ":")) + "\n").encode())
+                finally:
+                    os.close(fd)
             temp_req.kv.kv_allocated_len = prefix_len
             temp_req.kv.kv_committed_len = prefix_len
             # Seed the slot through the native deferred copy-on-write: the
