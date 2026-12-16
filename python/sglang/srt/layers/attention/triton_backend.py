@@ -171,6 +171,7 @@ def _e067_record_tl_dispatch(
     table_unit: str | None = None,
     expected_mapping=None,
     allow_unmarked: bool = False,
+    swa_window: int | None = None,
 ) -> None:
     """Opt-in transaction-path trace; mapping readback is diagnostic-only."""
     output = os.environ.get("SGLANG_E067_TL_DISPATCH_FILE")
@@ -216,6 +217,7 @@ def _e067_record_tl_dispatch(
             getattr(forward_batch, "extend_seq_lens_cpu", None)
         ),
         "table_unit": table_unit,
+        "swa_window": swa_window,
         "physical_mapping": physical_mapping,
         "expected_mapping": expected_mapping,
         "mapping_matches_expected": (
@@ -3048,6 +3050,105 @@ class TritonAttnBackend(AttentionBackend):
                 reason="transaction_marker_missing_at_attention_backend",
                 allow_unmarked=True,
             )
+
+        compare_path = os.environ.get("SGLANG_E067_TL_KERNEL_COMPARE_FILE")
+        compare_mode = os.environ.get("SGLANG_E067_TL_KERNEL_COMPARE_MODE")
+        compare_prefixes = [
+            int(value)
+            for value in forward_batch.extend_prefix_lens_cpu[
+                : forward_batch.batch_size
+            ]
+        ]
+        compare_mean_prefix = (
+            sum(compare_prefixes) / len(compare_prefixes)
+            if compare_prefixes else 0
+        )
+
+        def compare_native_and_tilelang(path: str, candidate: torch.Tensor) -> None:
+            if (
+                not compare_path
+                or not trace_transaction
+                or path in getattr(self, "_e067_kernel_compare_done", set())
+                or compare_mode not in {"short", "long"}
+                or (compare_mode == "short" and compare_mean_prefix >= 180)
+                or (compare_mode == "long" and compare_mean_prefix < 180)
+            ):
+                return
+
+            native = torch.empty_like(candidate)
+            tilelang = torch.empty_like(candidate)
+            q_arg = q.view(-1, layer.tp_q_head_num, layer.qk_head_dim)
+            k_arg = k.contiguous() if self.dllm_attention is None else k
+            v_arg = v.contiguous() if self.dllm_attention is None else v
+            k_buffer = self.kv_layers.read(layer.layer_id).key()
+            v_buffer = self.kv_layers.read(layer.layer_id).value()
+
+            def run_native():
+                self._forward_extend_kernel(
+                    layer, q_arg, k_arg, v_arg,
+                    native.view(-1, layer.tp_q_head_num, layer.v_head_dim),
+                    k_buffer, v_buffer, self.forward_metadata.qo_indptr,
+                    kv_indptr, kv_indices, self.forward_metadata.custom_mask,
+                    causal, self.forward_metadata.mask_indptr,
+                    self.forward_metadata.max_extend_len, k_descale, v_descale,
+                    layer.scaling, logit_cap=logits_soft_cap,
+                    sliding_window_size=sliding_window_size, sinks=sinks,
+                    window_kv_offsets=window_kv_offsets,
+                    xai_temperature_len=layer.xai_temperature_len,
+                    page_size=self.page_size, score_mod=score_mod,
+                    aux_tensors=aux_tensors,
+                    extend_seq_lens_cpu=forward_batch.extend_seq_lens_cpu,
+                    bf16_dot=self.draft_bf16_dot,
+                )
+
+            def run_tilelang():
+                if path == "tilelang_full":
+                    return self._m01_tl_prefill_forward(
+                        q, layer, forward_batch, tilelang
+                    )
+                return self._m01_tl_swa_forward(q, layer, forward_batch, tilelang)
+
+            for _ in range(3):
+                run_native()
+                if not run_tilelang():
+                    return
+            elapsed = {"triton": [], "tilelang": []}
+            events = []
+            for round_id in range(3):
+                order = ("triton", "tilelang") if round_id % 2 == 0 else ("tilelang", "triton")
+                for name in order:
+                    start = torch.cuda.Event(enable_timing=True)
+                    end = torch.cuda.Event(enable_timing=True)
+                    start.record()
+                    for _ in range(20):
+                        run_native() if name == "triton" else run_tilelang()
+                    end.record()
+                    events.append((name, start, end))
+            torch.cuda.synchronize()
+            for name, start, end in events:
+                elapsed[name].append(start.elapsed_time(end) / 20)
+            diff = (native.float() - candidate.float()).abs()
+            ref_absmax = native.float().abs().max().item()
+            compared_paths = getattr(self, "_e067_kernel_compare_done", set())
+            compared_paths.add(path)
+            self._e067_kernel_compare_done = compared_paths
+            record = {
+                "event": "e067_tl_triton_kernel_compare",
+                "forward_batch_id": getattr(forward_batch, "_e067_micro_extend_forward_id", None),
+                "path": path, "layer_id": int(layer.layer_id),
+                "batch_size": int(forward_batch.batch_size),
+                "prefix_lens": compare_prefixes,
+                "mean_prefix_len": compare_mean_prefix,
+                "extend_lens": [int(v) for v in forward_batch.extend_seq_lens_cpu[:forward_batch.batch_size]],
+                "warmup_per_path": 3, "repeats_per_round": 20,
+                "rounds": 3, "triton_gpu_ms": elapsed["triton"],
+                "tilelang_gpu_ms": elapsed["tilelang"],
+                "max_abs_output_diff": diff.max().item(),
+                "relative_max_abs_output_diff": diff.max().item() / max(ref_absmax, 1e-6),
+            }
+            os.makedirs(os.path.dirname(os.path.abspath(compare_path)), exist_ok=True)
+            with open(compare_path, "a", encoding="utf-8") as stream:
+                stream.write(json.dumps(record, separators=(",", ":")) + "\n")
         full_ready = self._m01_tl_prefill_ready(
             layer, forward_batch, causal, sinks, score_mod, aux_tensors
         )
@@ -3112,6 +3213,7 @@ class TritonAttnBackend(AttentionBackend):
                     table_unit="physical_full_page_id",
                     expected_mapping=expected_pages,
                 )
+                compare_native_and_tilelang("tilelang_full", o)
                 return o
             full_failed = True
 
@@ -3180,7 +3282,9 @@ class TritonAttnBackend(AttentionBackend):
                     table_lengths=lengths,
                     table_unit="physical_swa_token_slot",
                     expected_mapping=expected_slots,
+                    swa_window=window,
                 )
+                compare_native_and_tilelang("tilelang_swa", o)
                 return o
 
         if trace_tl:

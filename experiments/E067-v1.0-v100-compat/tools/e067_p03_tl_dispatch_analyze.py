@@ -11,7 +11,7 @@ from pathlib import Path
 
 FULL_LAYERS = {2, 6, 10, 14, 18, 22}
 SWA_LAYERS = {4, 8, 12, 16, 20}
-SWA_WINDOW = 256
+SWA_WINDOW = 255
 
 
 def _read_jsonl(path):
@@ -23,7 +23,10 @@ def _read_jsonl(path):
 
 
 def analyze(dispatch_path, stage_path):
-    dispatches = _read_jsonl(dispatch_path)
+    dispatches = [
+        row for row in _read_jsonl(dispatch_path)
+        if row.get("transaction_marker") is True
+    ]
     stages = [
         row for row in _read_jsonl(stage_path)
         if row.get("event") == "micro_extend_stage_timing"
@@ -94,7 +97,8 @@ def analyze(dispatch_path, stage_path):
                     errors.append(f"{batch_id}: FULL page table lengths do not match prefixes + extends")
             elif expected_path == "tilelang_swa":
                 lengths = [len(row) for row in event.get("physical_mapping") or []]
-                wanted = [min(int(p), SWA_WINDOW - 1) + int(q)
+                window = int(event.get("swa_window") or SWA_WINDOW)
+                wanted = [min(int(p), window - 1) + int(q)
                           for p, q in zip(prefixes, event.get("extend_lens") or [])]
                 if lengths != wanted:
                     errors.append(f"{batch_id}: SWA rail lengths do not match window + extends")
