@@ -1229,13 +1229,11 @@ class SchedulerMicroExtendExecutor:
         history_updates = 0
         prepared_penalizers = set()
         for index, row in enumerate(prepared_rows):
-            # Verify forwards return logits/logprobs without sampling. Probe and
-            # SequenceScore discard their private row and never consume sampler
-            # state; Append consumes it after Commit to sample the next token.
-            if (
-                row.operation.get("mode") != MicroExtendMode.APPEND.value
-                and not _replay_transient_sampler_history()
-            ):
+            # Verify forwards return logits/logprobs without sampling. Append's
+            # post-Commit sampler lives in row.sampling_state_batch, while
+            # Probe/SequenceScore discard; this batch-local history has no
+            # consumer for any operation mode.
+            if not _replay_transient_sampler_history():
                 continue
             history = tuple(int(token) for token in row.req.output_ids[:-1])
             history_tokens += len(history)
