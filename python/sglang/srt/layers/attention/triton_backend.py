@@ -236,25 +236,25 @@ def _e067_record_tl_dispatch(
         stream.write(json.dumps(record, separators=(",", ":")) + "\n")
 
 
-def _e067_expected_swa_slots(req_virtual_rows, window_v2p, page_size: int):
-    """Translate live Req token ids through the allocator's SWA page map.
+def _e067_expected_swa_slots(req_full_slots, full_to_swa):
+    """Translate live FULL slots through the allocator's SWA slot map.
 
     This diagnostic oracle deliberately starts from req_to_token and the
-    allocator-owned virtual-to-physical table, independently of WindowRail.
+    allocator-owned full-to-SWA map, independently of WindowRail.
     """
     expected = []
-    for row in req_virtual_rows:
+    for row in req_full_slots:
         slots = []
-        for virtual_token in row:
-            virtual_page, offset = divmod(int(virtual_token), page_size)
-            if virtual_page >= len(window_v2p):
-                raise AssertionError(f"SWA virtual page {virtual_page} is out of range")
-            physical_page = int(window_v2p[virtual_page])
-            if physical_page <= 0:
+        for full_slot in row:
+            full_slot = int(full_slot)
+            if full_slot < 0 or full_slot >= len(full_to_swa):
+                raise AssertionError(f"FULL slot {full_slot} is out of range")
+            swa_slot = int(full_to_swa[full_slot])
+            if swa_slot <= 0:
                 raise AssertionError(
-                    f"SWA virtual page {virtual_page} is not allocated: {physical_page}"
+                    f"FULL slot {full_slot} has no allocated SWA peer: {swa_slot}"
                 )
-            slots.append(physical_page * page_size + offset)
+            slots.append(swa_slot)
         expected.append(slots)
     return expected
 _M01_TL_SHARED_SORT_LEVELS = 4
@@ -3332,48 +3332,53 @@ class TritonAttnBackend(AttentionBackend):
                         req_indices = forward_batch.req_pool_indices[
                             : forward_batch.batch_size
                         ].detach().cpu().tolist()
-                        req_virtual_rows = []
+                        req_full_rows = []
                         starts = []
                         for req_index, prefix, extend in zip(
                             req_indices, prefixes, extends
                         ):
                             first = max(0, prefix - window)
                             starts.append(first)
-                            req_virtual_rows.append(
+                            req_full_rows.append(
                                 self.req_to_token[
-                                    int(req_index), first : prefix + extend
+                                    int(req_index), first:prefix
                                 ]
                                 .detach()
                                 .cpu()
                                 .tolist()
                             )
-                        sub_pool = self.kv_layers.route(layer.layer_id).sub_pool
-                        swa_space = self.runner_ids.space(sub_pool)
-                        swa_v2p = (
-                            None if swa_space is None else swa_space.read_mapping()
+                        full_to_swa = getattr(
+                            self.token_to_kv_pool, "full_to_swa_index_mapping", None
                         )
-                        if swa_v2p is None:
-                            allocator_v2p = getattr(
-                                self.token_to_kv_pool_allocator,
-                                "swa_v2p_page_table",
-                                None,
+                        if full_to_swa is None:
+                            raise AssertionError(
+                                "independent SWA mapping check requires the allocator's "
+                                "full_to_swa_index_mapping"
                             )
-                            if allocator_v2p is None:
-                                max_page = max(
-                                    (int(token) // self.page_size
-                                     for row in req_virtual_rows for token in row),
-                                    default=0,
-                                )
-                                window_v2p = list(range(max_page + 1))
-                                mapping_source = "identity"
-                            else:
-                                window_v2p = allocator_v2p.detach().cpu().tolist()
-                                mapping_source = "req_to_token+allocator_swa_v2p"
-                        else:
-                            window_v2p = swa_v2p.detach().cpu().tolist()
-                            mapping_source = "req_to_token+allocator_window_v2p"
-                        expected_slots = _e067_expected_swa_slots(
-                            req_virtual_rows, window_v2p, self.page_size
+                        full_to_swa_cpu = full_to_swa.detach().cpu().tolist()
+                        expected_prefix_rows = _e067_expected_swa_slots(
+                            req_full_rows, full_to_swa_cpu
+                        )
+                        write_full = getattr(
+                            forward_batch, "out_cache_loc_virtual", None
+                        )
+                        if write_full is None:
+                            write_full = forward_batch.out_cache_loc
+                        write_full_cpu = write_full.detach().cpu().tolist()
+                        query_base = [0]
+                        for length in extends:
+                            query_base.append(query_base[-1] + length)
+                        expected_slots = []
+                        for index, prefix in enumerate(prefixes):
+                            expected_slots.append(
+                                expected_prefix_rows[index]
+                                + _e067_expected_swa_slots(
+                                    [write_full_cpu[query_base[index] : query_base[index + 1]]],
+                                    full_to_swa_cpu,
+                                )[0]
+                            )
+                        mapping_source = (
+                            "req_to_token+allocator_full_to_swa_index_mapping"
                         )
                         rail_indptr = rail.kv_indptr[
                             : forward_batch.batch_size + 1
@@ -3382,9 +3387,6 @@ class TritonAttnBackend(AttentionBackend):
                         write_ids = rail.out_cache_loc.detach().cpu().tolist()
                         rail_checks = []
                         rail_base = [int(value) for value in rail_indptr]
-                        query_base = [0]
-                        for length in extends:
-                            query_base.append(query_base[-1] + length)
                         for index, (prefix, extend, first) in enumerate(
                             zip(prefixes, extends, starts)
                         ):

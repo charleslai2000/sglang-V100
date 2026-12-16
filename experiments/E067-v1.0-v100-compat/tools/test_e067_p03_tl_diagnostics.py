@@ -59,16 +59,17 @@ class DiagnosticsGuardTest(unittest.TestCase):
             self.assertIsNone(row["physical_mapping"])
 
     def test_independent_swa_mapping_rejects_distinct_positions_aliasing(self):
-        # Virtual positions 511 and 512 straddle a page.  The allocator maps
-        # them to distinct physical pages; a rail pointing both at one slot
-        # must fail even though its own copied expected list could agree.
-        expected = _e067_expected_swa_slots([[511, 512]], [0, 3, 7], 256)
-        self.assertEqual(expected, [[1023, 1792]])
-        self.assertNotEqual(expected, [[1023, 1023]])
+        # Distinct formal FULL slots map to distinct SWA slots; a rail
+        # pointing both at one slot cannot agree with this allocator oracle.
+        mapping = [0] * 16
+        mapping[7:9] = [31, 47]
+        expected = _e067_expected_swa_slots([[7, 8]], mapping)
+        self.assertEqual(expected, [[31, 47]])
+        self.assertNotEqual(expected, [[31, 31]])
 
     def test_independent_swa_mapping_rejects_released_oldest_page(self):
-        with self.assertRaisesRegex(AssertionError, "not allocated"):
-            _e067_expected_swa_slots([[255]], [0, -1], 256)
+        with self.assertRaisesRegex(AssertionError, "no allocated SWA peer"):
+            _e067_expected_swa_slots([[7]], [0] * 8)
 
 
 def _fixture(duplicate=False):
