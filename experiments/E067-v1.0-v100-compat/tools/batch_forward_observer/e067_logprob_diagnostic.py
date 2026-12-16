@@ -178,6 +178,7 @@ def install_layer_diagnostic(runner) -> None:
         "active": False,
         "layers": {},
         "components": {},
+        "component_inputs": {},
         "metadata": None,
         "layer_count": 0,
     }
@@ -205,6 +206,15 @@ def install_layer_diagnostic(runner) -> None:
                 context["components"][name] = value.detach().to("cpu").clone()
         return hook
 
+    def make_component_pre_hook(name):
+        def hook(_module, inputs):
+            if not context["active"] or not inputs:
+                return
+            value = inputs[0]
+            if isinstance(value, torch.Tensor):
+                context["component_inputs"][name] = value.detach().to("cpu").clone()
+        return hook
+
     def ensure_hooks():
         if handles:
             return
@@ -223,6 +233,8 @@ def install_layer_diagnostic(runner) -> None:
                 "model.layers.0",
             ):
                 handles.append(module.register_forward_hook(make_component_hook(name)))
+            if name == "model.layers.0.conv.in_proj":
+                handles.append(module.register_forward_pre_hook(make_component_pre_hook(name)))
 
     def forward_with_layer_trace(self, forward_batch, *args, **kwargs):
         ensure_hooks()
@@ -249,6 +261,7 @@ def install_layer_diagnostic(runner) -> None:
         positions = getattr(forward_batch, "positions", None)
         context["layers"] = {}
         context["components"] = {}
+        context["component_inputs"] = {}
         context["metadata"] = {
             "forward_mode": str(mode),
             "extend_seq_lens": lengths,
@@ -265,10 +278,29 @@ def install_layer_diagnostic(runner) -> None:
                 raise RuntimeError(f"layer diagnostic missed model layers: {missing}")
             tensor_path = f"{output_path}.{time_id():06d}.pt"
             Path(tensor_path).parent.mkdir(parents=True, exist_ok=True)
-            torch.save(
-                {"layers": context["layers"], "components": context["components"]},
-                tensor_path,
+            captured = {
+                "layers": context["layers"],
+                "components": context["components"],
+                "component_inputs": context["component_inputs"],
+                "fp32_component_references": {},
+            }
+            proj_input = context["component_inputs"].get(
+                "model.layers.0.conv.in_proj"
             )
+            if proj_input is not None:
+                module = dict(runner.model.named_modules())[
+                    "model.layers.0.conv.in_proj"
+                ]
+                weight = module.weight.detach().float().cpu()
+                bias = getattr(module, "bias", None)
+                captured["fp32_component_references"][
+                    "model.layers.0.conv.in_proj"
+                ] = torch.nn.functional.linear(
+                    proj_input.float(),
+                    weight,
+                    bias.detach().float().cpu() if bias is not None else None,
+                )
+            torch.save(captured, tensor_path)
             row = {**context["metadata"], "tensor_file": tensor_path}
             with _lock, open(output_path, "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(row, separators=(",", ":")) + "\n")
