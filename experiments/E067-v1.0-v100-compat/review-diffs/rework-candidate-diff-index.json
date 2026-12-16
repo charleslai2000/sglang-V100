@@ -1,5 +1,5 @@
 {
-  "candidate_tag": "e067-v1.0-v100-dynamic-c32-t8-w16-rework-diagnosis2-candidate",
+  "candidate_tag": "e067-v1.0-v100-dynamic-c32-t8-w16-rework-final-candidate",
   "diff_scope": "text source, tests, and reproducibility tools; generated evidence and prior review-diff archives excluded",
   "diffs": [
     {

@@ -33,7 +33,7 @@ RID `...-000`'s singleton Oracle result was -22.96898842 (HF delta 0.01367188); 
 
 ## State and first observed compute divergence
 
-**A — state after formal Decode:** the eight request histories and positions match, and each prefix length is 17. Direct snapshots show end-of-Decode KV values differ between the batch service and fixed-history singleton replay in all 11 attention layers; Mamba Conv state also differs (RID `...-000` max absolute 0.0078125, RMS 0.00019403). This establishes an A-boundary state difference but does not identify the first Decode layer/step that created it.
+**A — state after formal Decode:** all eight request histories and operation positions match. For the three singleton-compared rows (`...-000`, `...-001`, `...-003`), prefix lengths are 17, 17, and 18 respectively. Their end-of-Decode KV values differ between the batch service and fixed-history singleton replay in all 11 attention layers; Mamba Conv state also differs (RID `...-000` max absolute 0.0078125, RMS 0.00019403). This establishes an A-boundary state difference but does not identify the first Decode layer/step that created it.
 
 **B — transaction ownership/copy:** every transaction prefix maps to exactly the same physical cache indices as its live request. The deferred Mamba COW source and destination Conv state was bitwise equal. No prefix page was copied or released by the diagnostic.
 
