@@ -393,8 +393,13 @@ def main():
         )
         if args.profile_forward:
             profile_file = root / f"service-{condition}/server-profile.nsys-rep"
-            if not profile_file.is_file():
-                raise RuntimeError(f"Nsight report was not flushed: {profile_file}")
+            meta["nsys_report"] = {
+                "path": str(profile_file),
+                "status": "present" if profile_file.is_file() else "missing",
+                "stage_capture_api_confirmed": (
+                    root / f"service-{condition}/profiled-forward.json"
+                ).is_file(),
+            }
         # Keep the compact manifest free of 96 full response histories.
         (root / "experiment.json").write_text(json.dumps(meta, indent=2))
     print(json.dumps({"experiment_id": experiment_id, "root": str(root)}, indent=2))
