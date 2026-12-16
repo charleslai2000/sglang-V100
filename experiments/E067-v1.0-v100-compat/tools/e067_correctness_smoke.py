@@ -20,7 +20,11 @@ from e067_dynamic_ab import _gpu_is_idle, _stop_server, _wait_ready  # noqa: E40
 
 def main() -> int:
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-correct-" + uuid.uuid4().hex[:8]
-    out = ROOT / "experiments/E067-v1.0-v100-compat/evidence/candidate-correctness" / run_id
+    out_root = Path(os.environ.get(
+        "E067_CORRECTNESS_OUTPUT_ROOT",
+        ROOT / "experiments/E067-v1.0-v100-compat/evidence/candidate-correctness",
+    ))
+    out = out_root / run_id
     out.mkdir(parents=True, exist_ok=False)
     port = 31768
     seed = int(time.time()) % 1000000000

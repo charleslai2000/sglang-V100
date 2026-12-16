@@ -37,7 +37,11 @@ def main() -> int:
     if any(index < 0 or index >= 8 for index in single_row_indices):
         parser.error("single-row indices must be between 0 and 7")
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-sequence-score-" + uuid.uuid4().hex[:8]
-    out = ROOT / "experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer" / run_id
+    out_root = Path(os.environ.get(
+        "E067_SEQUENCE_SCORE_OUTPUT_ROOT",
+        ROOT / "experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer",
+    ))
+    out = out_root / run_id
     out.mkdir(parents=True, exist_ok=False)
     original_plans_path = SOURCE / "plans.json"
     original_plans = json.loads(original_plans_path.read_text())
