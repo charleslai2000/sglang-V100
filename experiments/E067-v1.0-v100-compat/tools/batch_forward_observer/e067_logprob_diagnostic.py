@@ -179,6 +179,7 @@ def install_layer_diagnostic(runner) -> None:
         "layers": {},
         "components": {},
         "component_inputs": {},
+        "conv_prefill": None,
         "metadata": None,
         "layer_count": 0,
     }
@@ -235,6 +236,35 @@ def install_layer_diagnostic(runner) -> None:
                 handles.append(module.register_forward_hook(make_component_hook(name)))
             if name == "model.layers.0.conv.in_proj":
                 handles.append(module.register_forward_pre_hook(make_component_pre_hook(name)))
+        conv = dict(runner.model.named_modules()).get("model.layers.0.conv")
+        if conv is not None and not getattr(conv, "_e067_prefill_state_capture", False):
+            original_conv_prefill = conv._conv_prefill
+
+            def capture_conv_prefill(self, proj, conv_state, mamba_indices,
+                                     query_start_loc, *args, **kwargs):
+                if context["active"]:
+                    indices = mamba_indices.detach().to("cpu").clone()
+                    slots = mamba_indices.to(device=conv_state.device, dtype=torch.long)
+                    context["conv_prefill"] = {
+                        "proj": proj.detach().to("cpu").clone(),
+                        "mamba_indices": indices,
+                        "initial_state": conv_state.index_select(0, slots).detach().to("cpu").clone(),
+                        "query_start_loc": query_start_loc.detach().to("cpu").clone(),
+                    }
+                    output = original_conv_prefill(
+                        proj, conv_state, mamba_indices, query_start_loc, *args, **kwargs
+                    )
+                    context["conv_prefill"]["output"] = output.detach().to("cpu").clone()
+                    context["conv_prefill"]["final_state"] = (
+                        conv_state.index_select(0, slots).detach().to("cpu").clone()
+                    )
+                    return output
+                return original_conv_prefill(
+                    proj, conv_state, mamba_indices, query_start_loc, *args, **kwargs
+                )
+
+            conv._conv_prefill = types.MethodType(capture_conv_prefill, conv)
+            conv._e067_prefill_state_capture = True
 
     def forward_with_layer_trace(self, forward_batch, *args, **kwargs):
         ensure_hooks()
@@ -274,6 +304,7 @@ def install_layer_diagnostic(runner) -> None:
         context["layers"] = {}
         context["components"] = {}
         context["component_inputs"] = {}
+        context["conv_prefill"] = None
         context["metadata"] = {
             "forward_mode": str(mode),
             "extend_seq_lens": lengths,
@@ -309,6 +340,7 @@ def install_layer_diagnostic(runner) -> None:
                 "components": context["components"],
                 "component_inputs": context["component_inputs"],
                 "fp32_component_references": {},
+                "conv_prefill": context["conv_prefill"],
             }
             proj_input = context["component_inputs"].get(
                 "model.layers.0.conv.in_proj"
