@@ -153,6 +153,9 @@ class TestAsyncShmIdleAccounting(CustomTestCase):
         scheduler.maybe_send_health_check_signal = MagicMock()
         scheduler.is_fully_idle = Scheduler.is_fully_idle.__get__(scheduler)
         scheduler.on_idle = Scheduler.on_idle.__wrapped__.__get__(scheduler)
+        scheduler.micro_extend_executor = SimpleNamespace(
+            paused=[], on_idle=MagicMock()
+        )
         scheduler.metrics_reporter = MagicMock()
         scheduler.running_batch = MagicMock()
         scheduler.running_batch.is_empty.return_value = True
@@ -229,6 +232,18 @@ class TestAsyncShmIdleAccounting(CustomTestCase):
         scheduler.on_idle()
         scheduler.idle_sleeper.maybe_sleep.assert_called_once_with()
         self.assertEqual(progress_wait.call_count, 2)
+
+    def test_pending_micro_extend_still_runs_native_idle_housekeeping(self):
+        materializer = SimpleNamespace(wait_for_progress=MagicMock())
+        scheduler = self._idle_scheduler(materializer)
+        scheduler.micro_extend_executor.paused.append(object())
+        scheduler.is_fully_idle = MagicMock(return_value=False)
+        scheduler.deferred_responses.stream_released = MagicMock()
+        scheduler.on_idle()
+        scheduler.micro_extend_executor.on_idle.assert_called_once_with()
+        scheduler.deferred_responses.stream_released.assert_called_once_with()
+        scheduler.maybe_send_health_check_signal.assert_called_once_with()
+        materializer.wait_for_progress.assert_called_once_with()
 
 
 if __name__ == "__main__":

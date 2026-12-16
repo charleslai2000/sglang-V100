@@ -293,6 +293,38 @@ class SchedulerMicroExtendExecutor:
         in_use = int(getattr(pool, "_transaction_capacity_in_use", 0))
         return max(0, quota - in_use)
 
+    def has_due_ready_blocked_by_capacity(self) -> bool:
+        """Whether another Decode would violate the oldest Ready wait bound."""
+        if not self.ready or self._transaction_slots_available() > 0:
+            return False
+        from sglang.srt.runtime_context import get_schedule
+
+        max_wait_steps = int(get_schedule().micro_extend_max_wait_steps)
+        from sglang.srt.environ import envs
+
+        test_wait_cap = envs.SGLANG_TEST_MICRO_EXTEND_MAX_WAIT_STEPS.get()
+        if test_wait_cap >= 0:
+            max_wait_steps = test_wait_cap
+        return any(
+            entry.waited_decode_steps >= max_wait_steps
+            for entry in self.ready.values()
+        )
+
+    def wait_for_pending_capacity(self) -> None:
+        """Bound polling while a due Ready group waits for a held decision."""
+        now = time.monotonic()
+        deadlines = [
+            transaction.decision_not_before
+            for transaction in self.pending.values()
+            if transaction.decision_not_before > now
+        ]
+        if deadlines:
+            time.sleep(min(0.01, max(0.0, min(deadlines) - now)))
+        else:
+            # A capacity leak or a decision that becomes eligible at this
+            # boundary must not turn the scheduler's intake loop into a spin.
+            time.sleep(0.001)
+
     def _has_executable_decode(self) -> bool:
         for req in list(self.scheduler.running_reqs):
             if req.rid in self.ready or req.rid in self.pending:
@@ -383,6 +415,8 @@ class SchedulerMicroExtendExecutor:
 
             selected = sorted(selected, key=lambda item: item.ready_sequence)
             members = selected[: min(max_batch_size, available)]
+            if reason == "full" and len(members) < max_batch_size:
+                reason = "capacity"
             self._forward_batch_sequence = getattr(
                 self, "_forward_batch_sequence", 0
             ) + 1

@@ -192,12 +192,19 @@ def test_dynamic_queue_respects_remaining_transaction_quota():
     ready = [_request(f"rid{i}", f"op{i}") + (0,) for i in range(1, 9)]
     executor, schedule = _executor(ready, available=3, has_decode=True)
     used = 0
+    dispatch_reasons = []
 
     def slots_available():
         return 3 - used
 
     def reserve_group(members, source_batch):
         nonlocal used
+        dispatch_reasons.extend(
+            executor._ready_dispatch_metadata[(req.rid, step.operation_id)][
+                "_dispatch_reason"
+            ]
+            for req, step in members
+        )
         used += len(members)
         executor.dispatched.append((members, source_batch))
 
@@ -206,8 +213,92 @@ def test_dynamic_queue_respects_remaining_transaction_quota():
     with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
         executor._dispatch_ready(source_batch=None)
     assert [len(group) for group, _ in executor.dispatched] == [3]
+    assert dispatch_reasons == ["capacity"] * 3
     assert used == 3
     assert len(executor.ready) == 5
+
+
+def test_due_ready_capacity_waves_stop_before_another_decode_and_are_not_full():
+    from sglang.srt.environ import envs
+
+    entries = []
+    for name, mode, count in (
+        ("probe", "transient_probe", 7),
+        ("append", "append", 7),
+        ("score", "sequence_score", 7),
+    ):
+        for index in range(count):
+            req, step = _request(f"{name}-{index}", f"{name}-op-{index}")
+            step.mode = mode
+            entries.append((req, step, 16))
+    executor, schedule = _executor(entries, available=8)
+    used = 0
+    dispatches = []
+
+    def slots_available():
+        return 8 - used
+
+    def run_group(members, _source):
+        nonlocal used
+        reasons = [
+            executor._ready_dispatch_metadata[(req.rid, step.operation_id)][
+                "_dispatch_reason"
+            ]
+            for req, step in members
+        ]
+        dispatches.append((members, reasons))
+        used += len(members)
+
+    def run_step(req, step, _source):
+        nonlocal used
+        reasons = [
+            executor._ready_dispatch_metadata[(req.rid, step.operation_id)][
+                "_dispatch_reason"
+            ]
+        ]
+        dispatches.append(([(req, step)], reasons))
+        used += 1
+
+    executor._transaction_slots_available = slots_available
+    executor._run_group = run_group
+    executor._run_step = run_step
+    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
+        executor._dispatch_ready(source_batch=None)
+        assert [len(members) for members, _ in dispatches] == [7, 1]
+        assert executor.has_due_ready_blocked_by_capacity()
+        # Scheduler must return through Abort intake / pending resolution;
+        # another completed Decode would make the remaining Ready entries late.
+        used = 0  # The first eight operations have completed cleanup.
+        executor._dispatch_ready(source_batch=None)
+        assert [len(members) for members, _ in dispatches] == [7, 1, 6, 2]
+        assert executor.has_due_ready_blocked_by_capacity()
+        used = 0
+        executor._dispatch_ready(source_batch=None)
+    assert [len(members) for members, _ in dispatches] == [7, 1, 6, 2, 5]
+    assert all(reason != "full" for _, reasons in dispatches for reason in reasons)
+    assert not executor.ready
+
+
+def test_due_ready_cancel_is_removed_before_capacity_gate():
+    req, step = _request("cancelled", "cancel-op")
+    req.cognitive_runtime.cancel_requested.set()
+    executor, schedule = _executor([(req, step, 16)], available=0)
+    executor._abort = lambda _req, _reason: None
+    with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
+        executor._dispatch_ready(source_batch=None)
+        assert not executor.has_due_ready_blocked_by_capacity()
+
+
+def test_capacity_wait_is_bounded_by_next_pending_decision():
+    executor, _ = _executor([])
+    executor.pending = {
+        "held": SimpleNamespace(decision_not_before=100.02),
+        "ready": SimpleNamespace(decision_not_before=0.0),
+    }
+    with patch("sglang.srt.managers.micro_extend_scheduler.time.monotonic", return_value=100.0):
+        with patch("sglang.srt.managers.micro_extend_scheduler.time.sleep") as sleep:
+            executor.wait_for_pending_capacity()
+    sleep.assert_called_once_with(0.01)
 
 
 def test_equal_resource_peak_refreshes_snapshot_for_later_run():

@@ -2214,6 +2214,14 @@ class Scheduler(
             # AbortReq has been handled above; decide paused transactions now.
             self.micro_extend_executor.resolve_pending()
 
+            # Do not advance the Decode clock after the W-step deadline while
+            # due Ready work is waiting only for transaction capacity. Return
+            # through request intake and pending decisions so aborts retain
+            # priority and a released T slot can dispatch the overdue work.
+            if self.micro_extend_executor.has_due_ready_blocked_by_capacity():
+                self.micro_extend_executor.wait_for_pending_capacity()
+                continue
+
             # Get the next batch to run
             plan = self.get_next_batch_to_run(
                 running_batch=self.running_batch, last_batch=self.last_batch
@@ -6105,10 +6113,6 @@ class Scheduler(
         """Idle housekeeping: guard, check, metrics, reset, sleep."""
         if hasattr(self, "micro_extend_executor"):
             self.micro_extend_executor.on_idle()
-        # A ready-group dispatch can make the scheduler active again.
-        if not self.is_fully_idle():
-            self.metrics_reporter.record_scheduler_active(time.monotonic_ns())
-            return
         self.dp_attn_adapter.drop_sync_wait_carry()
         self.deferred_responses.stream_released()
         # Flush any health-check signal deferred while the engine was busy.
