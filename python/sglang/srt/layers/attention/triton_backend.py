@@ -2784,9 +2784,11 @@ class TritonAttnBackend(AttentionBackend):
         # its forward context. Carry the synchronous Micro-Extend scope marker
         # across that boundary so the opt-in transaction-only selector remains
         # attached to the actual native Attention call.
-        from sglang.srt.managers.micro_extend_context import micro_extend_forward_id
+        from sglang.srt.managers.micro_extend_context import (
+            get_current_micro_extend_forward_id,
+        )
 
-        e067_forward_id = micro_extend_forward_id.get()
+        e067_forward_id = get_current_micro_extend_forward_id()
         if e067_forward_id is None:
             e067_forward_id = getattr(self, "_e067_micro_extend_forward_id", None)
         if e067_forward_id is not None:
