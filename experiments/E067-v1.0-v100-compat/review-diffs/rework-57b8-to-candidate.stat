@@ -1,0 +1,15 @@
+ experiments/E067-v1.0-v100-compat/results.md       |  10 +-
+ .../E067-v1.0-v100-compat/rework-2026-12-16.md     |  33 +++
+ .../e067_logprob_diagnostic.py                     | 164 +++++++++++++
+ .../tools/batch_forward_observer/sitecustomize.py  |  14 ++
+ .../tools/e067_historical_stream_oracle.py         | 134 +++++++++++
+ .../tools/e067_sequence_score_consumer.py          | 251 +++++++++++++++++++
+ .../tools/e067_sglang_stream_oracle.py             | 245 +++++++++++++++++++
+ .../tools/e067_streaming_hf_oracle.py              | 266 +++++++++++++++++++++
+ .../tools/e067_w16_capacity_regression.py          | 197 +++++++++++++++
+ .../tools/e068_teacher_forcing.py                  |  17 +-
+ .../sglang/srt/managers/micro_extend_scheduler.py  |  38 +++
+ python/sglang/srt/managers/scheduler.py            |  12 +-
+ .../managers/test_micro_extend_dynamic_batching.py |  91 +++++++
+ .../unit/managers/test_scheduler_on_idle_load.py   |  30 +++
+ 14 files changed, 1490 insertions(+), 12 deletions(-)
