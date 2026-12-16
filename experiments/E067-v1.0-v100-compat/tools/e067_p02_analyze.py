@@ -159,6 +159,8 @@ def summarize_condition(root, condition):
         stage_rows = [
             row for row in stage_rows
             if row.get("status") == "ok" and row.get("batch_size")
+            and started_mono * 1e9 <= row.get("started_monotonic_ns", -1)
+            and row.get("recorded_monotonic_ns", float("inf")) <= ended_mono * 1e9
         ]
         result["transaction_stage_timing"] = {
             "forward_count": len(stage_rows),
@@ -172,6 +174,7 @@ def summarize_condition(root, condition):
                 })
             },
             "timing_boundary_note": "CPU stage wall intervals around native operations; forward_host_enqueue includes worker-call effects and must not be read as pure CPU time; explicit sync stages are measured waits, not automatically removable cost",
+            "profile_capture_note": "CUDA profiler start/stop control overhead is reported separately and profile-only runs are excluded from the A/C1 diagnostic throughput pair",
         }
 
     if condition == "A":

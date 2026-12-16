@@ -217,6 +217,7 @@ def _export_nsys_sqlite(report_path: Path, sqlite_path: Path, target_pids):
         required = {
             "PROCESSES", "CUPTI_ACTIVITY_KIND_RUNTIME",
             "CUPTI_ACTIVITY_KIND_KERNEL", "CUPTI_ACTIVITY_KIND_MEMCPY",
+            "NVTX_EVENTS",
         }
         if missing := required - tables:
             raise RuntimeError(f"Nsight SQLite missing tables: {sorted(missing)}")
@@ -254,13 +255,42 @@ def _export_nsys_sqlite(report_path: Path, sqlite_path: Path, target_pids):
             f"WHERE correlationId IN ({correlation_placeholders})",
             correlations,
         ).fetchone()[0]
+        runtime_correlations_by_target = set()
+        target_runtime_count = 0
+        for global_pid in target_global_pids:
+            rows = db.execute(
+                "SELECT correlationId FROM CUPTI_ACTIVITY_KIND_RUNTIME "
+                "WHERE globalTid >= ? AND globalTid < ?",
+                (global_pid, global_pid + (1 << 32)),
+            ).fetchall()
+            target_runtime_count += len(rows)
+            runtime_correlations_by_target.update(row[0] for row in rows)
+        target_runtime_correlations = sorted(runtime_correlations_by_target)
+        if not target_runtime_correlations:
+            raise RuntimeError("target process tree has no CUDA runtime activity")
+        target_runtime_placeholders = ",".join(
+            "?" for _ in target_runtime_correlations
+        )
         memcpy_correlations = db.execute(
             "SELECT COUNT(*) FROM CUPTI_ACTIVITY_KIND_MEMCPY "
-            f"WHERE correlationId IN ({correlation_placeholders})",
-            correlations,
+            f"WHERE correlationId IN ({target_runtime_placeholders})",
+            target_runtime_correlations,
         ).fetchone()[0]
         if not runtime_correlations:
             raise RuntimeError("target CUDA kernels have no correlated CUDA runtime records")
+        if not memcpy_correlations:
+            raise RuntimeError("target process CUDA runtime has no correlated memcpy records")
+        target_nvtx_count = sum(
+            db.execute(
+                "SELECT COUNT(*) FROM NVTX_EVENTS "
+                "WHERE globalTid >= ? AND globalTid < ? "
+                "AND text LIKE 'e067.micro_extend.%'",
+                (global_pid, global_pid + (1 << 32)),
+            ).fetchone()[0]
+            for global_pid in target_global_pids
+        )
+        if not target_nvtx_count:
+            raise RuntimeError("target process has no E067 Micro-Extend NVTX range")
         target_kernel_count = len(target_kernel_rows)
         return {
             "all_capture_counts": counts,
@@ -270,7 +300,9 @@ def _export_nsys_sqlite(report_path: Path, sqlite_path: Path, target_pids):
             "target_kernel_count": target_kernel_count,
             "target_kernel_correlation_ids": len(correlations),
             "target_correlated_runtime_count": runtime_correlations,
+            "target_cuda_runtime_api_count": target_runtime_count,
             "target_correlated_memcpy_count": memcpy_correlations,
+            "target_micro_extend_nvtx_range_count": target_nvtx_count,
         }
 
 

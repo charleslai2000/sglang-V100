@@ -1009,6 +1009,8 @@ class SchedulerMicroExtendExecutor:
         stage_started = stage_total_started
         stage_times = {}
         profile_started = False
+        profile_start_overhead_ms = 0.0
+        profile_stop_overhead_ms = 0.0
         profile_min_history = int(os.environ.get(_CUDA_PROFILE_HISTORY_ENV, "0"))
         profile_forward = (
             profile_min_history > 0
@@ -1047,6 +1049,10 @@ class SchedulerMicroExtendExecutor:
                     ],
                     "batch_size": batch_size,
                     "cuda_profile_range": profile_forward,
+                    "started_monotonic_ns": stage_total_started,
+                    "recorded_monotonic_ns": time.monotonic_ns(),
+                    "profile_start_overhead_ms": profile_start_overhead_ms,
+                    "profile_stop_overhead_ms": profile_stop_overhead_ms,
                     "stages_ms": stage_times,
                     "stage_total_ms": (
                         time.monotonic_ns() - stage_total_started
@@ -1065,7 +1071,13 @@ class SchedulerMicroExtendExecutor:
 
         try:
             if profile_forward:
+                profile_control_started = time.monotonic_ns()
                 torch.cuda.profiler.start()
+                profile_start_overhead_ms = (
+                    time.monotonic_ns() - profile_control_started
+                ) / 1e6
+                stage_times["cuda_profiler_start_overhead_ms"] = profile_start_overhead_ms
+                stage_started = time.monotonic_ns()
                 profile_started = True
                 torch.cuda.nvtx.range_push(
                     "e067.micro_extend.batch:"
@@ -1206,7 +1218,12 @@ class SchedulerMicroExtendExecutor:
                 torch.cuda.nvtx.range_pop()
                 nvtx_started = False
             if profile_started:
+                profile_control_started = time.monotonic_ns()
                 torch.cuda.profiler.stop()
+                profile_stop_overhead_ms = (
+                    time.monotonic_ns() - profile_control_started
+                ) / 1e6
+                stage_times["cuda_profiler_stop_overhead_ms"] = profile_stop_overhead_ms
                 profile_started = False
                 self._p01_cuda_profile_captured = True
             write_stage_timing("ok", geometry.batch_size)
