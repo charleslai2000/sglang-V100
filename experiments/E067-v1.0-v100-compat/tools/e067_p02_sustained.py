@@ -126,12 +126,14 @@ def _run_jobs(client, *, run_id, condition, jobs):
     }
 
 
-def _condition(root: Path, experiment_id: str, condition: str, plans_dir: Path):
+def _condition(root: Path, experiment_id: str, condition: str, plans_dir: Path, profile_forward=False):
     service_id = f"{experiment_id}-{condition}"
     service_dir = root / f"service-{condition}"
     service_dir.mkdir()
     log_path = service_dir / "server.log"
     evidence_path = service_dir / "transactions.jsonl"
+    stage_path = service_dir / "micro-extend-stages.jsonl"
+    nsys_path = service_dir / "server-profile.nsys-rep"
     env = dict(os.environ)
     env.update({
         "E067_PORT": str(PORT),
@@ -148,6 +150,21 @@ def _condition(root: Path, experiment_id: str, condition: str, plans_dir: Path):
         "SGLANG_E068_SCORE_INPUTS_FILE": "/dev/null",
         "E067_RUN_ID": service_id,
     })
+    server_command = [str(SERVER)]
+    if profile_forward:
+        env["SGLANG_E067_CUDA_PROFILE_MIN_HISTORY"] = "16"
+        env["SGLANG_E067_STAGE_TIMING_FILE"] = str(stage_path)
+        server_command = [
+            "/data/t011/toolkit/cuda-12.8.1/nsight-systems-2024.6.2/bin/nsys",
+            "profile",
+            "--trace=cuda,nvtx,osrt",
+            "--sample=none",
+            "--capture-range=cudaProfilerApi",
+            "--capture-range-end=stop",
+            "--force-overwrite=true",
+            f"--output={nsys_path.with_suffix('')}",
+            str(SERVER),
+        ]
     for key in (
         "SGLANG_TEST_MICRO_EXTEND_SAME_STEP",
         "E067_D2_RID_FILE",
@@ -209,7 +226,8 @@ def _condition(root: Path, experiment_id: str, condition: str, plans_dir: Path):
                     ],
                     "seed": 673240000 + index,
                 })
-            warm = _run_jobs(client, run_id=experiment_id, condition=condition, jobs=warm_jobs)
+            warm_mode = "A" if profile_forward else condition
+            warm = _run_jobs(client, run_id=experiment_id, condition=warm_mode, jobs=warm_jobs)
             (service_dir / "warmup.json").write_text(json.dumps(warm, indent=2))
             before = _server_info(base_url)
             jobs = _jobs(plans_dir, experiment_id, condition)
@@ -217,6 +235,7 @@ def _condition(root: Path, experiment_id: str, condition: str, plans_dir: Path):
             result["server_internal_states_before"] = before.get("internal_states")
             result["server_internal_states_after"] = _server_info(base_url).get("internal_states")
             result["actual_server_config"] = actual
+            result["profile_only_diagnostic"] = bool(profile_forward)
             result["plans"] = [
                 {k: row[k] for k in ("rid", "logical_request_id", "seed", "repeat", "plan_digest")}
                 for row in jobs
@@ -234,6 +253,14 @@ def _condition(root: Path, experiment_id: str, condition: str, plans_dir: Path):
             (service_dir / f"{condition}-sustained.json").write_text(
                 json.dumps(result, indent=2)
             )
+            if profile_forward:
+                profiled = [
+                    row for row in (json.loads(line) for line in stage_path.read_text().splitlines() if line.strip())
+                    if row.get("cuda_profile_range")
+                ]
+                if len(profiled) != 1 or profiled[0].get("batch_size") != 8:
+                    raise RuntimeError(f"expected one profiled batch-8 Forward; got {len(profiled)} records")
+                (service_dir / "profiled-forward.json").write_text(json.dumps(profiled[0], indent=2))
             print(json.dumps({
                 "condition": condition,
                 "jobs": result["job_count"],
@@ -268,8 +295,11 @@ def main():
     parser.add_argument("--plans-dir", type=Path, default=DEFAULT_PLANS)
     parser.add_argument("--conditions", nargs="+", choices=("A", "C1"), default=("A", "C1"))
     parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--profile-forward", action="store_true", help="profile one C1 batch-8 Forward; do not use this run for throughput")
     args = parser.parse_args()
     PORT = args.port
+    if args.profile_forward and tuple(args.conditions) != ("C1",):
+        parser.error("--profile-forward requires exactly --conditions C1")
     experiment_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:10]
     root = OUT / experiment_id
     root.mkdir(parents=True, exist_ok=False)
@@ -286,10 +316,14 @@ def main():
         "measurement": "first SDK request start through final response; imports/startup/writes excluded",
         "interpretation": "sustained offered workload; not comparable as an optimization delta to P01's 32-request finite batch",
         "conditions": {},
+        "profile_only_diagnostic": args.profile_forward,
     }
     (root / "experiment.json").write_text(json.dumps(meta, indent=2))
     for condition in args.conditions:
-        meta["conditions"][condition] = _condition(root, experiment_id, condition, args.plans_dir)
+        meta["conditions"][condition] = _condition(
+            root, experiment_id, condition, args.plans_dir,
+            profile_forward=args.profile_forward,
+        )
         # Keep the compact manifest free of 96 full response histories.
         (root / "experiment.json").write_text(json.dumps(meta, indent=2))
     print(json.dumps({"experiment_id": experiment_id, "root": str(root)}, indent=2))
