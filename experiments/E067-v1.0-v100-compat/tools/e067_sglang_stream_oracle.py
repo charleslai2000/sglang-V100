@@ -174,9 +174,13 @@ def main():
             kv_tensors = torch.load(args.inject_batch_kv, map_location="cpu", weights_only=False)
             kv_pool = allocator.get_kvcache()
             kv_readback_equal = True
-            kv_locs = torch.as_tensor(
-                mapping["source_prefix_cache_indices"], dtype=torch.int64, device=runner.device
-            )
+            live_row = int(req.kv.req_pool_idx)
+            local_prefix_ids = pool.req_to_token[
+                live_row, : int(req.kv.kv_committed_len)
+            ].to(dtype=torch.int64)
+            if len(local_prefix_ids) != int(mapping["prefix_len"]):
+                raise RuntimeError("controlled replay prefix length differs from batch snapshot")
+            kv_locs = local_prefix_ids.to(device=runner.device)
             swa_layers = {
                 int(value) for value in os.environ.get(
                     "E067_CAPTURE_KV_SWA_LAYER_IDS", ""
