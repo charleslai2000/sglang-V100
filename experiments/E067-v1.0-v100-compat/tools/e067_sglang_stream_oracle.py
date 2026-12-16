@@ -18,6 +18,9 @@ def main():
     parser.add_argument("--runner-port", type=int, default=29879)
     parser.add_argument("--tolerance", type=float, default=0.02)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--inject-batch-kv")
+    parser.add_argument("--inject-batch-mamba")
+    parser.add_argument("--inject-identity")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parents[3]
@@ -160,6 +163,56 @@ def main():
         from e067_logprob_diagnostic import capture_req_mamba_state
 
         capture_req_mamba_state(runner, req)
+        controlled_state_injected = False
+        if any((args.inject_batch_kv, args.inject_batch_mamba, args.inject_identity)):
+            if not all((args.inject_batch_kv, args.inject_batch_mamba, args.inject_identity)):
+                raise ValueError("controlled state injection requires all three snapshot files")
+            identity = json.loads(Path(args.inject_identity).read_text())
+            rid = sdk["rid"]
+            mapping = next(row for row in identity["kv_prefix_mapping_by_rid"] if row["rid"] == rid)
+            kv_tensors = torch.load(args.inject_batch_kv, map_location="cpu", weights_only=False)
+            kv_pool = allocator.get_kvcache()
+            kv_locs = torch.as_tensor(
+                mapping["source_prefix_cache_indices"], dtype=torch.int64, device=runner.device
+            )
+            swa_layers = {
+                int(value) for value in os.environ.get(
+                    "E067_CAPTURE_KV_SWA_LAYER_IDS", ""
+                ).split(",") if value
+            }
+            for name, source in kv_tensors.items():
+                kind, layer = name.split("_")
+                key_cache, value_cache = kv_pool.get_kv_buffer(int(layer))
+                target = key_cache if kind == "k" else value_cache
+                target_locs = (
+                    allocator.translate_loc_from_full_to_swa(kv_locs)
+                    if int(layer) in swa_layers else kv_locs
+                )
+                target.index_copy_(0, target_locs, source.to(device=runner.device, dtype=target.dtype))
+            trace_path = Path(args.inject_identity).with_name("mamba-state-copy.jsonl")
+            state_trace = [
+                json.loads(line) for line in trace_path.read_text().splitlines()
+                if line.strip() and json.loads(line).get("boundary") == "deferred_mamba_cow_content"
+            ]
+            if len(state_trace) != 1:
+                raise RuntimeError("expected one batch recurrent-state copy record")
+            source_index = state_trace[0]["source_virtual_slots"].index(
+                int(mapping["main_mamba_slot"])
+            )
+            mamba_tensors = torch.load(args.inject_batch_mamba, map_location="cpu", weights_only=False)
+            cache = allocator.state.pool.mamba_cache
+            physical = allocator.state_ids(pool.state_sub_pool).ids(
+                torch.tensor([int(req.kv.mamba_pool_idx.item())], dtype=torch.int64, device=runner.device)
+            )
+            for layer, values in mamba_tensors["source_conv"].items():
+                cache.conv[int(layer)][:, physical] = values[:, source_index:source_index + 1].to(
+                    device=runner.device, dtype=cache.conv[int(layer)].dtype
+                )
+            cache.temporal[:, physical] = mamba_tensors["source_temporal"][:, source_index:source_index + 1].to(
+                device=runner.device, dtype=cache.temporal.dtype
+            )
+            torch.cuda.synchronize(runner.device)
+            controlled_state_injected = True
         req.origin_input_ids = array("q", full)
         req.origin_input_ids_unpadded = array("q", full)
         req.output_ids = array("q")
@@ -235,6 +288,7 @@ def main():
             "sequence_absolute_deltas": sequence_deltas,
             "max_sequence_delta": max(sequence_deltas, default=0.0),
             "sequence_score_pass": sequence_pass,
+            "controlled_batch_state_injected": controlled_state_injected,
             "logprob_tensor_diagnostic": os.environ.get(
                 "E067_CAPTURE_LOGPROB_TENSORS_FILE"
             ),

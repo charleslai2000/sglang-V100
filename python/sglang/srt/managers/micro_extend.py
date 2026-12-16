@@ -338,17 +338,26 @@ class TemporaryKVReservation:
                             "KV diagnostic requires explicit attention layer IDs"
                         )
                     layer_ids = [int(value) for value in layer_ids_value.split(",")]
+                    swa_layer_ids = {
+                        int(value) for value in os.environ.get(
+                            "SGLANG_E067_TRACE_KV_SWA_LAYER_IDS", ""
+                        ).split(",") if value
+                    }
                     kv_indices = torch.as_tensor(
                         source_mapping, dtype=torch.int64, device=table.device
                     )
                     kv_tensors = {}
                     for layer_id in layer_ids:
                         key_cache, value_cache = kv_pool.get_kv_buffer(layer_id)
+                        layer_indices = (
+                            allocator.translate_loc_from_full_to_swa(kv_indices)
+                            if layer_id in swa_layer_ids else kv_indices
+                        )
                         kv_tensors[f"k_{layer_id}"] = key_cache.index_select(
-                            0, kv_indices
+                            0, layer_indices
                         ).detach().cpu().clone()
                         kv_tensors[f"v_{layer_id}"] = value_cache.index_select(
-                            0, kv_indices
+                            0, layer_indices
                         ).detach().cpu().clone()
                     tensor_base = Path(tensor_trace)
                     tensor_base.parent.mkdir(parents=True, exist_ok=True)

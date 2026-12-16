@@ -352,6 +352,9 @@ def capture_req_mamba_state(runner, req, output_path: str | None = None) -> None
         int(x) for x in table[row, :prefix_len].detach().cpu().tolist()
     ]
     kv_layer_ids = os.environ.get("E067_CAPTURE_KV_LAYER_IDS")
+    swa_layer_ids = {
+        int(x) for x in os.environ.get("E067_CAPTURE_KV_SWA_LAYER_IDS", "").split(",") if x
+    }
     if kv_layer_ids:
         kv_pool = allocator.get_kvcache()
         indices = torch.as_tensor(
@@ -359,8 +362,12 @@ def capture_req_mamba_state(runner, req, output_path: str | None = None) -> None
         )
         for layer_id in (int(x) for x in kv_layer_ids.split(",")):
             key_cache, value_cache = kv_pool.get_kv_buffer(layer_id)
-            tensors[f"k_{layer_id}"] = key_cache.index_select(0, indices).detach().cpu().clone()
-            tensors[f"v_{layer_id}"] = value_cache.index_select(0, indices).detach().cpu().clone()
+            layer_indices = (
+                allocator.translate_loc_from_full_to_swa(indices)
+                if layer_id in swa_layer_ids else indices
+            )
+            tensors[f"k_{layer_id}"] = key_cache.index_select(0, layer_indices).detach().cpu().clone()
+            tensors[f"v_{layer_id}"] = value_cache.index_select(0, layer_indices).detach().cpu().clone()
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(tensors, path)
