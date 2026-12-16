@@ -68,6 +68,7 @@ def main() -> int:
     kv_prefix_trace = out / "kv-prefix-map.jsonl"
     forwards = out / "forwards.jsonl"
     mamba_state_trace = out / "mamba-state-copy.jsonl"
+    mamba_state_tensors = out / "mamba-state-copy-tensors.pt"
     batch_logprob_tensors = out / "batch-logprob-tensors.jsonl"
     batch_layer_tensors = out / "batch-layer-tensors.jsonl"
     pool = out / "pool-snapshot.json"
@@ -95,6 +96,7 @@ def main() -> int:
         "E067_BATCH_FORWARD_TARGET_RIDS_FILE": str(targets),
         "E067_POOL_SNAPSHOT_FILE": str(pool),
         "M01_SESSION_BOUNDARY_TRACE": str(mamba_state_trace),
+        "M01_SESSION_BOUNDARY_STATE_TENSORS": str(mamba_state_tensors),
         "E067_CAPTURE_LOGPROB_TENSORS_FILE": str(batch_logprob_tensors),
         "E067_CAPTURE_LAYER_TENSORS_FILE": str(batch_layer_tensors),
     })
@@ -229,6 +231,7 @@ def main() -> int:
             "E067_CAPTURE_LOGPROB_TENSORS_FILE": str(native_path.with_suffix(".logprobs.jsonl")),
             "E067_CAPTURE_LAYER_TENSORS_FILE": str(native_path.with_suffix(".layers.jsonl")),
             "E067_LAYER_TRACE_SINGLETON": "1",
+            "E067_CAPTURE_SINGLETON_STATE_FILE": str(native_path.with_suffix(".mamba-state.pt")),
         }, text=True, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, timeout=900)
         (out / f"single-row-{index:02d}.log").write_text(result.stdout)
@@ -251,6 +254,7 @@ def main() -> int:
         "single_row_pass_count": sum(bool(row.get("pass")) for row in native_rows),
         "batch_logprob_tensors": str(batch_logprob_tensors),
         "mamba_state_copy_trace": str(mamba_state_trace),
+        "mamba_state_tensors": str(mamba_state_tensors),
         "batch_layer_tensors": str(batch_layer_tensors),
         "kv_prefix_trace": str(kv_prefix_trace),
         "evidence": {"clients": str(out / "clients"), "transactions": str(tx), "forwards": str(forwards), "kv_prefix_map": str(kv_prefix_trace), "server_log": str(server_log)},

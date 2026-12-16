@@ -12,6 +12,7 @@ import traceback
 import torch
 
 _path = os.environ.get("M01_SESSION_BOUNDARY_TRACE")
+_state_tensor_path = os.environ.get("M01_SESSION_BOUNDARY_STATE_TENSORS")
 if _path:
     _lock = threading.Lock()
 
@@ -844,6 +845,12 @@ if _path:
                 destination_temporal = temporal.index_select(
                     1, destination_physical.to(torch.int64)
                 )
+                state_tensors = {
+                    "source_temporal": source_temporal.detach().cpu().clone(),
+                    "destination_temporal": destination_temporal.detach().cpu().clone(),
+                    "source_conv": {},
+                    "destination_conv": {},
+                }
                 temporal_delta = (source_temporal - destination_temporal).abs()
                 temporal_max_abs_delta = (
                     float(temporal_delta.max().item())
@@ -860,6 +867,12 @@ if _path:
                     source_conv = conv.index_select(1, source_physical.to(torch.int64))
                     destination_conv = conv.index_select(
                         1, destination_physical.to(torch.int64)
+                    )
+                    state_tensors["source_conv"][layer] = (
+                        source_conv.detach().cpu().clone()
+                    )
+                    state_tensors["destination_conv"][layer] = (
+                        destination_conv.detach().cpu().clone()
                     )
                     conv_delta = (source_conv - destination_conv).abs()
                     conv_deltas.append({
@@ -879,12 +892,25 @@ if _path:
                         1, destination_physical.to(torch.int64)
                     )
                     short_delta = (source_short - destination_short).abs()
+                    state_tensors["source_short_conv"] = (
+                        source_short.detach().cpu().clone()
+                    )
+                    state_tensors["destination_short_conv"] = (
+                        destination_short.detach().cpu().clone()
+                    )
                     short_conv_result = {
                         "equal": torch.equal(source_short, destination_short),
                         "max_abs_delta": (
                             float(short_delta.max().item()) if short_delta.numel() else None
                         ),
                     }
+                state_tensor_file = None
+                if _state_tensor_path:
+                    directory = os.path.dirname(_state_tensor_path)
+                    if directory:
+                        os.makedirs(directory, exist_ok=True)
+                    torch.save(state_tensors, _state_tensor_path)
+                    state_tensor_file = _state_tensor_path
                 _emit(
                     "deferred_mamba_cow_content",
                     source_virtual_slots=source_cpu,
@@ -895,6 +921,7 @@ if _path:
                     temporal_max_abs_delta=temporal_max_abs_delta,
                     conv_states=conv_deltas,
                     short_conv=short_conv_result,
+                    state_tensor_file=state_tensor_file,
                 )
             except BaseException:
                 _emit("deferred_mamba_cow_content_error", error=traceback.format_exc())

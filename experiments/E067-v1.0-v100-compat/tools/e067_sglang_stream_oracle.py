@@ -157,6 +157,9 @@ def main():
             raise RuntimeError(
                 f"native Decode committed {req.kv.kv_committed_len}, expected {committed}"
             )
+        from e067_logprob_diagnostic import capture_req_mamba_state
+
+        capture_req_mamba_state(runner, req)
         req.origin_input_ids = array("q", full)
         req.origin_input_ids_unpadded = array("q", full)
         req.output_ids = array("q")

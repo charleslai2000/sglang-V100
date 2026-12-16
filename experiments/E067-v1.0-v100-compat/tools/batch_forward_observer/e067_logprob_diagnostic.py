@@ -319,3 +319,48 @@ def install_layer_diagnostic(runner) -> None:
     runner.forward = types.MethodType(forward_with_layer_trace, runner)
     runner._e067_layer_diagnostic_handles = handles
     runner._e067_layer_diagnostic_installed = True
+
+
+def capture_req_mamba_state(runner, req, output_path: str | None = None) -> None:
+    """Capture one fixed-history request's recurrent state at its KV boundary."""
+    output_path = output_path or os.environ.get("E067_CAPTURE_SINGLETON_STATE_FILE")
+    if not output_path:
+        return
+    import torch
+
+    pool = runner.req_to_token_pool
+    allocator = runner.token_to_kv_pool_allocator
+    virtual = int(req.kv.mamba_pool_idx.item())
+    slot = torch.tensor([virtual], dtype=torch.int64, device=runner.device)
+    physical = allocator.state_ids(pool.state_sub_pool).ids(slot)
+    state = allocator.state
+    cache = state.pool.mamba_cache
+    tensors = {
+        f"conv_{index}": value.index_select(1, physical).detach().cpu().clone()
+        for index, value in enumerate(cache.conv)
+    }
+    tensors["temporal"] = cache.temporal.index_select(1, physical).detach().cpu().clone()
+    short_conv_pool = getattr(state, "short_conv_pool", None)
+    short_conv = getattr(short_conv_pool, "conv_state", None)
+    if short_conv is not None:
+        tensors["short_conv"] = short_conv.index_select(1, physical).detach().cpu().clone()
+    torch.cuda.synchronize(runner.device)
+    table = pool.req_to_token
+    row = int(req.kv.req_pool_idx)
+    prefix_len = int(req.kv.kv_committed_len)
+    prefix_map = [
+        int(x) for x in table[row, :prefix_len].detach().cpu().tolist()
+    ]
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(tensors, path)
+    path.with_suffix(path.suffix + ".json").write_text(json.dumps({
+        "rid": str(req.rid),
+        "req_row": row,
+        "prefix_len": prefix_len,
+        "prefix_cache_indices": prefix_map,
+        "mamba_virtual_slot": virtual,
+        "mamba_physical_slot": int(physical.item()),
+        "tensor_file": str(path),
+        "state_shapes": {name: list(value.shape) for name, value in tensors.items()},
+    }, indent=2) + "\n")
