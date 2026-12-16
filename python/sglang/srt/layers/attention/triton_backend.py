@@ -2780,6 +2780,14 @@ class TritonAttnBackend(AttentionBackend):
         score_mod=None,
         aux_tensors=None,
     ):
+        # The ModelRunner may pass an equivalent ForwardBatch instance through
+        # its forward context. Carry the synchronous Micro-Extend scope marker
+        # across that boundary so the opt-in transaction-only selector remains
+        # attached to the actual native Attention call.
+        e067_forward_id = getattr(self, "_e067_micro_extend_forward_id", None)
+        if e067_forward_id is not None:
+            forward_batch._e067_micro_extend_transaction = True
+            forward_batch._e067_micro_extend_forward_id = e067_forward_id
         if (
             k is not None
             and v is not None

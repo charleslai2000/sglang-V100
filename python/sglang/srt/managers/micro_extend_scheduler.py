@@ -1176,10 +1176,20 @@ class SchedulerMicroExtendExecutor:
             started = time.monotonic()
             if profile_forward:
                 torch.cuda.nvtx.range_push("e067.micro_extend.tp_worker_forward")
+            attention_backend = model_runner.attn_backend
+            previous_e067_forward_id = getattr(
+                attention_backend, "_e067_micro_extend_forward_id", None
+            )
+            attention_backend._e067_micro_extend_forward_id = (
+                forward_batch._e067_micro_extend_forward_id
+            )
             try:
                 with scheduler._forward_isolation(batch, overlap=False):
                     result = worker.forward_batch_generation(batch, is_verify=True)
             finally:
+                attention_backend._e067_micro_extend_forward_id = (
+                    previous_e067_forward_id
+                )
                 if profile_forward:
                     torch.cuda.nvtx.range_pop()
             mark_stage("forward_host_enqueue")
