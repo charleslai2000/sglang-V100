@@ -5,7 +5,7 @@
   "source_plan_sha256": "9d372e5904b51c47e809aee5dca881ab247efdf1fcb17be7a747f044fc4af6ce",
   "archive": {
     "path": "sequence-score-consumer/e067-sequence-score-state-diagnosis-2026-12-16.tar.gz",
-    "bytes": 26092032,
+    "bytes": 26195056,
     "sha256": "872f3917e9932e6cc6c5f6f4c8a7a6a8ac645820114ccbfa75145812596cf454",
     "contains": [
       "20261216T073037Z-sequence-score-5a49bbce/",
