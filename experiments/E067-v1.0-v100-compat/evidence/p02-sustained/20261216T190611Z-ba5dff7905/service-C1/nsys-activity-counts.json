@@ -1,0 +1,61 @@
+{
+  "all_capture_counts": {
+    "CUPTI_ACTIVITY_KIND_MEMCPY": 43,
+    "CUPTI_ACTIVITY_KIND_KERNEL": 505,
+    "CUPTI_ACTIVITY_KIND_RUNTIME": 737,
+    "PROCESSES": 180,
+    "NVTX_EVENTS": 7
+  },
+  "target_processes": [
+    {
+      "pid": 505126,
+      "name": "sglang::schedul"
+    },
+    {
+      "pid": 505127,
+      "name": "sglang::detoken"
+    },
+    {
+      "pid": 505235,
+      "name": "python"
+    },
+    {
+      "pid": 505125,
+      "name": "python"
+    },
+    {
+      "pid": 505255,
+      "name": "python"
+    },
+    {
+      "pid": 505077,
+      "name": "nsys-tee"
+    },
+    {
+      "pid": 505076,
+      "name": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/tools/run_paged_server.sh"
+    },
+    {
+      "pid": 505261,
+      "name": "python"
+    },
+    {
+      "pid": 505075,
+      "name": "nsys-launcher"
+    },
+    {
+      "pid": 505259,
+      "name": "python"
+    },
+    {
+      "pid": 505257,
+      "name": "python"
+    }
+  ],
+  "target_kernel_count": 505,
+  "target_kernel_correlation_ids": 505,
+  "target_correlated_runtime_count": 505,
+  "target_cuda_runtime_api_count": 737,
+  "target_correlated_memcpy_count": 43,
+  "target_micro_extend_nvtx_range_count": 3
+}

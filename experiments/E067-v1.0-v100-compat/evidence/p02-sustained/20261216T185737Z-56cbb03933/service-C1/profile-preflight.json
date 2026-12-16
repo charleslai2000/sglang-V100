@@ -1,0 +1,67 @@
+{
+  "popen_argv": [
+    "/data/t011/toolkit/cuda-12.8.1/nsight-systems-2024.6.2/bin/nsys",
+    "profile",
+    "--trace=cuda,nvtx,osrt",
+    "--sample=none",
+    "--capture-range=cudaProfilerApi",
+    "--capture-range-end=stop",
+    "--force-overwrite=true",
+    "--output=/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/p02-sustained/20261216T185737Z-56cbb03933/service-C1/server-profile",
+    "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/tools/run_paged_server.sh"
+  ],
+  "nsys_version": "NVIDIA Nsight Systems version 2024.6.2.225-246235244400v0",
+  "capture_range": "cudaProfilerApi",
+  "target_processes": [
+    [
+      504268,
+      "/data/t011/venv/e067-py312/bin/python -m sglang.launch_server --model-path /var/tmp/lfm3 --trust-remote-code --dtype float16 --attention-backend triton --sampling-backend pytorch --host 127.0.0.1 --port 31767 --mem-fraction-static 0.82 --max-running-requests 32 --page-size 256 --context-length 36864 --disable-overlap-schedule --disable-radix-cache --max-mamba-cache-size 64 --micro-extend-transaction-capacity 8 --max-micro-extend-batch-size 8 --micro-extend-max-wait-steps 16 --enable-metrics --return-output-ids --return-input-ids --admin-api-key m01-local-profiler"
+    ]
+  ],
+  "descendant_processes": [
+    [
+      504267,
+      "/data/t011/toolkit/cuda-12.8.1/nsight-systems-2024.6.2/target-linux-x64/nsys-launcher /tmp/55e0-441b-7d2b-58d4 31"
+    ],
+    [
+      504269,
+      "nsys-tee 3 4 5 6"
+    ],
+    [
+      504268,
+      "/data/t011/venv/e067-py312/bin/python -m sglang.launch_server --model-path /var/tmp/lfm3 --trust-remote-code --dtype float16 --attention-backend triton --sampling-backend pytorch --host 127.0.0.1 --port 31767 --mem-fraction-static 0.82 --max-running-requests 32 --page-size 256 --context-length 36864 --disable-overlap-schedule --disable-radix-cache --max-mamba-cache-size 64 --micro-extend-transaction-capacity 8 --max-micro-extend-batch-size 8 --micro-extend-max-wait-steps 16 --enable-metrics --return-output-ids --return-input-ids --admin-api-key m01-local-profiler"
+    ],
+    [
+      504318,
+      "sglang::detokenizer"
+    ],
+    [
+      504317,
+      "sglang::scheduler"
+    ],
+    [
+      504409,
+      "/data/t011/venv/e067-py312/bin/python /data/t011/venv/sglang/lib/python3.12/site-packages/torch/_inductor/compile_worker/__main__.py --pickler=torch._inductor.compile_worker.subproc_pool.SubprocPickler --kind=fork --workers=4 --parent=504317 --read-fd=102 --write-fd=105 --torch-key=7kVl4hn9EL+bQHSOWwJYZSPh4agldN2U/i8lKt3HkIA="
+    ],
+    [
+      504434,
+      "/data/t011/venv/e067-py312/bin/python /data/t011/venv/sglang/lib/python3.12/site-packages/torch/_inductor/compile_worker/__main__.py --pickler=torch._inductor.compile_worker.subproc_pool.SubprocPickler --kind=fork --workers=4 --parent=504317 --read-fd=102 --write-fd=105 --torch-key=7kVl4hn9EL+bQHSOWwJYZSPh4agldN2U/i8lKt3HkIA="
+    ],
+    [
+      504432,
+      "/data/t011/venv/e067-py312/bin/python /data/t011/venv/sglang/lib/python3.12/site-packages/torch/_inductor/compile_worker/__main__.py --pickler=torch._inductor.compile_worker.subproc_pool.SubprocPickler --kind=fork --workers=4 --parent=504317 --read-fd=102 --write-fd=105 --torch-key=7kVl4hn9EL+bQHSOWwJYZSPh4agldN2U/i8lKt3HkIA="
+    ],
+    [
+      504430,
+      "/data/t011/venv/e067-py312/bin/python /data/t011/venv/sglang/lib/python3.12/site-packages/torch/_inductor/compile_worker/__main__.py --pickler=torch._inductor.compile_worker.subproc_pool.SubprocPickler --kind=fork --workers=4 --parent=504317 --read-fd=102 --write-fd=105 --torch-key=7kVl4hn9EL+bQHSOWwJYZSPh4agldN2U/i8lKt3HkIA="
+    ],
+    [
+      504428,
+      "/data/t011/venv/e067-py312/bin/python /data/t011/venv/sglang/lib/python3.12/site-packages/torch/_inductor/compile_worker/__main__.py --pickler=torch._inductor.compile_worker.subproc_pool.SubprocPickler --kind=fork --workers=4 --parent=504317 --read-fd=102 --write-fd=105 --torch-key=7kVl4hn9EL+bQHSOWwJYZSPh4agldN2U/i8lKt3HkIA="
+    ],
+    [
+      504316,
+      "/data/t011/venv/e067-py312/bin/python -c from multiprocessing.resource_tracker import main;main(38)"
+    ]
+  ]
+}

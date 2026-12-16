@@ -104,28 +104,128 @@ of 64 in that hypothetical; the additional KV and end-to-end throughput are
 not measured. The observed stable active Decode deficit is about four rows
 (32 target minus 28.07 sampled mean); it is not converted into a TPS estimate.
 
-## Profiling and limits
+## P02-R1 Nsight repair and attribution
 
-The valid P02 pair uses lightweight Scheduler ledger and native metrics. Exact
-Decode Forward counts, every Decode batch size, and a per-step Decode timing
-histogram remain **UNKNOWN** because the native reporter is sampled every 40
-Decode Forwards and P02 did not log each Decode batch identity.
+The original two profile attempts are preserved as failed evidence. Their
+root cause was confirmed in source: the runner built an Nsight command but
+passed the bare server path to `Popen`; the profile shutdown path also lacked
+the `signal` import. CPU mocks now assert the exact normal/profile argv passed
+at the `Popen` boundary, nonzero profiler exit, missing report, and export
+failure. The repaired runner verifies Nsight 2024.6, actual descendants,
+capture range, a parseable `.nsys-rep`, exported SQLite CUDA records, and
+process/correlation membership before reporting success.
 
-The representative P02 stage record is
-`20261216T181206Z-4a732a87cb/service-C1/profiled-forward.json`: one real
-batch-8 Probe Forward, history replay 0.015 ms with zero replayed tokens,
-`forward_host_enqueue` 48.283 ms, explicit CUDA synchronize wait 2.351 ms,
-and row-result slicing 2.893 ms. The corresponding Nsight `.nsys-rep` was not
-flushed in two controlled attempts. Those attempts and logs are retained but
-are not presented as Nsight data. A pure GPU-kernel versus Host/sync split for
-the optimized C1 path remains **UNKNOWN**.
+The first repaired trace (`20261216T185737Z-56cbb03933`) captured one real
+batch-8 Probe at mean formal history 17 tokens. It is retained as the short
+history sample and is not treated as representative. After matching the P02
+full-batch history distribution, one additional profile-only run captured
+`20261216T190611Z-ba5dff7905`, Forward
+`20261216T190611Z-ba5dff7905-C1-forward-000019`, batch size 8, with member
+histories `[111,136,125,133,137,132,147,139]` (mean 132.5 tokens). The
+Nsight report and SQLite are local in that run directory; `nsys-analysis.json`
+is the compact derived report. Target process PID 505126 is `sglang::schedul`.
+All 505 kernel correlation IDs have CUDA Runtime records; all 43 memcpy
+records correlate with CUDA Runtime APIs. The report contains 505 target
+kernels, 737 target-thread Runtime calls, 43 memcpys and the batch/worker/sync
+NVTX ranges.
 
-The next worthwhile investigation is the optimized Micro-Extend
-`TPWorker.forward_batch_generation` host-call/synchronization path, alongside
-an architecture review of separating C32 Decode-active capacity from 40
-resident formal rows. Neither change is part of this milestone. Production
-replacement remains NO-GO; this report does not revise P01 acceptance or
-reopen numerical review.
+For the marked 97.190 ms host capture interval, target GPU kernel durations
+sum to 76.909 ms and the GPU-busy union is also 76.909 ms (no overlapping
+kernel intervals in this capture); 20.281 ms of the interval has no target
+kernel activity. Kernel families: the generic `_fwd_kernel` symbol ran 11
+times for 70.219 ms, GEMM/Linear symbols 202 times for 5.648 ms, Conv 13
+times for 0.104 ms, logits/logprob 0.035 ms, and other kernels 0.903 ms. The
+model has 11 attention and 13 Conv layers; the 11-call symbol count aligns
+with the attention layers and the configured LFM3 `Lfm3Attention` →
+`RadixAttention` → Triton backend path, though Nsight's generic symbol alone
+does not provide a Python stack mapping.
+
+The stage recorder reports native prepare/reservation 4.707 ms, sampling
+state 1.193 ms, ForwardBatch/geometry 0.859 ms, TPWorker call 59.315 ms,
+copy-done wait 0.005 ms, explicit `torch.cuda.synchronize` wait 27.393 ms,
+and result slicing 3.794 ms. Nsight records 27.289 ms in
+`cudaDeviceSynchronize`, aligned with the explicit sync NVTX interval. The
+CUDA Runtime API durations total 36.532 ms, including 2.882 ms
+`cudaLaunchKernel`, 2.239 ms `cudaLaunchKernelExC`, 2.178 ms `cuLaunchKernel`,
+and 0.828 ms `cudaMemcpyAsync`; these API durations overlap GPU execution and
+must not be added to kernel time. The 43 GPU copies total 56.7 μs and 8.19 MB
+(mostly device-to-device). The synchronization wait is real observed waiting,
+not a proven removable cost. Profiling control itself took 365 ms to start
+and 9.325 s to stop/flush; both are excluded from performance conclusions.
+
+This representative capture supports attention work over the transaction
+history as the largest remaining GPU cost. A prior short-history capture had
+36.100 ms in the same generic symbol at mean history 17; the two captures are
+descriptive shape evidence, not a controlled scaling experiment. The next
+optimization review should focus first on the existing Extend attention path
+for these long histories. This stage does not implement that optimization.
+
+## P02-R1 Decode/Prefill diagnostic pair
+
+Run `20261216T190939Z-8516b811d2` used the same 96-request fixed plans for A
+and C1 and completed all 24,576 output tokens in each condition with matching
+logical IDs, seeds and plan digests. Default-off Scheduler instrumentation
+records the actual `run_batch` mode, size, members, occupancy and wall time
+before result processing; transaction stages now carry monotonic boundaries.
+The pair is diagnostic-only because per-Forward file logging adds observer
+work; it does not re-certify P02 throughput.
+
+| Condition | Client wall | Effective output TPS | Request P50 / P95 | Stable sampled server gen TPS |
+| --- | ---: | ---: | ---: | ---: |
+| A | 35.555 s | 691.20 | 11.94 / 12.05 s | 701.68 |
+| C1 | 59.328 s | 414.24 | 19.14 / 21.35 s | 440.43 |
+
+Actual Scheduler Forward summaries, filtered from first request start to
+final response completion (warmup and tail drain excluded):
+
+- A: 765 ordinary Decode Forwards, all batch 32 (24,480 Decode rows); 15
+  Prefill Forwards process 96 prompt rows. Summed `run_batch` wall: 30.960 s
+  Decode and 0.748 s Prefill.
+- C1: 918 ordinary Decode Forwards, mean batch 26.667 (24,480 Decode rows);
+  93/918 are batch 32. There are 60 Prefill Forwards processing the same 96
+  prompt rows. Summed `run_batch` wall: 38.052 s Decode and 3.198 s Prefill.
+- C1 executed 101 unique transaction Forwards: 98×8, 2×2 and 1×7; dispatch
+  reasons 98 full, 2 timeout and 1 idle. All 795 operation identities match
+  plan, SDK result, server decision and cleanup. Wait maximum is 16 Decode
+  Steps. Per-Forward transaction stage sums are in the derived analysis.
+
+The 32-client pool starts with 64 additional jobs on the client side; server
+waiting queue remains zero. Across C1 Decode boundaries, 632 steps occur while
+client jobs remain queued: 2,354 Decode rows are vacant, 2,313 align with
+paused requests, and 41 remain unmatched. After client queue drain while 32
+client calls are still in flight, 193 steps have 693 vacancies, 692 matching
+paused requests. The final 93 tail steps (client queue empty and fewer than 32
+client calls in flight) account for 1,849 vacant Decode rows, 201 paused rows,
+and 1,648 other vacancies. These are boundary snapshots and do not prove a
+per-token residency history. The matching 68 same-time resource snapshots
+show 32 formal rows occupied (23–24 Decode-active, 8–9 paused), T 8/8,
+transaction rows 8/8, logical ReqPool 32/physical 41/available 0 and Mamba
+40/64. Admission cannot replace a paused request under C32: the in-flight
+client call still owns one of 32 client workers, and all formal rows remain
+resident. No 32+8 refill or TPS extrapolation was attempted.
+
+The prior official P02 pair remains A 35.816 s / C1 53.734 s, an extra
+17.918 s. Its unique transaction Forward phases account for 1.078 s
+dispatch-to-start + 8.153 s Forward-start-to-complete + 2.267 s
+complete-to-last-cleanup = 11.498 s (64.2%); the remaining 6.420 s is
+**UNKNOWN** in that official run. The new diagnostic pair shows Decode
+`run_batch` wall +7.091 s and Prefill +2.450 s versus A, but those are from a
+different instrumented run and are not arithmetically assigned to the old
+17.918 s delta. The diagnostic C1 transaction stage aggregate is 9.023 s;
+its components and the between-stage residual remain in `analysis.json`.
+
+## Limits and status
+
+Exact old-P02 Decode batch counts remain unavailable because that run sampled
+native counters every 40 Decode Forwards. The R1 diagnostic pair supplies the
+first full per-Forward trace. Its client throughput is observer-affected and
+not a replacement performance baseline. Nsight is one transaction Forward,
+not an end-to-end profile; pure GPU vs exposed scheduler/Host time beyond the
+captured timeline remains **UNKNOWN**. Resource peaks are selective same-time
+snapshots, not continuous occupancy. No production Scheduler, allocator,
+admission, capacity, B8/W16, numerical behavior, or P01 decision changed.
+The historical Strict BUSY status and production NO-GO are unchanged. No P03
+optimization has begun.
 
 ## Reproduction and raw evidence
 

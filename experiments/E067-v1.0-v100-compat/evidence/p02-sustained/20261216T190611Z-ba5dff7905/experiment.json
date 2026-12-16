@@ -1,0 +1,177 @@
+{
+  "experiment_id": "20261216T190611Z-ba5dff7905",
+  "source_commit": "8dfddf8fc8c0773bb877256fa2b363a8ede66c13",
+  "model": "/var/tmp/lfm3",
+  "dtype": "float16",
+  "C": 32,
+  "T": 8,
+  "max_transaction_batch": 8,
+  "max_wait_decode_steps": 16,
+  "page_size": 256,
+  "non_overlap": true,
+  "radix": false,
+  "speculation": false,
+  "hold_pending_ms": 0,
+  "tokens_per_request": 256,
+  "plan_files": [
+    "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/dynamic-ab-c32-t8-2026-12-15/plans-r0.json",
+    "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/dynamic-ab-c32-t8-2026-12-15/plans-r1.json",
+    "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/dynamic-ab-c32-t8-2026-12-15/plans-r2.json"
+  ],
+  "client_workers": 32,
+  "client_jobs_per_condition": 32,
+  "client_queue_jobs_initial": 0,
+  "measurement": "first SDK request start through final response; imports/startup/writes excluded",
+  "interpretation": "sustained offered workload; not comparable as an optimization delta to P01's 32-request finite batch",
+  "conditions": {
+    "C1": {
+      "condition": "C1",
+      "run_id": "20261216T190611Z-ba5dff7905",
+      "client_workers": 32,
+      "client_queue_jobs_initial": 0,
+      "job_count": 32,
+      "output_tokens": 8192,
+      "client_window_seconds": 30.212225805968046,
+      "effective_output_tps": 271.14850963353297,
+      "job_elapsed_p50_seconds": 28.779113472555764,
+      "job_elapsed_p95_seconds": 29.811853307997808,
+      "actual_server_config": {
+        "max_running_requests": 32,
+        "micro_extend_transaction_capacity": 8,
+        "max_micro_extend_batch_size": 8,
+        "micro_extend_max_wait_steps": 16,
+        "max_mamba_cache_size": 64,
+        "page_size": 256,
+        "disable_overlap_schedule": true,
+        "disable_radix_cache": true,
+        "speculative_algorithm": null
+      },
+      "native_decode_telemetry": [
+        {
+          "epoch": 1797448045.0,
+          "running_requests": 29,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 446.7,
+          "raw": "[2026-12-16 19:07:25 PID505126] Decode batch, #running-req: 29, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 446.70, #queue-req: 0"
+        },
+        {
+          "epoch": 1797448048.0,
+          "running_requests": 28,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 486.41,
+          "raw": "[2026-12-16 19:07:28 PID505126] Decode batch, #running-req: 28, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 486.41, #queue-req: 0"
+        },
+        {
+          "epoch": 1797448050.0,
+          "running_requests": 32,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 451.63,
+          "raw": "[2026-12-16 19:07:30 PID505126] Decode batch, #running-req: 32, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 451.63, #queue-req: 0"
+        },
+        {
+          "epoch": 1797448052.0,
+          "running_requests": 31,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 461.39,
+          "raw": "[2026-12-16 19:07:32 PID505126] Decode batch, #running-req: 31, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 461.39, #queue-req: 0"
+        },
+        {
+          "epoch": 1797448065.0,
+          "running_requests": 31,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 92.0,
+          "raw": "[2026-12-16 19:07:45 PID505126] Decode batch, #running-req: 31, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 92.00, #queue-req: 0"
+        },
+        {
+          "epoch": 1797448068.0,
+          "running_requests": 29,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 399.68,
+          "raw": "[2026-12-16 19:07:48 PID505126] Decode batch, #running-req: 29, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 399.68, #queue-req: 0"
+        },
+        {
+          "epoch": 1797448071.0,
+          "running_requests": 26,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 382.5,
+          "raw": "[2026-12-16 19:07:51 PID505126] Decode batch, #running-req: 26, #full token: 11008, full token usage: 0.01, #window_255 token: 11008, window_255 token usage: 0.36, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 382.50, #queue-req: 0"
+        },
+        {
+          "epoch": 1797448073.0,
+          "running_requests": 8,
+          "cuda_graph": true,
+          "gen_throughput_tokens_per_second": 300.39,
+          "raw": "[2026-12-16 19:07:53 PID505126] Decode batch, #running-req: 8, #full token: 4352, full token usage: 0.01, #window_255 token: 4352, window_255 token usage: 0.14, mamba num: 9, mamba usage: 0.14, cuda graph: True, gen throughput (token/s): 300.39, #queue-req: 0"
+        }
+      ]
+    }
+  },
+  "profile_only_diagnostic": true,
+  "profile_min_history_tokens_per_request": 128,
+  "nsys_report": {
+    "path": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/p02-sustained/20261216T190611Z-ba5dff7905/service-C1/server-profile.nsys-rep",
+    "status": "validated",
+    "stage_capture_api_confirmed": true,
+    "sqlite_activity_counts": {
+      "all_capture_counts": {
+        "CUPTI_ACTIVITY_KIND_MEMCPY": 43,
+        "CUPTI_ACTIVITY_KIND_KERNEL": 505,
+        "CUPTI_ACTIVITY_KIND_RUNTIME": 737,
+        "PROCESSES": 180,
+        "NVTX_EVENTS": 7
+      },
+      "target_processes": [
+        {
+          "pid": 505126,
+          "name": "sglang::schedul"
+        },
+        {
+          "pid": 505127,
+          "name": "sglang::detoken"
+        },
+        {
+          "pid": 505235,
+          "name": "python"
+        },
+        {
+          "pid": 505125,
+          "name": "python"
+        },
+        {
+          "pid": 505255,
+          "name": "python"
+        },
+        {
+          "pid": 505077,
+          "name": "nsys-tee"
+        },
+        {
+          "pid": 505076,
+          "name": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/tools/run_paged_server.sh"
+        },
+        {
+          "pid": 505261,
+          "name": "python"
+        },
+        {
+          "pid": 505075,
+          "name": "nsys-launcher"
+        },
+        {
+          "pid": 505259,
+          "name": "python"
+        },
+        {
+          "pid": 505257,
+          "name": "python"
+        }
+      ],
+      "target_kernel_count": 505,
+      "target_kernel_correlation_ids": 505,
+      "target_correlated_runtime_count": 505,
+      "target_cuda_runtime_api_count": 737,
+      "target_correlated_memcpy_count": 43,
+      "target_micro_extend_nvtx_range_count": 3
+    }
+  }
+}

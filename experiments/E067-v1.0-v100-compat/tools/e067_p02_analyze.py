@@ -11,6 +11,8 @@ import re
 import statistics
 from pathlib import Path
 
+C = 32
+
 
 def read_json(path):
     return json.loads(path.read_text())
@@ -119,6 +121,38 @@ def summarize_condition(root, condition):
     ]
     decode_sizes = collections.Counter(row["batch_size"] for row in ordinary_decode)
     batch_seconds = [row["run_batch_wall_ms"] / 1000 for row in ordinary_decode]
+    mode_summary = {}
+    for mode, rows in sorted(by_mode.items()):
+        mode_summary[mode] = {
+            "forward_count": len(rows),
+            "batch_size_distribution": dict(sorted(collections.Counter(
+                row["batch_size"] for row in rows
+            ).items())),
+            "run_batch_wall_seconds": sum(row["run_batch_wall_ms"] for row in rows) / 1000,
+        }
+    client_started = [row["started_monotonic"] for row in requests]
+    client_completed = [row["completed_monotonic"] for row in requests]
+    client_at_decode = []
+    for row in ordinary_decode:
+        now = row["started_monotonic_ns"] / 1e9
+        started_count = sum(start <= now for start in client_started)
+        inflight_count = sum(
+            start <= now < end
+            for start, end in zip(client_started, client_completed)
+        )
+        client_at_decode.append({
+            "pending_client_jobs": report["job_count"] - started_count,
+            "inflight_client_requests": inflight_count,
+        })
+    client_queue_steps = sum(
+        row["pending_client_jobs"] > 0 for row in client_at_decode
+    )
+    client_tail_steps = sum(
+        row["pending_client_jobs"] == 0 and row["inflight_client_requests"] < C
+        for row in client_at_decode
+    )
+    decode_idle_slots = sum(max(0, C - row["batch_size"]) for row in ordinary_decode)
+    paused_slots = sum(row["micro_paused_count"] for row in ordinary_decode)
     result["scheduler_forwards"] = {
         "prefill_forward_count": len(prefill),
         "prefill_batch_size_distribution": dict(sorted(collections.Counter(
@@ -135,6 +169,7 @@ def summarize_condition(root, condition):
             statistics.fmean(row["run_batch_wall_ms"] for row in ordinary_decode)
             if ordinary_decode else None
         ),
+        "run_batch_by_forward_mode": mode_summary,
         "all_scheduled_forwards": len(batches),
         "occupancy_by_recorded_decode_forward": {
             key: {
@@ -147,6 +182,25 @@ def summarize_condition(root, condition):
                 "running_batch_size", "waiting_queue_size", "micro_ready_count",
                 "micro_paused_count", "micro_pending_count",
             )
+        },
+        "decode_underfill_and_client_supply": {
+            "decode_capacity": C,
+            "decode_forward_count_below_capacity": sum(
+                row["batch_size"] < C for row in ordinary_decode
+            ),
+            "decode_idle_slots_sum": decode_idle_slots,
+            "decode_idle_slots_mean_per_forward": (
+                decode_idle_slots / len(ordinary_decode) if ordinary_decode else None
+            ),
+            "paused_requests_sum_at_decode_boundaries": paused_slots,
+            "vacancy_not_matched_by_paused_count": decode_idle_slots - paused_slots,
+            "decode_steps_while_client_jobs_pending": client_queue_steps,
+            "decode_steps_after_client_queue_drained_and_client_inflight_below_C": client_tail_steps,
+            "client_queue_initial": report["client_queue_jobs_initial"],
+            "server_waiting_queue_max": max(
+                (row["waiting_queue_size"] for row in ordinary_decode), default=0
+            ),
+            "interpretation": "client jobs pending are separate from the Scheduler waiting queue; paused requests occupy client workers; unmatched slots may include request turnover and tails and are not assigned without per-token occupancy proof",
         },
         "window": "filtered by first SDK start to final SDK completion; excludes warmup and tail drain",
     }
@@ -162,6 +216,16 @@ def summarize_condition(root, condition):
             and started_mono * 1e9 <= row.get("started_monotonic_ns", -1)
             and row.get("recorded_monotonic_ns", float("inf")) <= ended_mono * 1e9
         ]
+        non_duration_stage_fields = {
+            "sampling_history_tokens_replayed",
+            "sampling_history_penalizer_updates",
+            "sampling_prepared_penalizers",
+        }
+        duration_keys = sorted({
+            key for row in stage_rows for key, value in row["stages_ms"].items()
+            if key not in non_duration_stage_fields
+            and isinstance(value, (int, float))
+        })
         result["transaction_stage_timing"] = {
             "forward_count": len(stage_rows),
             "batch_size_distribution": dict(sorted(collections.Counter(
@@ -169,9 +233,7 @@ def summarize_condition(root, condition):
             ).items())),
             "stage_elapsed_seconds_summed_once_by_forward": {
                 key: sum(row["stages_ms"].get(key, 0.0) for row in stage_rows) / 1000
-                for key in sorted({
-                    key for row in stage_rows for key in row["stages_ms"]
-                })
+                for key in duration_keys
             },
             "timing_boundary_note": "CPU stage wall intervals around native operations; forward_host_enqueue includes worker-call effects and must not be read as pure CPU time; explicit sync stages are measured waits, not automatically removable cost",
             "profile_capture_note": "CUDA profiler start/stop control overhead is reported separately and profile-only runs are excluded from the A/C1 diagnostic throughput pair",
