@@ -93,8 +93,12 @@ def main() -> int:
     batch_token_index = int(slices[args.rid]["start"])
     batch_log_json = batch_log_meta["rows"][batch_token_index]
     single_log_json = single_log_meta["rows"][0]
-    batch_logits = torch.load(batch_log_meta["tensor_file"], map_location="cpu", weights_only=False)["logits"][batch_token_index].float()
-    single_logits = torch.load(single_log_meta["tensor_file"], map_location="cpu", weights_only=False)["logits"][0].float()
+    batch_log_tensors = torch.load(batch_log_meta["tensor_file"], map_location="cpu", weights_only=False)
+    single_log_tensors = torch.load(single_log_meta["tensor_file"], map_location="cpu", weights_only=False)
+    batch_logits = batch_log_tensors["logits"][batch_token_index].float()
+    single_logits = single_log_tensors["logits"][0].float()
+    batch_hidden = batch_log_tensors["hidden_states"][batch_token_index].float()
+    single_hidden = single_log_tensors["hidden_states"][0].float()
     token_id = int(batch_log_json["target_token_id"])
     report["target_token"] = {
         "token_id": token_id,
@@ -114,6 +118,18 @@ def main() -> int:
         "controlled_singleton_vs_batch_sdk_result": json.loads(
             (replay / f"{stem}.json").read_text()
         )["native_sglang_stream_sequence_logprobs"],
+    }
+    report["final_extend_outputs"] = {
+        "last_hidden_state_delta": delta(batch_hidden, single_hidden),
+        "full_logits_delta": delta(batch_logits, single_logits),
+        "target_token_logit_abs_delta": abs(float(batch_logits[token_id] - single_logits[token_id])),
+        "batch_target_logsumexp": batch_log_json["logsumexp_fp32"],
+        "singleton_target_logsumexp": single_log_json["logsumexp_fp32"],
+        "batch_input_token_logprob": batch_log_json["native_logprob"],
+        "singleton_input_token_logprob": single_log_json["native_logprob"],
+        "sdk_final_sequence_result": json.loads(
+            (run / "identity-and-forward-check.json").read_text()
+        )["per_rid"][args.rid]["sdk_operation_result"]["result"],
     }
     report["interpretation"] = (
         "KV and recurrent-state writes were verified bitwise after injection. The first captured difference is the layer-0 FP16 projection output despite bitwise-equal projection inputs; this is a batch-shape-dependent compute difference."
