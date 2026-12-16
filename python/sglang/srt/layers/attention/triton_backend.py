@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sys
+import time
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Callable, Dict, List, Mapping, Optional, Tuple
@@ -138,6 +140,9 @@ _M01_TL_PREFILL_TABLE_WIDTH = int(
     os.environ.get("SGLANG_TL_PREFILL_TABLE_WIDTH", "0")
 )
 _M01_TL_PREFILL_DEBUG = os.environ.get("SGLANG_TL_PREFILL_DEBUG", "0") == "1"
+_M01_TL_PREFILL_MICRO_EXTEND_ONLY = (
+    os.environ.get("SGLANG_TL_PREFILL_MICRO_EXTEND_ONLY", "0") == "1"
+)
 # Sliding-window extend reads only its own window, so it gets the same paged
 # kernel with token-granular pages over the window rail. Default on whenever
 # paged prefill is on; set SGLANG_TL_SWA_EXTEND=0 to compare with Triton.
@@ -153,6 +158,72 @@ _M01_TL_SHARED_ENABLED = (
     and os.environ.get("SGLANG_TL_DECODE", "0") == "1"
 )
 _M01_TL_SHARE_GROUP = 8
+
+
+def _e067_record_tl_dispatch(
+    forward_batch,
+    layer,
+    *,
+    path: str,
+    reason: str | None = None,
+    table=None,
+    table_lengths=None,
+    table_unit: str | None = None,
+    expected_mapping=None,
+) -> None:
+    """Opt-in transaction-path trace; mapping readback is diagnostic-only."""
+    output = os.environ.get("SGLANG_E067_TL_DISPATCH_FILE")
+    if not output or not getattr(
+        forward_batch, "_e067_micro_extend_transaction", False
+    ):
+        return
+    batch_size = int(forward_batch.batch_size)
+
+    def cpu_list(value):
+        if value is None:
+            return None
+        if torch.is_tensor(value):
+            return value[:batch_size].detach().cpu().tolist()
+        return [int(item) for item in value[:batch_size]]
+
+    physical_mapping = None
+    if table is not None and table_lengths is not None:
+        rows = table[:batch_size].detach().cpu().tolist()
+        lengths = [int(value) for value in table_lengths]
+        physical_mapping = [row[:length] for row, length in zip(rows, lengths)]
+    record = {
+        "event": "e067_tl_attention_dispatch",
+        "time_monotonic_ns": time.monotonic_ns(),
+        "forward_batch_id": getattr(
+            forward_batch, "_e067_micro_extend_forward_id", None
+        ),
+        "path": path,
+        "reason": reason,
+        "layer_id": int(layer.layer_id),
+        "forward_mode": str(forward_batch.forward_mode),
+        "batch_size": batch_size,
+        "rids": list(getattr(forward_batch, "rids", []) or []),
+        "req_pool_indices": cpu_list(
+            getattr(forward_batch, "req_pool_indices_cpu", None)
+        ),
+        "prefix_lens": cpu_list(
+            getattr(forward_batch, "extend_prefix_lens_cpu", None)
+        ),
+        "extend_lens": cpu_list(
+            getattr(forward_batch, "extend_seq_lens_cpu", None)
+        ),
+        "table_unit": table_unit,
+        "physical_mapping": physical_mapping,
+        "expected_mapping": expected_mapping,
+        "mapping_matches_expected": (
+            None if physical_mapping is None or expected_mapping is None
+            else physical_mapping == expected_mapping
+        ),
+    }
+    parent = os.path.dirname(os.path.abspath(output))
+    os.makedirs(parent, exist_ok=True)
+    with open(output, "a", encoding="utf-8") as stream:
+        stream.write(json.dumps(record, separators=(",", ":")) + "\n")
 _M01_TL_SHARED_SORT_LEVELS = 4
 _M01_TL_SHARED_VERIFY = os.environ.get("SGLANG_TL_SHARED_VERIFY", "0") == "1"
 
@@ -1321,6 +1392,10 @@ class TritonAttnBackend(AttentionBackend):
         self, layer, forward_batch, causal, sinks, score_mod, aux_tensors
     ) -> bool:
         """Whether this call is a plain causal FULL-layer FP16 extend."""
+        if _M01_TL_PREFILL_MICRO_EXTEND_ONLY and not getattr(
+            forward_batch, "_e067_micro_extend_transaction", False
+        ):
+            return False
         if not self._m01_tl_prefill_enabled or self._m01_tl_prefill_disabled:
             return False
         if self.forward_metadata is None or not causal:
@@ -1593,6 +1668,10 @@ class TritonAttnBackend(AttentionBackend):
     def _m01_tl_swa_ready(
         self, layer, forward_batch, causal, sinks, score_mod, aux_tensors
     ) -> bool:
+        if _M01_TL_PREFILL_MICRO_EXTEND_ONLY and not getattr(
+            forward_batch, "_e067_micro_extend_transaction", False
+        ):
+            return False
         if not self._m01_tl_swa_enabled or self._m01_tl_swa_disabled:
             return False
         if self.forward_metadata is None or not causal:
@@ -2935,45 +3014,190 @@ class TritonAttnBackend(AttentionBackend):
         ):
             return o
 
-        if self._m01_tl_prefill_ready(
-            layer, forward_batch, causal, sinks, score_mod, aux_tensors
-        ) and self._m01_tl_prefill_forward(q, layer, forward_batch, o):
-            return o
-
-        if self._m01_tl_swa_ready(
-            layer, forward_batch, causal, sinks, score_mod, aux_tensors
-        ) and self._m01_tl_swa_forward(q, layer, forward_batch, o):
-            return o
-
-        self._forward_extend_kernel(
-            layer,
-            q.view(-1, layer.tp_q_head_num, layer.qk_head_dim),
-            k.contiguous() if self.dllm_attention is None else k,
-            v.contiguous() if self.dllm_attention is None else v,
-            o.view(-1, layer.tp_q_head_num, layer.v_head_dim),
-            self.kv_layers.read(layer.layer_id).key(),
-            self.kv_layers.read(layer.layer_id).value(),
-            self.forward_metadata.qo_indptr,
-            kv_indptr,
-            kv_indices,
-            self.forward_metadata.custom_mask,
-            causal,
-            self.forward_metadata.mask_indptr,
-            self.forward_metadata.max_extend_len,
-            k_descale,
-            v_descale,
-            layer.scaling,
-            logit_cap=logits_soft_cap,
-            sliding_window_size=sliding_window_size,
-            sinks=sinks,
-            window_kv_offsets=window_kv_offsets,
-            xai_temperature_len=layer.xai_temperature_len,
-            page_size=self.page_size,
-            score_mod=score_mod,
-            aux_tensors=aux_tensors,
-            extend_seq_lens_cpu=forward_batch.extend_seq_lens_cpu,
-            bf16_dot=self.draft_bf16_dot,
+        trace_tl = bool(os.environ.get("SGLANG_E067_TL_DISPATCH_FILE")) and getattr(
+            forward_batch, "_e067_micro_extend_transaction", False
         )
+        full_ready = self._m01_tl_prefill_ready(
+            layer, forward_batch, causal, sinks, score_mod, aux_tensors
+        )
+        full_failed = False
+        if full_ready:
+            if trace_tl:
+                torch.cuda.nvtx.range_push(
+                    f"e067.tilelang.full.layer_{layer.layer_id}"
+                )
+            try:
+                full_ran = self._m01_tl_prefill_forward(
+                    q, layer, forward_batch, o
+                )
+            finally:
+                if trace_tl:
+                    torch.cuda.nvtx.range_pop()
+            if full_ran:
+                prefixes = [
+                    int(value)
+                    for value in forward_batch.extend_prefix_lens_cpu[
+                        : forward_batch.batch_size
+                    ]
+                ]
+                extends = [
+                    int(value)
+                    for value in forward_batch.extend_seq_lens_cpu[
+                        : forward_batch.batch_size
+                    ]
+                ]
+                ctx = self._m01_tl_prefill_ctx
+                page_lengths = [
+                    triton.cdiv(prefix + extend, self.page_size)
+                    for prefix, extend in zip(prefixes, extends)
+                ]
+                row_ids = forward_batch.req_pool_indices[: forward_batch.batch_size]
+                page_offsets = torch.arange(
+                    max(page_lengths), dtype=torch.int64, device=row_ids.device
+                ) * self.page_size
+                virtual_tokens = self.req_to_token[
+                    row_ids[:, None], page_offsets[None, :]
+                ]
+                virtual_pages = torch.div(
+                    virtual_tokens, self.page_size, rounding_mode="floor"
+                )
+                space = self.runner_ids.space(IdSpaceKind.FULL)
+                mapping = None if space is None else space.read_mapping()
+                expected_pages = (
+                    virtual_pages
+                    if mapping is None
+                    else mapping[virtual_pages.long()]
+                ).detach().cpu().tolist()
+                expected_pages = [
+                    row[:length]
+                    for row, length in zip(expected_pages, page_lengths)
+                ]
+                _e067_record_tl_dispatch(
+                    forward_batch,
+                    layer,
+                    path="tilelang_full",
+                    table=ctx[4],
+                    table_lengths=page_lengths,
+                    table_unit="physical_full_page_id",
+                    expected_mapping=expected_pages,
+                )
+                return o
+            full_failed = True
+
+        swa_ready = self._m01_tl_swa_ready(
+            layer, forward_batch, causal, sinks, score_mod, aux_tensors
+        )
+        if swa_ready:
+            if trace_tl:
+                torch.cuda.nvtx.range_push(
+                    f"e067.tilelang.swa.layer_{layer.layer_id}"
+                )
+            try:
+                swa_ran = self._m01_tl_swa_forward(
+                    q, layer, forward_batch, o
+                )
+            finally:
+                if trace_tl:
+                    torch.cuda.nvtx.range_pop()
+            if swa_ran:
+                prefixes = [
+                    int(value)
+                    for value in forward_batch.extend_prefix_lens_cpu[
+                        : forward_batch.batch_size
+                    ]
+                ]
+                extends = [
+                    int(value)
+                    for value in forward_batch.extend_seq_lens_cpu[
+                        : forward_batch.batch_size
+                    ]
+                ]
+                window = self._m01_tl_swa_window(layer)
+                lengths = [
+                    min(prefix, window - 1) + extend
+                    for prefix, extend in zip(prefixes, extends)
+                ]
+                ctx = self._m01_tl_swa_ctx[2]
+                rail = self._window_rail_of(layer)
+                rail_ids = rail.kv_indices.detach().cpu().tolist()
+                write_ids = rail.out_cache_loc.detach().cpu().tolist()
+                rail_lens = [min(prefix, window) for prefix in prefixes]
+                rail_base = [0]
+                for length in rail_lens:
+                    rail_base.append(rail_base[-1] + length)
+                query_base = [0]
+                for length in extends:
+                    query_base.append(query_base[-1] + length)
+                expected_slots = []
+                for index, (prefix, extend) in enumerate(zip(prefixes, extends)):
+                    rail_start = prefix - rail_lens[index]
+                    first = max(0, prefix - (window - 1))
+                    skip = first - rail_start
+                    prefix_n = prefix - first
+                    prefix_slots = rail_ids[
+                        rail_base[index] + skip : rail_base[index] + skip + prefix_n
+                    ]
+                    new_slots = write_ids[
+                        query_base[index] : query_base[index] + extend
+                    ]
+                    expected_slots.append(prefix_slots + new_slots)
+                _e067_record_tl_dispatch(
+                    forward_batch,
+                    layer,
+                    path="tilelang_swa",
+                    table=ctx[2],
+                    table_lengths=lengths,
+                    table_unit="physical_swa_token_slot",
+                    expected_mapping=expected_slots,
+                )
+                return o
+
+        if trace_tl:
+            _e067_record_tl_dispatch(
+                forward_batch,
+                layer,
+                path="triton_fallback",
+                reason=(
+                    "full_tl_forward_declined"
+                    if full_failed else "not_tl_eligible"
+                ),
+            )
+            torch.cuda.nvtx.range_push(
+                f"e067.triton_extend_fallback.layer_{layer.layer_id}"
+            )
+        try:
+            self._forward_extend_kernel(
+                layer,
+                q.view(-1, layer.tp_q_head_num, layer.qk_head_dim),
+                k.contiguous() if self.dllm_attention is None else k,
+                v.contiguous() if self.dllm_attention is None else v,
+                o.view(-1, layer.tp_q_head_num, layer.v_head_dim),
+                self.kv_layers.read(layer.layer_id).key(),
+                self.kv_layers.read(layer.layer_id).value(),
+                self.forward_metadata.qo_indptr,
+                kv_indptr,
+                kv_indices,
+                self.forward_metadata.custom_mask,
+                causal,
+                self.forward_metadata.mask_indptr,
+                self.forward_metadata.max_extend_len,
+                k_descale,
+                v_descale,
+                layer.scaling,
+                logit_cap=logits_soft_cap,
+                sliding_window_size=sliding_window_size,
+                sinks=sinks,
+                window_kv_offsets=window_kv_offsets,
+                xai_temperature_len=layer.xai_temperature_len,
+                page_size=self.page_size,
+                score_mod=score_mod,
+                aux_tensors=aux_tensors,
+                extend_seq_lens_cpu=forward_batch.extend_seq_lens_cpu,
+                bf16_dot=self.draft_bf16_dot,
+            )
+        finally:
+            if trace_tl:
+                torch.cuda.nvtx.range_pop()
         return o
 
     def _forward_extend_kernel(self, layer, *args, **kwargs):

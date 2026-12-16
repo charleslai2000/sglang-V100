@@ -671,6 +671,14 @@ class TpModelWorker(BaseTpWorker):
                 "capture_hidden_mode override requires a ScheduleBatch input"
             )
 
+        if batch is not None and getattr(
+            batch, "_e067_micro_extend_transaction", False
+        ):
+            forward_batch._e067_micro_extend_transaction = True
+            forward_batch._e067_micro_extend_forward_id = getattr(
+                batch, "_e067_micro_extend_forward_id", None
+            )
+
         # Deprecated kwarg: pre-planners mark the batch themselves now.
         forward_batch.apply_deprecated_skip_attn_backend_init(skip_attn_backend_init)
 

@@ -1158,6 +1158,17 @@ class SchedulerMicroExtendExecutor:
             forward_batch = ForwardBatch.init_new(
                 batch, model_runner, return_hidden_states_before_norm=False
             )
+            # Optional M01 TileLang selector: ordinary prefill stays on Triton
+            # when SGLANG_TL_PREFILL_MICRO_EXTEND_ONLY=1. This tag only marks
+            # the transaction's native Scheduler -> TPWorker ForwardBatch.
+            forward_batch._e067_micro_extend_transaction = True
+            forward_batch._e067_micro_extend_forward_id = prepared_rows[
+                0
+            ].operation.get("_execution_batch_id")
+            batch._e067_micro_extend_transaction = True
+            batch._e067_micro_extend_forward_id = (
+                forward_batch._e067_micro_extend_forward_id
+            )
             geometry = self._compute_extend_geometry(
                 forward_batch, batch, len(prepared_rows)
             )
