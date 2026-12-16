@@ -1,25 +1,25 @@
 {
-  "candidate_tag": "e067-v1.0-v100-dynamic-c32-t8-w16-rework-diagnosis-candidate",
+  "candidate_tag": "e067-v1.0-v100-dynamic-c32-t8-w16-rework-diagnosis2-candidate",
   "diff_scope": "text source, tests, and reproducibility tools; generated evidence and prior review-diff archives excluded",
   "diffs": [
     {
       "base": "57b8cc9c0f7c84be6536b7215446544ed209b2fc",
       "patch": "rework-57b8-to-final-candidate-src.patch",
       "stat": "rework-57b8-to-final-candidate-src.stat",
-      "patch_sha256": "32ee9a2afbf35c828d7e5a1a8b97e07a450bbba37988c0587099517215e2bc92",
-      "stat_sha256": "4286863b691f71555a4d568af20d2558741ff0246ed043e7c168335e0f25161a",
+      "patch_sha256": "479092b673a269cd4f9741006ee7cf680b897a9cd8a4aca841ab8647e630004e",
+      "stat_sha256": "70f4b7e18f000ff8a2106c2de6f43cf0fba4d9bb72ace7bee4ef65ed319bbe24",
       "files_changed": 18,
-      "insertions": 2305,
+      "insertions": 2323,
       "deletions": 12
     },
     {
       "base": "9fd30e577b8eb518fd882f3f605df5dffc056eb4",
       "patch": "rework-9fd30e-to-final-candidate-src.patch",
       "stat": "rework-9fd30e-to-final-candidate-src.stat",
-      "patch_sha256": "0130d719991821599a5fbb1229d12e41959a36f89c25f4bc75b31eb9c3d2bd29",
-      "stat_sha256": "d57386b10dc6e59084eab8128ed805c046beb7467aaf93edb5623f35942bb52c",
+      "patch_sha256": "f8da4409016a8fbbb285f8da04b79b38ca202cacd12c266cea1aa8c9ab722690",
+      "stat_sha256": "c726308359a68953a699b40db59c4e8fdae7c8b1f8a86335fedf4a614ab71b9e",
       "files_changed": 43,
-      "insertions": 4872,
+      "insertions": 4890,
       "deletions": 116
     }
   ],

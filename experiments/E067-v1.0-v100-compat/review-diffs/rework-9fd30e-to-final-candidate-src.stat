@@ -1,10 +1,10 @@
  experiments/E067-v1.0-v100-compat/environment.md   |  25 +
  experiments/E067-v1.0-v100-compat/results.md       |  35 ++
- .../E067-v1.0-v100-compat/rework-2026-12-16.md     |  39 ++
+ .../E067-v1.0-v100-compat/rework-2026-12-16.md     |  41 ++
  .../e067_logprob_diagnostic.py                     | 383 ++++++++++++++
  .../tools/batch_forward_observer/sitecustomize.py  |  34 +-
  .../E067-v1.0-v100-compat/tools/e067_analyze_ab.py | 222 ++++++++
- .../e067_analyze_controlled_sequence_replay.py     | 135 +++++
+ .../e067_analyze_controlled_sequence_replay.py     | 151 ++++++
  .../tools/e067_analyze_sequence_layers.py          | 213 ++++++++
  .../tools/e067_controlled_abort_smoke.py           |  80 +++
  .../tools/e067_controlled_ready_abort_smoke.py     | 186 +++++++
@@ -41,4 +41,4 @@
  .../unit/managers/test_scheduler_on_idle_load.py   |  30 ++
  .../unit/mem_cache/test_mamba_capacity.py          |  29 +-
  .../test_transaction_row_capacity_wiring.py        |  15 +-
- 43 files changed, 4872 insertions(+), 116 deletions(-)
+ 43 files changed, 4890 insertions(+), 116 deletions(-)
