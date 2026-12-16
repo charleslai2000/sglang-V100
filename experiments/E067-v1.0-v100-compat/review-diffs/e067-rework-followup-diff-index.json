@@ -1,0 +1,35 @@
+{
+  "candidate_source_commit": "3eda533aab6e09e7ed7dfbf3725ef4b434d68391",
+  "diffs": {
+    "57b8-to-followup": {
+      "base": "57b8cc9c0f7c84be6536b7215446544ed209b2fc",
+      "candidate_source_commit": "3eda533aab6e09e7ed7dfbf3725ef4b434d68391",
+      "patch": "e067-57b8-to-followup.patch",
+      "patch_bytes": 159757,
+      "patch_sha256": "b555a49f2c34b15c55dd63cd24d399b5b7c1e1a4e623189713a8fb8b9408ec42",
+      "stat": "e067-57b8-to-followup.stat",
+      "stat_sha256": "9587987867c910c2e898c6028f2930fa289d980fe01b58e7f73c9198cc3fb157",
+      "summary": " 19 files changed, 2762 insertions(+), 12 deletions(-)",
+      "exclusions": [
+        "generated evidence",
+        "review-diff snapshots",
+        "model/binary tensors and archives"
+      ]
+    },
+    "9fd30e-to-followup": {
+      "base": "9fd30e577b8eb518fd882f3f605df5dffc056eb4",
+      "candidate_source_commit": "3eda533aab6e09e7ed7dfbf3725ef4b434d68391",
+      "patch": "e067-9fd30e-to-followup.patch",
+      "patch_bytes": 314386,
+      "patch_sha256": "9db5a0828c067b60960aee16f593eb7216c88080690bf69f99d9446e568d9b9a",
+      "stat": "e067-9fd30e-to-followup.stat",
+      "stat_sha256": "f5a4138f8fa64720988a381fb591e82cff72ceea5265a83f6db20f845bce9169",
+      "summary": " 44 files changed, 5329 insertions(+), 116 deletions(-)",
+      "exclusions": [
+        "generated evidence",
+        "review-diff snapshots",
+        "model/binary tensors and archives"
+      ]
+    }
+  }
+}
