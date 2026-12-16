@@ -61,3 +61,9 @@ The original architectural counterexample and corrected real run remain preserve
 - Analyzer: `experiments/M01-v100-v100-compat/tools/run_isolated.sh experiments/E067-v1.0-v100-compat/tools/e067_analyze_formal_decode_states.py <run-directory>`.
 - Machine-readable state/layer comparison: `sequence-score-consumer/20261216T082909Z-sequence-score-d73d0fdf/formal-decode-state-diagnosis.json` in the archive.
 - Original transaction record and server log are included in the archive and referenced by its embedded `evidence-index.json`.
+
+## Regression checks
+
+- `test_micro_extend_dynamic_batching.py`: **12 passed**.
+- `test_scheduler_on_idle_load.py`: **5 passed, 3 subtests passed**. The isolated E067 environment does not contain the optional Hugging Face `datasets` package used only by broad test utility imports, so the test process injected an in-memory `datasets` placeholder that raises if any dataset is accessed. No environment package was installed or modified.
+- The W16 regression evidence records 21/21 operations at exactly 16 Decode Steps after the fix; the architectural counterexample artifact remains intact.

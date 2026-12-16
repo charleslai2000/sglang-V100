@@ -10,8 +10,8 @@
     },
     "sequence_score_report": {
       "path": "e067-sequence-score-prefill-outproj-2026-12-16.md",
-      "bytes": 6181,
-      "sha256": "55bca2ed336179dbacc4eb2ce511123294bce72b5470dcbf0e23be71a513395b"
+      "bytes": 6774,
+      "sha256": "bcf06427dbf5ecbe68f1f1b7ebe42d6915c139ca80530c45c52a0e937ff4901f"
     },
     "w16_before": {
       "path": "w16-capacity/20261216T063155Z-w16-044f0acf/w16-before.json",
