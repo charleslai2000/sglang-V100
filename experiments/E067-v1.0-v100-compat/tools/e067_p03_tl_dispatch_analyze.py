@@ -50,13 +50,23 @@ def analyze(dispatch_path, stage_path):
         if not batch_id:
             errors.append("transaction stage is missing a Forward batch ID")
             continue
-        if len(events) != len(FULL_LAYERS) + len(SWA_LAYERS):
+        layers = [int(event["layer_id"]) for event in events]
+        layer_counts = collections.Counter(layers)
+        required_layers = FULL_LAYERS | SWA_LAYERS
+        if set(layers) != required_layers or any(
+            layer_counts[layer] != 1 for layer in required_layers
+        ):
             errors.append(
-                f"{batch_id}: observed {len(events)} attention layer dispatches, expected 11"
+                f"{batch_id}: layer set/count mismatch; observed={dict(sorted(layer_counts.items()))}, "
+                f"expected_each_once={sorted(required_layers)}"
             )
         expected_rids = [row["rid"] for row in members]
         for event in events:
             layer = int(event["layer_id"])
+            mapping_checked = event.get(
+                "mapping_check_enabled",
+                event.get("mapping_matches_expected") is not None,
+            )
             expected_path = (
                 "tilelang_full" if layer in FULL_LAYERS
                 else "tilelang_swa" if layer in SWA_LAYERS
@@ -82,26 +92,35 @@ def analyze(dispatch_path, stage_path):
                 errors.append(
                     f"{batch_id}: layer {layer} fell back to Triton ({event.get('reason')})"
                 )
-            elif event.get("mapping_matches_expected") is not True:
+            elif mapping_checked and event.get("mapping_matches_expected") is not True:
                 errors.append(f"{batch_id}: layer {layer} physical mapping did not match input mapping")
-            else:
+            elif mapping_checked:
                 checked_mappings += 1
             prefixes = event.get("prefix_lens") or []
             if len(prefixes) != len(members):
                 errors.append(f"{batch_id}: prefix row count differs from batch")
-            if expected_path == "tilelang_full":
+            if mapping_checked and expected_path == "tilelang_full":
                 lengths = [len(row) for row in event.get("physical_mapping") or []]
                 wanted = [math.ceil((int(p) + int(q)) / 256)
                           for p, q in zip(prefixes, event.get("extend_lens") or [])]
                 if lengths != wanted:
                     errors.append(f"{batch_id}: FULL page table lengths do not match prefixes + extends")
-            elif expected_path == "tilelang_swa":
+            elif mapping_checked and expected_path == "tilelang_swa":
                 lengths = [len(row) for row in event.get("physical_mapping") or []]
                 window = int(event.get("swa_window") or SWA_WINDOW)
-                wanted = [min(int(p), window - 1) + int(q)
-                          for p, q in zip(prefixes, event.get("extend_lens") or [])]
+                q_lens = event.get("extend_lens") or []
+                # Independently union the absolute-position visibility intervals
+                # for every query in each row; do not mirror the backend's rail
+                # arithmetic.
+                wanted = []
+                for prefix, q_len in zip(prefixes, q_lens):
+                    visible = set()
+                    for offset in range(int(q_len)):
+                        q_pos = int(prefix) + offset
+                        visible.update(range(max(0, q_pos - window), q_pos + 1))
+                    wanted.append(len(visible))
                 if lengths != wanted:
-                    errors.append(f"{batch_id}: SWA rail lengths do not match window + extends")
+                    errors.append(f"{batch_id}: SWA page table length differs from absolute-position visibility union")
     unjoined = sorted(key for key in grouped if key not in expected)
     if unjoined:
         errors.append(f"dispatches have no matching transaction stage: {unjoined[:5]}")

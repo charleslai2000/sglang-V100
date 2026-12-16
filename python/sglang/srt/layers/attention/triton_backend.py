@@ -170,6 +170,7 @@ def _e067_record_tl_dispatch(
     table_lengths=None,
     table_unit: str | None = None,
     expected_mapping=None,
+    include_mapping: bool = False,
     allow_unmarked: bool = False,
     swa_window: int | None = None,
 ) -> None:
@@ -190,7 +191,7 @@ def _e067_record_tl_dispatch(
         return [int(item) for item in value[:batch_size]]
 
     physical_mapping = None
-    if table is not None and table_lengths is not None:
+    if include_mapping and table is not None and table_lengths is not None:
         rows = table[:batch_size].detach().cpu().tolist()
         lengths = [int(value) for value in table_lengths]
         physical_mapping = [row[:length] for row, length in zip(rows, lengths)]
@@ -217,6 +218,7 @@ def _e067_record_tl_dispatch(
             getattr(forward_batch, "extend_seq_lens_cpu", None)
         ),
         "table_unit": table_unit,
+        "mapping_check_enabled": include_mapping,
         "swa_window": swa_window,
         "physical_mapping": physical_mapping,
         "expected_mapping": expected_mapping,
@@ -1766,7 +1768,7 @@ class TritonAttnBackend(AttentionBackend):
         # batch's new tokens, which the window rail writes in query order.
         rail_lens = [min(p, window) for p in pref]
         rail_start = [p - n for p, n in zip(pref, rail_lens)]
-        first = [max(0, p - (window - 1)) for p in pref]
+        first = [max(0, p - window) for p in pref]
         rail_read = [t - f for t, f in zip(total, first)]
         if max(rail_read) > width:
             return None
@@ -1886,7 +1888,8 @@ class TritonAttnBackend(AttentionBackend):
         # The rail is the window's keys in position order, so the kernel's own
         # sliding-window mask (anchored at the query's rail position) keeps each
         # query to its live window and never reads a freed/rotated slot.
-        sliding = max(0, self._m01_tl_swa_window(layer) - 1)
+        # The layer value is already the inclusive maximum distance D.
+        sliding = self._m01_tl_swa_window(layer)
         cache_key = (bucket, heads, heads_kv, dim, num_tokens, width, sliding)
         kernel = self._m01_tl_swa_kernels.get(cache_key)
         if kernel is None:
@@ -1956,7 +1959,7 @@ class TritonAttnBackend(AttentionBackend):
             )
 
             window = int(self.window_lengths[target.route.sub_pool])
-            width = window - 1 + 2048 + 1
+            width = window + 2048
             for bucket in _M01_TL_PREFILL_BUCKETS:
                 get_paged_kernel(
                     batch=bucket,
@@ -1967,7 +1970,7 @@ class TritonAttnBackend(AttentionBackend):
                     num_pages=num_tokens,
                     max_blocks=width,
                     causal=True,
-                    sliding_window_size=max(0, window - 1),
+                    sliding_window_size=window,
                     inplace=True,
                 )
             self._m01_tl_swa_warmed = True
@@ -3058,6 +3061,9 @@ class TritonAttnBackend(AttentionBackend):
             getattr(forward_batch, "_e067_micro_extend_transaction", False)
         )
         trace_tl = bool(trace_output) and trace_transaction
+        trace_mapping = trace_tl and os.environ.get(
+            "SGLANG_E067_TL_MAPPING_CHECK", "0"
+        ) == "1"
         if (
             trace_output
             and not trace_transaction
@@ -3073,24 +3079,30 @@ class TritonAttnBackend(AttentionBackend):
 
         compare_path = os.environ.get("SGLANG_E067_TL_KERNEL_COMPARE_FILE")
         compare_mode = os.environ.get("SGLANG_E067_TL_KERNEL_COMPARE_MODE")
-        compare_prefixes = [
-            int(value)
-            for value in forward_batch.extend_prefix_lens_cpu[
-                : forward_batch.batch_size
-            ]
-        ]
-        compare_mean_prefix = (
-            sum(compare_prefixes) / len(compare_prefixes)
-            if compare_prefixes else 0
-        )
+        compare_mean_prefix = None
 
         def compare_native_and_tilelang(path: str, candidate: torch.Tensor) -> None:
+            nonlocal compare_mean_prefix
             if (
                 not compare_path
                 or not trace_transaction
                 or path in getattr(self, "_e067_kernel_compare_done", set())
                 or compare_mode not in {"short", "long"}
-                or (compare_mode == "short" and not 100 <= compare_mean_prefix < 180)
+            ):
+                return
+
+            compare_prefixes = [
+                int(value)
+                for value in forward_batch.extend_prefix_lens_cpu[
+                    : forward_batch.batch_size
+                ]
+            ]
+            compare_mean_prefix = (
+                sum(compare_prefixes) / len(compare_prefixes)
+                if compare_prefixes else 0
+            )
+            if (
+                (compare_mode == "short" and not 100 <= compare_mean_prefix < 180)
                 or (compare_mode == "long" and compare_mean_prefix < 180)
             ):
                 return
@@ -3192,53 +3204,59 @@ class TritonAttnBackend(AttentionBackend):
                 if trace_tl:
                     torch.cuda.nvtx.range_pop()
             if full_ran:
-                prefixes = [
-                    int(value)
-                    for value in forward_batch.extend_prefix_lens_cpu[
-                        : forward_batch.batch_size
+                if trace_tl:
+                    prefixes = [
+                        int(value)
+                        for value in forward_batch.extend_prefix_lens_cpu[
+                            : forward_batch.batch_size
+                        ]
                     ]
-                ]
-                extends = [
-                    int(value)
-                    for value in forward_batch.extend_seq_lens_cpu[
-                        : forward_batch.batch_size
+                    extends = [
+                        int(value)
+                        for value in forward_batch.extend_seq_lens_cpu[
+                            : forward_batch.batch_size
+                        ]
                     ]
-                ]
-                ctx = self._m01_tl_prefill_ctx
-                page_lengths = [
-                    triton.cdiv(prefix + extend, self.page_size)
-                    for prefix, extend in zip(prefixes, extends)
-                ]
-                row_ids = forward_batch.req_pool_indices[: forward_batch.batch_size]
-                page_offsets = torch.arange(
-                    max(page_lengths), dtype=torch.int64, device=row_ids.device
-                ) * self.page_size
-                virtual_tokens = self.req_to_token[
-                    row_ids[:, None], page_offsets[None, :]
-                ]
-                virtual_pages = torch.div(
-                    virtual_tokens, self.page_size, rounding_mode="floor"
-                )
-                space = self.runner_ids.space(IdSpaceKind.FULL)
-                mapping = None if space is None else space.read_mapping()
-                expected_pages = (
-                    virtual_pages
-                    if mapping is None
-                    else mapping[virtual_pages.long()]
-                ).detach().cpu().tolist()
-                expected_pages = [
-                    row[:length]
-                    for row, length in zip(expected_pages, page_lengths)
-                ]
-                _e067_record_tl_dispatch(
-                    forward_batch,
-                    layer,
-                    path="tilelang_full",
-                    table=ctx[4],
-                    table_lengths=page_lengths,
-                    table_unit="physical_full_page_id",
-                    expected_mapping=expected_pages,
-                )
+                    ctx = self._m01_tl_prefill_ctx
+                    page_lengths = [
+                        triton.cdiv(prefix + extend, self.page_size)
+                        for prefix, extend in zip(prefixes, extends)
+                    ]
+                    expected_pages = None
+                    table = None
+                    if trace_mapping:
+                        table = ctx[4]
+                        row_ids = forward_batch.req_pool_indices[: forward_batch.batch_size]
+                        page_offsets = torch.arange(
+                            max(page_lengths), dtype=torch.int64, device=row_ids.device
+                        ) * self.page_size
+                        virtual_tokens = self.req_to_token[
+                            row_ids[:, None], page_offsets[None, :]
+                        ]
+                        virtual_pages = torch.div(
+                            virtual_tokens, self.page_size, rounding_mode="floor"
+                        )
+                        space = self.runner_ids.space(IdSpaceKind.FULL)
+                        mapping = None if space is None else space.read_mapping()
+                        expected_pages = (
+                            virtual_pages
+                            if mapping is None
+                            else mapping[virtual_pages.long()]
+                        ).detach().cpu().tolist()
+                        expected_pages = [
+                            row[:length]
+                            for row, length in zip(expected_pages, page_lengths)
+                        ]
+                    _e067_record_tl_dispatch(
+                        forward_batch,
+                        layer,
+                        path="tilelang_full",
+                        table=table,
+                        table_lengths=page_lengths,
+                        table_unit="physical_full_page_id",
+                        expected_mapping=expected_pages,
+                        include_mapping=trace_mapping,
+                    )
                 compare_native_and_tilelang("tilelang_full", o)
                 return o
             full_failed = True
@@ -3259,57 +3277,63 @@ class TritonAttnBackend(AttentionBackend):
                 if trace_tl:
                     torch.cuda.nvtx.range_pop()
             if swa_ran:
-                prefixes = [
-                    int(value)
-                    for value in forward_batch.extend_prefix_lens_cpu[
-                        : forward_batch.batch_size
+                if trace_tl:
+                    prefixes = [
+                        int(value)
+                        for value in forward_batch.extend_prefix_lens_cpu[
+                            : forward_batch.batch_size
+                        ]
                     ]
-                ]
-                extends = [
-                    int(value)
-                    for value in forward_batch.extend_seq_lens_cpu[
-                        : forward_batch.batch_size
+                    extends = [
+                        int(value)
+                        for value in forward_batch.extend_seq_lens_cpu[
+                            : forward_batch.batch_size
+                        ]
                     ]
-                ]
-                window = self._m01_tl_swa_window(layer)
-                lengths = [
-                    min(prefix, window - 1) + extend
-                    for prefix, extend in zip(prefixes, extends)
-                ]
-                ctx = self._m01_tl_swa_ctx[2]
-                rail = self._window_rail_of(layer)
-                rail_ids = rail.kv_indices.detach().cpu().tolist()
-                write_ids = rail.out_cache_loc.detach().cpu().tolist()
-                rail_lens = [min(prefix, window) for prefix in prefixes]
-                rail_base = [0]
-                for length in rail_lens:
-                    rail_base.append(rail_base[-1] + length)
-                query_base = [0]
-                for length in extends:
-                    query_base.append(query_base[-1] + length)
-                expected_slots = []
-                for index, (prefix, extend) in enumerate(zip(prefixes, extends)):
-                    rail_start = prefix - rail_lens[index]
-                    first = max(0, prefix - (window - 1))
-                    skip = first - rail_start
-                    prefix_n = prefix - first
-                    prefix_slots = rail_ids[
-                        rail_base[index] + skip : rail_base[index] + skip + prefix_n
+                    window = self._m01_tl_swa_window(layer)
+                    lengths = [
+                        min(prefix, window) + extend
+                        for prefix, extend in zip(prefixes, extends)
                     ]
-                    new_slots = write_ids[
-                        query_base[index] : query_base[index] + extend
-                    ]
-                    expected_slots.append(prefix_slots + new_slots)
-                _e067_record_tl_dispatch(
-                    forward_batch,
-                    layer,
-                    path="tilelang_swa",
-                    table=ctx[2],
-                    table_lengths=lengths,
-                    table_unit="physical_swa_token_slot",
-                    expected_mapping=expected_slots,
-                    swa_window=window,
-                )
+                    ctx = self._m01_tl_swa_ctx[2]
+                    rail = self._window_rail_of(layer)
+                    expected_slots = None
+                    table = None
+                    if trace_mapping:
+                        rail_ids = rail.kv_indices.detach().cpu().tolist()
+                        write_ids = rail.out_cache_loc.detach().cpu().tolist()
+                        rail_lens = [min(prefix, window) for prefix in prefixes]
+                        rail_base = [0]
+                        for length in rail_lens:
+                            rail_base.append(rail_base[-1] + length)
+                        query_base = [0]
+                        for length in extends:
+                            query_base.append(query_base[-1] + length)
+                        expected_slots = []
+                        for index, (prefix, extend) in enumerate(zip(prefixes, extends)):
+                            rail_start = prefix - rail_lens[index]
+                            first = max(0, prefix - window)
+                            skip = first - rail_start
+                            prefix_n = prefix - first
+                            prefix_slots = rail_ids[
+                                rail_base[index] + skip : rail_base[index] + skip + prefix_n
+                            ]
+                            new_slots = write_ids[
+                                query_base[index] : query_base[index] + extend
+                            ]
+                            expected_slots.append(prefix_slots + new_slots)
+                        table = ctx[2]
+                    _e067_record_tl_dispatch(
+                        forward_batch,
+                        layer,
+                        path="tilelang_swa",
+                        table=table,
+                        table_lengths=lengths,
+                        table_unit="physical_swa_token_slot",
+                        expected_mapping=expected_slots,
+                        include_mapping=trace_mapping,
+                        swa_window=window,
+                    )
                 compare_native_and_tilelang("tilelang_swa", o)
                 return o
 

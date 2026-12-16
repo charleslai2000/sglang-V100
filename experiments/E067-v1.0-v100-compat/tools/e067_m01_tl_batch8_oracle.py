@@ -27,9 +27,10 @@ HEADS = 16
 KV_HEADS = 4
 DIM = 128
 WINDOW = 256
+MAX_DISTANCE = WINDOW - 1
 
 
-def _reference(q, k_by_row, v_by_row, *, prefixes, causal=True, window=None):
+def _reference(q, k_by_row, v_by_row, *, prefixes, causal=True, max_distance=None):
     rows = []
     groups = HEADS // KV_HEADS
     for row, prefix in enumerate(prefixes):
@@ -42,8 +43,10 @@ def _reference(q, k_by_row, v_by_row, *, prefixes, causal=True, window=None):
         allowed = torch.ones_like(scores, dtype=torch.bool)
         if causal:
             allowed &= k_pos[None, :] <= q_pos[:, None]
-        if window is not None:
-            allowed &= k_pos[None, :] >= q_pos[:, None] - (window - 1)
+        if max_distance is not None:
+            # Independent absolute-position contract: each query at q sees
+            # keys in [max(0, q-D), q].
+            allowed &= k_pos[None, :] >= q_pos[:, None] - max_distance
         scores = scores.masked_fill(~allowed, float("-inf"))
         rows.append(torch.einsum("hqk,khd->qhd", scores.softmax(-1), v))
     return torch.cat(rows).to(torch.float16)
@@ -110,7 +113,7 @@ def run_full(prefixes, seed):
 def run_swa(prefixes, seed):
     torch.manual_seed(seed)
     device = "cuda"
-    rail_prefixes = [min(p, WINDOW - 1) for p in prefixes]
+    rail_prefixes = [min(p, MAX_DISTANCE) for p in prefixes]
     rail_lens = [p + Q_LEN for p in rail_prefixes]
     max_blocks = max(rail_lens)
     pool_tokens = sum(rail_lens) * 2 + 32
@@ -134,13 +137,16 @@ def run_swa(prefixes, seed):
     kernel = get_paged_kernel(
         batch=BATCH, heads=HEADS, heads_kv=KV_HEADS, dim=DIM,
         block_size=1, num_pages=pool_tokens, max_blocks=max_blocks,
-        causal=True, sliding_window_size=WINDOW - 1, inplace=True,
+        causal=True, sliding_window_size=MAX_DISTANCE, inplace=True,
     )
     kernel(q.view(-1, HEADS, DIM), k_pool.view(pool_tokens, 1, KV_HEADS, DIM),
            v_pool.view(pool_tokens, 1, KV_HEADS, DIM), tables, seq_dev, qsl,
            pref_dev, Q_LEN, 1.0 / math.sqrt(DIM), out.view(-1, HEADS, DIM))
     torch.cuda.synchronize()
-    ref = _reference(q, k_by_row, v_by_row, prefixes=rail_prefixes, window=WINDOW)
+    ref = _reference(
+        q, k_by_row, v_by_row, prefixes=rail_prefixes,
+        max_distance=MAX_DISTANCE,
+    )
     diff = (out.view(-1, HEADS, DIM).float() - ref.float()).abs()
     return {
         "kind": "SWA",
@@ -181,6 +187,7 @@ def main():
         "q_len_per_row": Q_LEN,
         "page_size": PAGE,
         "swa_window": WINDOW,
+        "swa_max_distance": MAX_DISTANCE,
         "threshold": args.threshold,
         "passed": passed,
         "cases": cases,
