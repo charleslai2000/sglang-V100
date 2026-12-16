@@ -1,0 +1,12 @@
+{
+  "run_id": "20261216T181621Z-af05ea919e",
+  "purpose": "one frozen-plan C1 batch-8 CUDA profile path diagnostic; not a throughput result",
+  "client_jobs": 32,
+  "client_workers": 32,
+  "plan": "plans-r0.json",
+  "stage_capture_api_confirmed": true,
+  "profiled_forward": "service-C1/profiled-forward.json",
+  "nsys_report": "service-C1/server-profile.nsys-rep",
+  "nsys_report_status": "missing",
+  "outcome": "C1 requests completed, but no Nsight report was flushed during service shutdown; retained as an unsuccessful Nsight capture attempt"
+}

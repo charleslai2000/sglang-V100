@@ -1,0 +1,28 @@
+{
+  "experiment_id": "20261216T181621Z-af05ea919e",
+  "source_commit": "ff986b48e439c9a4581379cc56c7a1618451e736",
+  "model": "/var/tmp/lfm3",
+  "dtype": "float16",
+  "C": 32,
+  "T": 8,
+  "max_transaction_batch": 8,
+  "max_wait_decode_steps": 16,
+  "page_size": 256,
+  "non_overlap": true,
+  "radix": false,
+  "speculation": false,
+  "hold_pending_ms": 0,
+  "tokens_per_request": 256,
+  "plan_files": [
+    "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/dynamic-ab-c32-t8-2026-12-15/plans-r0.json",
+    "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/dynamic-ab-c32-t8-2026-12-15/plans-r1.json",
+    "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/dynamic-ab-c32-t8-2026-12-15/plans-r2.json"
+  ],
+  "client_workers": 32,
+  "client_jobs_per_condition": 32,
+  "client_queue_jobs_initial": 0,
+  "measurement": "first SDK request start through final response; imports/startup/writes excluded",
+  "interpretation": "sustained offered workload; not comparable as an optimization delta to P01's 32-request finite batch",
+  "conditions": {},
+  "profile_only_diagnostic": true
+}

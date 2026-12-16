@@ -1,0 +1,142 @@
+{
+  "experiment_id": "20261216T175700Z-6999d2aa63",
+  "source_commit": "214d9c3a50697e1f5e6243222dc3edbde4bad48f",
+  "conditions": {
+    "A": {
+      "condition": "A",
+      "client_workers": 32,
+      "client_queue_jobs_initial": 64,
+      "job_count": 96,
+      "output_tokens": 24576,
+      "client_window_seconds": 35.816484360955656,
+      "effective_output_tps": 686.1644976744519,
+      "request_latency_seconds": {
+        "p50": 11.612907154485583,
+        "p95": 12.652104569016956,
+        "max": 12.663331367075443
+      },
+      "native_decode": {
+        "sampled_rows": 19,
+        "stable_sampled_rows": 11,
+        "max_logged_server_queue": 0,
+        "stable_running_requests_mean": 32.0,
+        "stable_server_gen_tps_median": 721.1,
+        "stable_server_queue_mean": 0.0,
+        "stable_cuda_graph_hit_rate": 0.0,
+        "sampling_limit": "native Decode log interval is sampled; these rows are not a complete per-Forward trace"
+      },
+      "plan_digest_count": 96,
+      "planned_operations": 0,
+      "transaction_forwards": 0
+    },
+    "C1": {
+      "condition": "C1",
+      "client_workers": 32,
+      "client_queue_jobs_initial": 64,
+      "job_count": 96,
+      "output_tokens": 24576,
+      "client_window_seconds": 53.734420911059715,
+      "effective_output_tps": 457.3604699430514,
+      "request_latency_seconds": {
+        "p50": 17.457184680970386,
+        "p95": 19.44350678799674,
+        "max": 20.055591699900106
+      },
+      "native_decode": {
+        "sampled_rows": 23,
+        "stable_sampled_rows": 15,
+        "max_logged_server_queue": 0,
+        "stable_running_requests_mean": 28.066666666666666,
+        "stable_server_gen_tps_median": 478.92,
+        "stable_server_queue_mean": 0.0,
+        "stable_cuda_graph_hit_rate": 0.0,
+        "sampling_limit": "native Decode log interval is sampled; these rows are not a complete per-Forward trace"
+      },
+      "plan_digest_count": 96,
+      "planned_operations": 795,
+      "observed_operations": 795,
+      "transaction_forwards": 101,
+      "actual_batch_size_distribution_by_forward": {
+        "2": 2,
+        "7": 1,
+        "8": 98
+      },
+      "dispatch_reason_by_forward": {
+        "full": 98,
+        "idle": 1,
+        "timeout": 2
+      },
+      "ready_wait_decode_steps_sum_by_operation": 3206,
+      "ready_wait_decode_steps_mean": 4.032704402515724,
+      "ready_wait_decode_steps_max": 16,
+      "ready_to_dispatch_ms_per_operation": {
+        "sum_is_latency_across_operations_not_scheduler_wall": 155434.20264602173,
+        "mean": 195.5147203094613,
+        "p50": 168.53217501193285,
+        "p95": 537.2905900003389
+      },
+      "operation_ready_to_cleanup_ms": {
+        "p50": 263.70294799562544,
+        "p95": 651.1444649659097,
+        "max": 1178.5171749070287
+      },
+      "unique_forward_phase_wall_seconds_summed_once": {
+        "dispatch_to_forward_start": 1.0783468034351245,
+        "forward_start_to_complete": 8.152961085084826,
+        "forward_complete_to_last_cleanup": 2.266853694105521
+      },
+      "same_time_resource_snapshots": {
+        "count": 68,
+        "formal_requests_min_max": [
+          32,
+          32
+        ],
+        "running_decode_min_max": [
+          23,
+          24
+        ],
+        "paused_min_max": [
+          8,
+          9
+        ],
+        "transaction_slots_in_use_min_max": [
+          8,
+          8
+        ],
+        "temporary_req_rows_in_use_min_max": [
+          8,
+          8
+        ],
+        "req_pool_available_rows_min_max": [
+          0,
+          0
+        ],
+        "req_pool_logical_and_allocator_rows": [
+          32,
+          41
+        ],
+        "mamba_active_and_capacity_min_max": [
+          40,
+          40,
+          64
+        ],
+        "swa_kv_available_tokens_min_max": [
+          19968,
+          22784
+        ],
+        "full_kv_available_tokens_min_max": [
+          755456,
+          758272
+        ]
+      }
+    }
+  },
+  "paired_request_plan_identity_match": true,
+  "decode_forward_count": "UNKNOWN: native logs and step_time_dict are sampled, not a complete per-Forward trace",
+  "admission": {
+    "client_workers": 32,
+    "client_jobs_queued_initially": 64,
+    "server_waiting_queue_observed_max": 0,
+    "interpretation": "32 in-flight SDK calls occupy the client workers, including paused requests; the other 64 jobs remain client-side. ReqPool snapshots show no row available for any new formal admission while C32 is resident."
+  }
+}
