@@ -164,6 +164,7 @@ def main():
 
         capture_req_mamba_state(runner, req)
         controlled_state_injected = False
+        injection_checks = None
         if any((args.inject_batch_kv, args.inject_batch_mamba, args.inject_identity)):
             if not all((args.inject_batch_kv, args.inject_batch_mamba, args.inject_identity)):
                 raise ValueError("controlled state injection requires all three snapshot files")
@@ -172,6 +173,7 @@ def main():
             mapping = next(row for row in identity["kv_prefix_mapping_by_rid"] if row["rid"] == rid)
             kv_tensors = torch.load(args.inject_batch_kv, map_location="cpu", weights_only=False)
             kv_pool = allocator.get_kvcache()
+            kv_readback_equal = True
             kv_locs = torch.as_tensor(
                 mapping["source_prefix_cache_indices"], dtype=torch.int64, device=runner.device
             )
@@ -189,6 +191,9 @@ def main():
                     if int(layer) in swa_layers else kv_locs
                 )
                 target.index_copy_(0, target_locs, source.to(device=runner.device, dtype=target.dtype))
+                kv_readback_equal = kv_readback_equal and torch.equal(
+                    target.index_select(0, target_locs), source.to(device=runner.device, dtype=target.dtype)
+                )
             trace_path = Path(args.inject_identity).with_name("mamba-state-copy.jsonl")
             state_trace = [
                 json.loads(line) for line in trace_path.read_text().splitlines()
@@ -208,10 +213,30 @@ def main():
                 cache.conv[int(layer)][:, physical] = values[:, source_index:source_index + 1].to(
                     device=runner.device, dtype=cache.conv[int(layer)].dtype
                 )
+            conv_readback_equal = all(
+                torch.equal(
+                    cache.conv[int(layer)][:, physical],
+                    values[:, source_index:source_index + 1].to(device=runner.device, dtype=cache.conv[int(layer)].dtype),
+                )
+                for layer, values in mamba_tensors["source_conv"].items()
+            )
             cache.temporal[:, physical] = mamba_tensors["source_temporal"][:, source_index:source_index + 1].to(
                 device=runner.device, dtype=cache.temporal.dtype
             )
             torch.cuda.synchronize(runner.device)
+            temporal_readback_equal = torch.equal(
+                cache.temporal[:, physical],
+                mamba_tensors["source_temporal"][:, source_index:source_index + 1].to(
+                    device=runner.device, dtype=cache.temporal.dtype
+                ),
+            )
+            injection_checks = {
+                "kv_readback_equal": bool(kv_readback_equal),
+                "mamba_conv_readback_equal": bool(conv_readback_equal),
+                "mamba_temporal_readback_equal": bool(temporal_readback_equal),
+            }
+            if not all(injection_checks.values()):
+                raise RuntimeError(f"controlled state injection verification failed: {injection_checks}")
             controlled_state_injected = True
         req.origin_input_ids = array("q", full)
         req.origin_input_ids_unpadded = array("q", full)
@@ -289,6 +314,7 @@ def main():
             "max_sequence_delta": max(sequence_deltas, default=0.0),
             "sequence_score_pass": sequence_pass,
             "controlled_batch_state_injected": controlled_state_injected,
+            "controlled_state_injection_checks": injection_checks,
             "logprob_tensor_diagnostic": os.environ.get(
                 "E067_CAPTURE_LOGPROB_TENSORS_FILE"
             ),
