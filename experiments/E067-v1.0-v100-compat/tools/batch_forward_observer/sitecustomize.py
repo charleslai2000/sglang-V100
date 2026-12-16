@@ -288,6 +288,10 @@ if _ARM and _OUT and _TARGETS:
         install_layer_diagnostic(self)
         if self.supports_forward_observer():
             self.forward_observer = _BatchForwardObserver(self)
+        if os.environ.get("E067_D2_TRACE_FILE"):
+            from e067_decode_trace import install_decode_trace
+
+            install_decode_trace(self)
 
     ModelRunner.__init__ = _init_with_batch_observer
 

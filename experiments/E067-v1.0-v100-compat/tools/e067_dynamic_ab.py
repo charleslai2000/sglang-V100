@@ -153,6 +153,10 @@ def _run_round(client, *, run_id, condition, repeat_label, plans, seed, tokens, 
         ]
         prepared.append((logical_id, rid, plan, seed * 100 + index))
 
+    rid_file = os.environ.get("E067_D2_RID_FILE")
+    if rid_file:
+        Path(rid_file).write_text("\n".join(item[1] for item in prepared) + "\n")
+
     gate = threading.Event()
     def request_one(item):
         gate.wait()
@@ -243,6 +247,9 @@ def _wait_ready(proc, port, log_path, timeout):
         code = proc.poll()
         if code is not None:
             raise RuntimeError(f"server exited {code}; see {log_path}")
+        tail = log_path.read_text(errors="replace")[-65536:]
+        if "Scheduler hit an exception:" in tail:
+            raise RuntimeError(f"scheduler failed during startup; see {log_path}")
         try:
             response = LOCAL_HTTP.get(url, timeout=2)
             if response.status_code == 200:
@@ -317,6 +324,53 @@ def _gpu_is_idle():
         raise RuntimeError(f"V100 not idle before service start: {output}")
 
 
+def _validate_d2_observer(trace_path, expected_rids):
+    events = [json.loads(line) for line in Path(trace_path).read_text().splitlines() if line]
+    rows = [row for row in events if row.get("event") == "decode_sample"]
+    if not rows:
+        raise RuntimeError(f"D2 observer emitted no Decode samples: {trace_path}")
+    seen = {row.get("rid") for row in rows}
+    missing = sorted(set(expected_rids) - seen)
+    if missing:
+        raise RuntimeError(f"D2 observer missed prepared RIDs: {missing}")
+    required = (
+        "raw_top2", "penalty_applied_top2_before_grammar", "penalizers_before_sample",
+        "sampling_params", "sampled_token", "output_index", "req_pool_index",
+        "batch_rids", "position", "input_token", "output_history_sha256",
+        "runtime_phase", "operation_seq",
+    )
+    incomplete = [row for row in rows if any(key not in row for key in required)]
+    if incomplete:
+        raise RuntimeError(f"D2 observer records missing required fields: {incomplete[0]}")
+    by_rid = {rid: sorted(row["output_index"] for row in rows if row["rid"] == rid) for rid in seen}
+    bad_coverage = {
+        rid: (indices[0] if indices else None, indices[-1] if indices else None, len(indices))
+        for rid, indices in by_rid.items()
+        if indices != list(range(1, 256))
+    }
+    if bad_coverage:
+        raise RuntimeError(f"D2 observer did not cover each of 256 Decode samples per RID: {bad_coverage}")
+    prepare_rows = [row for row in events if row.get("event") == "prepare_for_decode_pending_accumulation"]
+    prepare_rids = {row.get("rid") for row in prepare_rows}
+    missing_prepare = sorted(set(expected_rids) - prepare_rids)
+    if missing_prepare:
+        raise RuntimeError(f"D2 observer missed pending-token accumulation points: {missing_prepare}")
+    decode_keys = {(row["rid"], row["output_index"]) for row in rows}
+    prepare_counts = {}
+    for row in prepare_rows:
+        key = (row["rid"], row["output_index"])
+        prepare_counts[key] = prepare_counts.get(key, 0) + 1
+    if set(prepare_counts) != decode_keys or any(count != 1 for count in prepare_counts.values()):
+        raise RuntimeError("D2 pending-token observations do not match Decode sample coverage one-to-one")
+    return {
+        "decode_records": len(rows), "rid_count": len(seen),
+        "decode_records_by_rid": {rid: len(by_rid[rid]) for rid in sorted(seen)},
+        "pre_probe_records": sum(row.get("operation_seq") == 0 for row in rows),
+        "pending_accumulation_records": len(prepare_rows),
+        "pending_accumulation_rid_count": len(prepare_rids),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-root", default=str(ROOT / "experiments/E067-v1.0-v100-compat/evidence/dynamic-c32-t8-acceptance"))
@@ -332,17 +386,28 @@ def main():
         default=("A", "B", "C0", "C1"),
     )
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--d2-pair", action="store_true")
+    parser.add_argument("--d2-preflight", action="store_true", help="run only C0/C1 real-GPU warmups and observer validation")
     args = parser.parse_args()
-    if args.requests != 32 or args.tokens != 256 or args.repeats != 3:
-        parser.error("acceptance contract is fixed at 32 requests × 256 tokens × 3 repeats")
+    if args.d2_pair and args.d2_preflight:
+        parser.error("choose D2 pair or preflight")
+    d2_mode = args.d2_pair or args.d2_preflight
+    if args.requests != 32 or args.tokens != 256 or args.repeats != (1 if d2_mode else 3):
+        parser.error("expected 32 × 256 × 3 acceptance, or D2 pair with one repeat")
+    if args.d2_pair and tuple(args.conditions) != ("C0", "C1"):
+        parser.error("D2 pair requires exactly C0 C1")
+    if args.d2_preflight and (not args.conditions or any(c not in ("C0", "C1") for c in args.conditions)):
+        parser.error("D2 preflight accepts C0 and/or C1")
     experiment_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:10]
     root = Path(args.output_root) / experiment_id
     root.mkdir(parents=True, exist_ok=False)
     plans_dir = Path(args.plans_dir)
     plans_by_repeat = {
-        repeat: _load_plans(plans_dir, repeat, args.requests)
+        repeat: _load_plans(plans_dir, 1 if d2_mode else repeat, args.requests)
         for repeat in range(args.repeats)
     }
+    if d2_mode:
+        os.environ["E067_D2_RID_FILE"] = str(root / "prepared-rids.txt")
     for repeat, plans in plans_by_repeat.items():
         (root / f"plan-templates-r{repeat}.json").write_text(json.dumps(plans, indent=2))
     summary = {
@@ -384,6 +449,18 @@ def main():
                 "SGLANG_E068_SCORE_INPUTS_FILE": "/dev/null",
                 "E067_RUN_ID": condition_id,
             })
+            if d2_mode:
+                (root / "observer-arm").touch(exist_ok=True)
+                env.update({
+                    "SGLANG_E067_LIGHTWEIGHT_EVIDENCE": "0",
+                    "E067_D2_RID_FILE": str(root / "prepared-rids.txt"),
+                    "E067_D2_TRACE_FILE": str(root / f"decode-{condition}.jsonl"),
+                    "E067_D2_REFERENCE_OUTPUTS": str(root / "c0-reference-output-ids.json"),
+                    "E067_BATCH_FORWARD_ARM_FILE": str(root / "observer-arm"),
+                    "E067_BATCH_FORWARD_CAPTURE_FILE": str(root / f"extend-{condition}.jsonl"),
+                    "E067_BATCH_FORWARD_TARGET_RIDS_FILE": str(root / "prepared-rids.txt"),
+                    "E067_D2_INSTALL_MARKER": str(root / f"observer-installed-{condition}.json"),
+                })
             if condition == "B":
                 env["SGLANG_TEST_MICRO_EXTEND_SAME_STEP"] = "1"
             else:
@@ -421,6 +498,16 @@ def main():
             try:
                 print(f"[{condition}] service started pid={proc.pid} log={log_path}", flush=True)
                 _wait_ready(proc, args.port, log_path, args.startup_timeout)
+                if d2_mode:
+                    marker = root / f"observer-installed-{condition}.json"
+                    deadline = time.monotonic() + 30
+                    while not marker.exists() and time.monotonic() < deadline:
+                        time.sleep(0.1)
+                    if not marker.exists():
+                        raise RuntimeError(f"D2 observer was not installed; check env/PYTHONPATH, expected {marker}")
+                    install = json.loads(marker.read_text())
+                    if not install.get("installed") or not install.get("forward_observer_supported") or not install.get("sampling_observer_supported"):
+                        raise RuntimeError(f"D2 observer installation is incomplete: {install}")
                 startup_seconds = time.monotonic() - started
                 print(f"[{condition}] ready after {startup_seconds:.1f}s", flush=True)
                 base_url = f"http://127.0.0.1:{args.port}/v1"
@@ -482,11 +569,23 @@ def main():
                     warmup=True,
                 )
                 (service_dir / "warmup.json").write_text(json.dumps(warmup, indent=2))
+                if d2_mode:
+                    observer_warmup = _validate_d2_observer(
+                        root / f"decode-{condition}.jsonl",
+                        [row["rid"] for row in warmup["results"]],
+                    )
+                    (service_dir / "observer-warmup-validation.json").write_text(
+                        json.dumps(observer_warmup, indent=2)
+                    )
                 print(f"[{condition}] independent warmup complete", flush=True)
+                if args.d2_preflight:
+                    summary["conditions"][condition] = {"observer_warmup": observer_warmup}
+                    print(f"[{condition}] GPU observer preflight passed", flush=True)
+                    continue
                 for repeat in range(args.repeats):
                     plans = plans_by_repeat[repeat]
                     before_info = _server_info(base_url)
-                    seed = 6732401 + repeat
+                    seed = 6732402 if args.d2_pair else 6732401 + repeat
                     result = _run_round(
                         client,
                         run_id=experiment_id,
@@ -506,6 +605,12 @@ def main():
                     )
                     result_path = service_dir / f"{condition}-r{repeat}.json"
                     result_path.write_text(json.dumps(result, indent=2))
+                    if args.d2_pair and condition == "C0":
+                        reference = {
+                            str(index): row["response_token_ids"]
+                            for index, row in enumerate(result["results"])
+                        }
+                        (root / "c0-reference-output-ids.json").write_text(json.dumps(reference))
                     rounds.append({key: value for key, value in result.items() if key != "results"})
                     print(json.dumps({
                         "condition": condition,
@@ -579,8 +684,16 @@ def main():
                 if client is not None:
                     client.close()
 
+    if args.d2_preflight:
+        summary["valid"] = True
+        summary["preflight_only"] = True
+        summary_path = root / "preflight-summary.json"
+        summary_path.write_text(json.dumps(summary, indent=2))
+        print(json.dumps({"experiment_id": experiment_id, "preflight_valid": True, "summary": str(summary_path)}, indent=2))
+        return
     for condition, repeats in summary["conditions"].items():
-        if len(repeats) != 3 or any(row["output_tokens"] != 32 * 256 for row in repeats):
+        expected_repeats = 1 if args.d2_pair else 3
+        if len(repeats) != expected_repeats or any(row["output_tokens"] != 32 * 256 for row in repeats):
             raise RuntimeError(f"invalid measured rounds for {condition}")
     digest_sets = {
         condition: [row["plan_digests"] for row in repeats]
