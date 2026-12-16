@@ -71,6 +71,7 @@ def main() -> int:
     mamba_state_tensors = out / "mamba-state-copy-tensors.pt"
     batch_logprob_tensors = out / "batch-logprob-tensors.jsonl"
     batch_layer_tensors = out / "batch-layer-tensors.jsonl"
+    batch_formal_state_dir = out / "formal-state-batch"
     pool = out / "pool-snapshot.json"
     server_log = out / "server.log"
     seed = 797366825
@@ -99,6 +100,8 @@ def main() -> int:
         "E067_BATCH_FORWARD_ARM_FILE": str(arm),
         "E067_BATCH_FORWARD_CAPTURE_FILE": str(forwards),
         "E067_BATCH_FORWARD_TARGET_RIDS_FILE": str(targets),
+        "E067_BATCH_FORMAL_STATE_TRACE_DIR": str(batch_formal_state_dir),
+        "E067_FORMAL_STATE_TRACE_BOUNDARIES_FILE": str(plans_path),
         "E067_POOL_SNAPSHOT_FILE": str(pool),
         "M01_SESSION_BOUNDARY_TRACE": str(mamba_state_trace),
         "M01_SESSION_BOUNDARY_STATE_TENSORS": str(mamba_state_tensors),
@@ -237,6 +240,9 @@ def main() -> int:
             "E067_CAPTURE_LAYER_TENSORS_FILE": str(native_path.with_suffix(".layers.jsonl")),
             "E067_LAYER_TRACE_SINGLETON": "1",
             "E067_CAPTURE_SINGLETON_STATE_FILE": str(native_path.with_suffix(".mamba-state.pt")),
+            "E067_SINGLETON_FORMAL_STATE_TRACE_DIR": str(
+                out / "formal-state-singleton" / rid
+            ),
         }, text=True, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, timeout=900)
         (out / f"single-row-{index:02d}.log").write_text(result.stdout)

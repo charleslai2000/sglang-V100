@@ -13,6 +13,8 @@ _ARM = os.environ.get("E067_BATCH_FORWARD_ARM_FILE")
 _OUT = os.environ.get("E067_BATCH_FORWARD_CAPTURE_FILE")
 _TARGETS = os.environ.get("E067_BATCH_FORWARD_TARGET_RIDS_FILE")
 _DECODE_OUT = os.environ.get("E067_BATCH_DECODE_CAPTURE_DIR")
+_FORMAL_STATE_DIR = os.environ.get("E067_BATCH_FORMAL_STATE_TRACE_DIR")
+_FORMAL_STATE_BOUNDARIES = os.environ.get("E067_FORMAL_STATE_TRACE_BOUNDARIES_FILE")
 _POOL_SNAPSHOT = os.environ.get("E067_POOL_SNAPSHOT_FILE")
 if _ARM and _OUT and _TARGETS:
     from sglang.srt.model_executor.model_runner import ModelRunner
@@ -20,6 +22,7 @@ if _ARM and _OUT and _TARGETS:
     from e067_logprob_diagnostic import (
         install_layer_diagnostic,
         install_logprob_diagnostic,
+        capture_req_mamba_state,
     )
 
     install_logprob_diagnostic()
@@ -84,6 +87,10 @@ if _ARM and _OUT and _TARGETS:
             if not Path(_ARM).exists():
                 return None
             reqs = list(getattr(batch, "reqs", None) or [])
+            if _FORMAL_STATE_DIR and reqs:
+                self._capture_formal_boundary(
+                    batch, forward_batch, logits_output, reqs, can_run_graph
+                )
             if _DECODE_OUT and forward_batch.forward_mode.is_decode():
                 try:
                     decode_targets = set(Path(_TARGETS).read_text().splitlines())
@@ -212,6 +219,69 @@ if _ARM and _OUT and _TARGETS:
                 finally:
                     os.close(fd)
             return None
+
+        def _capture_formal_boundary(
+            self, batch, forward_batch, logits_output, reqs, can_run_graph
+        ):
+            mode = forward_batch.forward_mode
+            if not (mode.is_decode() or mode.is_extend()):
+                return
+            if not _FORMAL_STATE_BOUNDARIES:
+                raise RuntimeError("formal state trace requires the approved plan file")
+            plans = json.loads(Path(_FORMAL_STATE_BOUNDARIES).read_text())
+            positions = [int(x) for x in forward_batch.positions.detach().cpu().tolist()]
+            inputs = [int(x) for x in forward_batch.input_ids.detach().cpu().tolist()]
+            if mode.is_decode():
+                starts = list(range(len(reqs)))
+                lengths = [1] * len(reqs)
+            else:
+                starts = [int(x) for x in forward_batch.extend_start_loc.detach().cpu().tolist()]
+                lengths = [int(x) for x in forward_batch.extend_seq_lens.detach().cpu().tolist()]
+            logits = logits_output.next_token_logits
+            for index, (req, start, length) in enumerate(zip(reqs, starts, lengths)):
+                rid = str(req.rid)
+                if rid not in plans or getattr(req, "_micro_extend_transaction", False):
+                    continue
+                if not plans[rid]:
+                    continue
+                prompt_len = len(req.origin_input_ids)
+                target_prefix = prompt_len + int(plans[rid][0]["after_output_tokens"]) - 1
+                stop = start + length
+                if not length or stop > len(positions):
+                    continue
+                prefix_len = positions[stop - 1] + 1
+                if mode.is_extend():
+                    if req.output_ids or prefix_len != prompt_len:
+                        continue
+                    phase, decode_step = "prefill", 0
+                else:
+                    decode_step = prefix_len - prompt_len
+                    if not 1 <= decode_step < int(plans[rid][0]["after_output_tokens"]):
+                        continue
+                    phase = "decode"
+                if prefix_len > target_prefix:
+                    continue
+                suffix = "prefill" if phase == "prefill" else f"decode-{decode_step:03d}"
+                output_path = Path(_FORMAL_STATE_DIR) / f"{rid}-{suffix}.pt"
+                context = {
+                    "phase": phase,
+                    "decode_step": decode_step,
+                    "processed_positions": positions[start:stop],
+                    "forward_input_token_ids": inputs[start:stop],
+                    "forward_mode": str(mode),
+                    "forward_batch_size": len(reqs),
+                    "forward_batch_rids": [str(x.rid) for x in reqs],
+                    "can_run_graph": bool(can_run_graph),
+                }
+                row_logits = None if logits is None else logits[index : index + 1]
+                capture_req_mamba_state(
+                    self.runner,
+                    req,
+                    str(output_path),
+                    prefix_len_override=prefix_len,
+                    context=context,
+                    next_token_logits=row_logits,
+                )
 
     def _init_with_batch_observer(self, *args, **kwargs):
         _original_init(self, *args, **kwargs)

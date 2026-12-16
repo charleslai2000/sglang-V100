@@ -321,7 +321,15 @@ def install_layer_diagnostic(runner) -> None:
     runner._e067_layer_diagnostic_installed = True
 
 
-def capture_req_mamba_state(runner, req, output_path: str | None = None) -> None:
+def capture_req_mamba_state(
+    runner,
+    req,
+    output_path: str | None = None,
+    *,
+    prefix_len_override: int | None = None,
+    context: dict | None = None,
+    next_token_logits: torch.Tensor | None = None,
+) -> None:
     """Capture one fixed-history request's recurrent state at its KV boundary."""
     output_path = output_path or os.environ.get("E067_CAPTURE_SINGLETON_STATE_FILE")
     if not output_path:
@@ -347,7 +355,11 @@ def capture_req_mamba_state(runner, req, output_path: str | None = None) -> None
     torch.cuda.synchronize(runner.device)
     table = pool.req_to_token
     row = int(req.kv.req_pool_idx)
-    prefix_len = int(req.kv.kv_committed_len)
+    prefix_len = (
+        int(req.kv.kv_committed_len)
+        if prefix_len_override is None
+        else int(prefix_len_override)
+    )
     prefix_map = [
         int(x) for x in table[row, :prefix_len].detach().cpu().tolist()
     ]
@@ -371,7 +383,7 @@ def capture_req_mamba_state(runner, req, output_path: str | None = None) -> None
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(tensors, path)
-    path.with_suffix(path.suffix + ".json").write_text(json.dumps({
+    metadata = {
         "rid": str(req.rid),
         "req_row": row,
         "prefix_len": prefix_len,
@@ -380,4 +392,16 @@ def capture_req_mamba_state(runner, req, output_path: str | None = None) -> None
         "mamba_physical_slot": int(physical.item()),
         "tensor_file": str(path),
         "state_shapes": {name: list(value.shape) for name, value in tensors.items()},
-    }, indent=2) + "\n")
+        "request_history_token_ids": [
+            int(x) for x in req.origin_input_ids
+        ] + [int(x) for x in req.output_ids],
+    }
+    if context:
+        metadata.update(context)
+    if next_token_logits is not None:
+        logits_path = path.with_suffix(".logits.pt")
+        torch.save(next_token_logits.detach().cpu().clone(), logits_path)
+        metadata["next_token_logits_file"] = str(logits_path)
+    path.with_suffix(path.suffix + ".json").write_text(
+        json.dumps(metadata, indent=2) + "\n"
+    )
