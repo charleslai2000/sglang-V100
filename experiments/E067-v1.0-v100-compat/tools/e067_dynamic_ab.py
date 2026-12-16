@@ -390,8 +390,10 @@ def main():
                 env.pop("SGLANG_TEST_MICRO_EXTEND_SAME_STEP", None)
             if condition == "C0":
                 env["SGLANG_E067_REPLAY_TRANSIENT_SAMPLER_HISTORY"] = "1"
+                env["SGLANG_E067_REPLAY_TOKEN_PENALTY_HISTORY"] = "1"
             else:
                 env.pop("SGLANG_E067_REPLAY_TRANSIENT_SAMPLER_HISTORY", None)
+                env.pop("SGLANG_E067_REPLAY_TOKEN_PENALTY_HISTORY", None)
             server_command = [str(SERVER)]
             profile_output = os.environ.get("E067_NSYS_TRACE_OUTPUT")
             profile_condition = os.environ.get("E067_NSYS_TRACE_CONDITION", "C0")
@@ -401,9 +403,8 @@ def main():
                     "profile",
                     "--trace=cuda,nvtx,osrt",
                     "--sample=none",
-                    "--delay=95",
-                    "--duration=45",
-                    "--stop-on-exit=false",
+                    "--capture-range=cudaProfilerApi",
+                    "--capture-range-end=stop",
                     "--force-overwrite=true",
                     f"--output={profile_output}-{condition}",
                     str(SERVER),

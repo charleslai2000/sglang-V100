@@ -49,6 +49,8 @@ _EVIDENCE_ENV = "SGLANG_E066_TX_EVIDENCE_FILE"
 _HOLD_ENV = "SGLANG_E066_HOLD_PENDING_MS"
 _STAGE_TIMING_ENV = "SGLANG_E067_STAGE_TIMING_FILE"
 _REPLAY_TRANSIENT_SAMPLER_ENV = "SGLANG_E067_REPLAY_TRANSIENT_SAMPLER_HISTORY"
+_REPLAY_TOKEN_PENALTY_ENV = "SGLANG_E067_REPLAY_TOKEN_PENALTY_HISTORY"
+_CUDA_PROFILE_HISTORY_ENV = "SGLANG_E067_CUDA_PROFILE_MIN_HISTORY"
 
 logger = logging.getLogger(__name__)
 
@@ -1005,6 +1007,8 @@ class SchedulerMicroExtendExecutor:
         timing_path = os.environ.get(_STAGE_TIMING_ENV)
         stage_started = time.monotonic_ns()
         stage_times = {}
+        profile_started = False
+        profile_forward = False
 
         def mark_stage(name):
             nonlocal stage_started
@@ -1032,6 +1036,7 @@ class SchedulerMicroExtendExecutor:
                     for row in prepared_rows
                 ],
                 "batch_size": batch_size,
+                "cuda_profile_range": profile_forward,
                 "stages_ms": stage_times,
                 "stage_total_ms": sum(
                     value
@@ -1074,6 +1079,17 @@ class SchedulerMicroExtendExecutor:
                         f"{req_pool_idx} != {row.reservation.row}"
                     )
             mark_stage("native_prepare_and_reservation_adopt")
+            profile_min_history = int(os.environ.get(_CUDA_PROFILE_HISTORY_ENV, "0"))
+            profile_forward = (
+                profile_min_history > 0
+                and not getattr(self, "_p01_cuda_profile_captured", False)
+                and len(prepared_rows) == 8
+                and sum(len(row.req.output_ids) - 1 for row in prepared_rows)
+                >= profile_min_history * len(prepared_rows)
+            )
+            if profile_forward:
+                torch.cuda.profiler.start()
+                profile_started = True
             for row in prepared_rows:
                 if (
                     (
@@ -1132,6 +1148,10 @@ class SchedulerMicroExtendExecutor:
             mark_stage("copy_done_wait")
             torch.cuda.synchronize(model_runner.device)
             mark_stage("cuda_synchronize_wait")
+            if profile_started:
+                torch.cuda.profiler.stop()
+                profile_started = False
+                self._p01_cuda_profile_captured = True
             completed = time.monotonic()
             for row in prepared_rows:
                 row.req.cognitive_runtime.raise_if_cancelled()
@@ -1160,6 +1180,11 @@ class SchedulerMicroExtendExecutor:
             write_stage_timing("ok", geometry.batch_size)
             return outputs
         except BaseException as forward_error:
+            if profile_started:
+                try:
+                    torch.cuda.profiler.stop()
+                except BaseException:
+                    logger.exception("Failed to stop the P01 CUDA capture range")
             mark_stage("failed_prepare_forward_or_slice")
             write_stage_timing("error", None if batch is None else len(batch.reqs))
             cleanup_errors = []
@@ -2238,7 +2263,11 @@ class SchedulerMicroExtendExecutor:
             if penalizer.is_prepared()
         ]
         history = {int(token_id) for token_id in token_ids}
-        if repetition_prepared and len(prepared) == 1:
+        if (
+            repetition_prepared
+            and len(prepared) == 1
+            and os.environ.get(_REPLAY_TOKEN_PENALTY_ENV) != "1"
+        ):
             # Repetition is set-like: deduplicating IDs is exact and turns
             # thousands of per-token CUDA updates into one batched scatter.
             unique_ids = sorted(history)
@@ -2265,6 +2294,13 @@ class SchedulerMicroExtendExecutor:
                     device=sampling_info.temperatures.device,
                 )
                 orchestrator.cumulate_output_tokens(token)
+                if (
+                    repetition_prepared
+                    and os.environ.get(_REPLAY_TOKEN_PENALTY_ENV) == "1"
+                ):
+                    repetition.cumulated_repetition_penalties[:, int(token_id)] = (
+                        repetition.repetition_penalties[:, 0]
+                    )
         if repetition_prepared:
             repetition._micro_extend_history_tokens = history
 
