@@ -52,9 +52,9 @@ def _client(base_url):
     )
 
 
-def _jobs(plans_dir: Path, run_id: str, condition: str):
+def _jobs(plans_dir: Path, run_id: str, condition: str, repeats=3):
     jobs = []
-    for repeat in range(3):
+    for repeat in range(repeats):
         plans = _load_plans(plans_dir, repeat, C)
         for index, (logical_id, template) in enumerate(plans.items()):
             stream_index = repeat * C + index
@@ -79,6 +79,69 @@ def _plan_digest(plan):
 
     payload = json.dumps(plan, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _stop_profile_server(proc):
+    """Stop the SGLang child first so Nsight can flush its report."""
+    ps = subprocess.check_output(
+        ["ps", "-eo", "pid=,ppid=,args="], text=True
+    )
+    children = {}
+    commands = {}
+    for line in ps.splitlines():
+        fields = line.strip().split(None, 2)
+        if len(fields) != 3:
+            continue
+        pid, parent = int(fields[0]), int(fields[1])
+        children.setdefault(parent, []).append(pid)
+        commands[pid] = fields[2]
+    descendants = []
+    todo = list(children.get(proc.pid, []))
+    while todo:
+        pid = todo.pop()
+        descendants.append(pid)
+        todo.extend(children.get(pid, []))
+    server_pids = [
+        pid for pid in descendants
+        if "sglang.launch_server" in commands.get(pid, "")
+    ]
+    if not server_pids:
+        _stop_server(proc)
+        return
+    for pid in server_pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    try:
+        proc.wait(timeout=90)
+    except subprocess.TimeoutExpired:
+        _stop_server(proc)
+        raise RuntimeError("Nsight did not finish after graceful server shutdown")
+    # The Nsight parent has now flushed the capture. Reap any detached worker
+    # still in this run's process group, then let GPU-idle validation confirm it.
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        try:
+            os.killpg(proc.pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.25)
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            os.killpg(proc.pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.25)
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
 
 
 def _run_jobs(client, *, run_id, condition, jobs):
@@ -230,7 +293,7 @@ def _condition(root: Path, experiment_id: str, condition: str, plans_dir: Path, 
             warm = _run_jobs(client, run_id=experiment_id, condition=warm_mode, jobs=warm_jobs)
             (service_dir / "warmup.json").write_text(json.dumps(warm, indent=2))
             before = _server_info(base_url)
-            jobs = _jobs(plans_dir, experiment_id, condition)
+            jobs = _jobs(plans_dir, experiment_id, condition, repeats=1 if profile_forward else 3)
             result = _run_jobs(client, run_id=experiment_id, condition=condition, jobs=jobs)
             result["server_internal_states_before"] = before.get("internal_states")
             result["server_internal_states_after"] = _server_info(base_url).get("internal_states")
@@ -283,7 +346,10 @@ def _condition(root: Path, experiment_id: str, condition: str, plans_dir: Path, 
             if client is not None:
                 client.close()
             if proc is not None:
-                _stop_server(proc)
+                if profile_forward:
+                    _stop_profile_server(proc)
+                else:
+                    _stop_server(proc)
             _gpu_is_idle()
 
 
@@ -311,8 +377,9 @@ def main():
         "page_size": 256, "non_overlap": True, "radix": False,
         "speculation": False, "hold_pending_ms": 0,
         "tokens_per_request": TOKENS, "plan_files": [str(args.plans_dir / f"plans-r{r}.json") for r in range(3)],
-        "client_workers": C, "client_jobs_per_condition": 96,
-        "client_queue_jobs_initial": 64,
+        "client_workers": C,
+        "client_jobs_per_condition": C * (1 if args.profile_forward else 3),
+        "client_queue_jobs_initial": C * (0 if args.profile_forward else 2),
         "measurement": "first SDK request start through final response; imports/startup/writes excluded",
         "interpretation": "sustained offered workload; not comparable as an optimization delta to P01's 32-request finite batch",
         "conditions": {},
@@ -324,6 +391,10 @@ def main():
             root, experiment_id, condition, args.plans_dir,
             profile_forward=args.profile_forward,
         )
+        if args.profile_forward:
+            profile_file = root / f"service-{condition}/server-profile.nsys-rep"
+            if not profile_file.is_file():
+                raise RuntimeError(f"Nsight report was not flushed: {profile_file}")
         # Keep the compact manifest free of 96 full response histories.
         (root / "experiment.json").write_text(json.dumps(meta, indent=2))
     print(json.dumps({"experiment_id": experiment_id, "root": str(root)}, indent=2))
