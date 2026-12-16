@@ -1814,6 +1814,10 @@ class SchedulerMicroExtendExecutor:
             expected_repetition_state=expected_repetition_state,
             pending_token=pending_token,
         )
+        if not self.pending and not self.ready:
+            # Append Commit does not pass through _discard, the other terminal
+            # path that publishes the same-instant resource high-water record.
+            self._write_resource_peak()
 
     def _promote(self, req, transaction, candidate, span) -> None:
         transaction.reservation.commit(req=req, span=span)
