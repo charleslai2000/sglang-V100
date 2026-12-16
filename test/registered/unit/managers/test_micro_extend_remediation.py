@@ -277,15 +277,25 @@ def test_stage_timing_write_failure_does_not_skip_group_cleanup(monkeypatch, cap
     )
     original_error = RuntimeError("injected grouped prepare failure")
     executor._build_batch = lambda _reqs: (_ for _ in ()).throw(original_error)
-    released = []
-    executor._release_prepared = lambda row: released.append(row)
+    discarded = []
+
+    def make_tx(index):
+        tx = SimpleNamespace(state=SimpleNamespace(name="OPEN"))
+
+        def discard():
+            discarded.append(index)
+            tx.state.name = "DISCARDED"
+
+        tx.discard = discard
+        return tx
+
     rows = [
         SimpleNamespace(
             operation={"operation_id": f"op-{i}"},
             req=SimpleNamespace(rid=f"rid-{i}", output_ids=[1]),
             temp_req=object(),
             span=SimpleNamespace(length=1),
-            tx=SimpleNamespace(state=SimpleNamespace(name="OPEN")),
+            tx=make_tx(i),
             reservation=SimpleNamespace(),
             sampling_state_batch=None,
         )
@@ -297,5 +307,5 @@ def test_stage_timing_write_failure_does_not_skip_group_cleanup(monkeypatch, cap
             executor._prepare_group(rows)
 
     assert caught.value is original_error
-    assert released == rows
+    assert discarded == [0, 1]
     assert "Failed to write Micro-Extend stage timing" in caplog.text
