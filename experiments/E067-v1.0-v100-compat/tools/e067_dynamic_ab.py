@@ -322,7 +322,12 @@ def main():
     parser.add_argument("--tokens", type=int, default=256)
     parser.add_argument("--port", type=int, default=31767)
     parser.add_argument("--startup-timeout", type=int, default=600)
-    parser.add_argument("--conditions", nargs="+", choices=("A", "B", "C"), default=("A", "B", "C"))
+    parser.add_argument(
+        "--conditions",
+        nargs="+",
+        choices=("A", "B", "C", "C0", "C1"),
+        default=("A", "B", "C0", "C1"),
+    )
     parser.add_argument("--repeats", type=int, default=3)
     args = parser.parse_args()
     if args.requests != 32 or args.tokens != 256 or args.repeats != 3:
@@ -380,6 +385,10 @@ def main():
                 env["SGLANG_TEST_MICRO_EXTEND_SAME_STEP"] = "1"
             else:
                 env.pop("SGLANG_TEST_MICRO_EXTEND_SAME_STEP", None)
+            if condition == "C0":
+                env["SGLANG_E067_REPLAY_TRANSIENT_SAMPLER_HISTORY"] = "1"
+            else:
+                env.pop("SGLANG_E067_REPLAY_TRANSIENT_SAMPLER_HISTORY", None)
             env.pop("SGLANG_TEST_MICRO_EXTEND_MAX_WAIT_STEPS", None)
             env.pop("SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE", None)
             _gpu_is_idle()

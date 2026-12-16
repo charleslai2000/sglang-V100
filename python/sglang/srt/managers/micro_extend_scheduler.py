@@ -48,8 +48,14 @@ from sglang.srt.speculative.spec_info import SpeculativeAlgorithm
 _EVIDENCE_ENV = "SGLANG_E066_TX_EVIDENCE_FILE"
 _HOLD_ENV = "SGLANG_E066_HOLD_PENDING_MS"
 _STAGE_TIMING_ENV = "SGLANG_E067_STAGE_TIMING_FILE"
+_REPLAY_TRANSIENT_SAMPLER_ENV = "SGLANG_E067_REPLAY_TRANSIENT_SAMPLER_HISTORY"
 
 logger = logging.getLogger(__name__)
+
+
+def _replay_transient_sampler_history() -> bool:
+    """Enable the frozen pre-optimization path for paired C0 measurements."""
+    return os.environ.get(_REPLAY_TRANSIENT_SAMPLER_ENV) == "1"
 
 
 def _raise_if_fatal_resource_error(exc: BaseException) -> None:
@@ -778,7 +784,10 @@ class SchedulerMicroExtendExecutor:
         prepared = self._begin_transaction(req, operation)
         try:
             prepared.step = operation["step"]
-            if operation.get("mode") == MicroExtendMode.APPEND.value:
+            if (
+                operation.get("mode") == MicroExtendMode.APPEND.value
+                or _replay_transient_sampler_history()
+            ):
                 prepared.sampling_state_batch = self._build_resume_batch(
                     req, stash_pending=False
                 )
@@ -1063,7 +1072,10 @@ class SchedulerMicroExtendExecutor:
             mark_stage("native_prepare_and_reservation_adopt")
             for row in prepared_rows:
                 if (
-                    row.operation.get("mode") == MicroExtendMode.APPEND.value
+                    (
+                        row.operation.get("mode") == MicroExtendMode.APPEND.value
+                        or _replay_transient_sampler_history()
+                    )
                     and row.sampling_state_batch is None
                 ):
                     row.sampling_state_batch = self._build_resume_batch(
@@ -1174,7 +1186,10 @@ class SchedulerMicroExtendExecutor:
             # Verify forwards return logits/logprobs without sampling. Probe and
             # SequenceScore discard their private row and never consume sampler
             # state; Append consumes it after Commit to sample the next token.
-            if row.operation.get("mode") != MicroExtendMode.APPEND.value:
+            if (
+                row.operation.get("mode") != MicroExtendMode.APPEND.value
+                and not _replay_transient_sampler_history()
+            ):
                 continue
             history = tuple(int(token) for token in row.req.output_ids[:-1])
             if orchestrator is None:
@@ -1329,9 +1344,12 @@ class SchedulerMicroExtendExecutor:
         if not 0 <= index < geometry.batch_size:
             raise RuntimeError(f"Micro-Extend row index out of range: {index}")
         one = row.sampling_state_batch
-        if row.operation.get("mode") == MicroExtendMode.APPEND.value:
+        operation = getattr(row, "operation", {})
+        if operation.get("mode") == MicroExtendMode.APPEND.value:
             if one is None or one.sampling_info is None:
                 raise RuntimeError("Micro-Extend Append sampling state is missing")
+            row_sampling_info = one.sampling_info
+        elif one is not None:
             row_sampling_info = one.sampling_info
         else:
             row_sampling_info = None
