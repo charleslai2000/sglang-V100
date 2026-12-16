@@ -47,6 +47,7 @@ from sglang.srt.speculative.spec_info import SpeculativeAlgorithm
 
 _EVIDENCE_ENV = "SGLANG_E066_TX_EVIDENCE_FILE"
 _HOLD_ENV = "SGLANG_E066_HOLD_PENDING_MS"
+_STAGE_TIMING_ENV = "SGLANG_E067_STAGE_TIMING_FILE"
 
 logger = logging.getLogger(__name__)
 
@@ -777,12 +778,13 @@ class SchedulerMicroExtendExecutor:
         prepared = self._begin_transaction(req, operation)
         try:
             prepared.step = operation["step"]
-            prepared.sampling_state_batch = self._build_resume_batch(
-                req, stash_pending=False
-            )
-            prepared.pause_repetition_state = self._repetition_state(
-                prepared.sampling_state_batch.sampling_info
-            )
+            if operation.get("mode") == MicroExtendMode.APPEND.value:
+                prepared.sampling_state_batch = self._build_resume_batch(
+                    req, stash_pending=False
+                )
+                prepared.pause_repetition_state = self._repetition_state(
+                    prepared.sampling_state_batch.sampling_info
+                )
             result = self._prepare_group([prepared])[0]
             if isinstance(result, BaseException):
                 raise result
@@ -991,6 +993,44 @@ class SchedulerMicroExtendExecutor:
         worker = scheduler.tp_worker
         model_runner = worker.model_runner
         batch = None
+        timing_path = os.environ.get(_STAGE_TIMING_ENV)
+        stage_started = time.monotonic_ns()
+        stage_times = {}
+
+        def mark_stage(name):
+            nonlocal stage_started
+            now = time.monotonic_ns()
+            stage_times[name] = (now - stage_started) / 1e6
+            stage_started = now
+
+        def write_stage_timing(status, batch_size=None):
+            if not timing_path:
+                return
+            record = {
+                "event": "micro_extend_stage_timing",
+                "status": status,
+                "forward_batch_id": prepared_rows[0].operation.get(
+                    "_execution_batch_id"
+                ),
+                "members": [
+                    {
+                        "rid": row.req.rid,
+                        "operation_id": row.operation.get("operation_id"),
+                        "mode": row.operation.get("mode"),
+                        "formal_history_tokens": max(0, len(row.req.output_ids) - 1),
+                        "forward_span_tokens": row.span.length,
+                    }
+                    for row in prepared_rows
+                ],
+                "batch_size": batch_size,
+                "stages_ms": stage_times,
+                "stage_total_ms": sum(stage_times.values()),
+            }
+            path = os.path.abspath(timing_path)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "a", encoding="utf-8") as stream:
+                stream.write(json.dumps(record, separators=(",", ":")) + "\n")
+
         try:
             batch = self._build_batch([row.temp_req for row in prepared_rows])
             if batch.multimodal_inputs is None:
@@ -1020,8 +1060,12 @@ class SchedulerMicroExtendExecutor:
                         "prepared Req row changed: "
                         f"{req_pool_idx} != {row.reservation.row}"
                     )
+            mark_stage("native_prepare_and_reservation_adopt")
             for row in prepared_rows:
-                if row.sampling_state_batch is None:
+                if (
+                    row.operation.get("mode") == MicroExtendMode.APPEND.value
+                    and row.sampling_state_batch is None
+                ):
                     row.sampling_state_batch = self._build_resume_batch(
                         row.req, stash_pending=False
                     )
@@ -1035,6 +1079,7 @@ class SchedulerMicroExtendExecutor:
             batch.token_ids_logprobs = [None] * len(prepared_rows)
             self._release_sampling_state(batch)
             batch.sampling_info = self._build_sampling_info(batch, prepared_rows)
+            mark_stage("sampling_state_prepare")
             scheduler.resolve_forward_inputs(batch, scheduler.future_map)
             for row in prepared_rows:
                 row.req.cognitive_runtime.raise_if_cancelled()
@@ -1053,12 +1098,16 @@ class SchedulerMicroExtendExecutor:
             geometry = self._compute_extend_geometry(
                 forward_batch, batch, len(prepared_rows)
             )
+            mark_stage("forward_batch_and_geometry")
             started = time.monotonic()
             with scheduler._forward_isolation(batch, overlap=False):
                 result = worker.forward_batch_generation(batch, is_verify=True)
+            mark_stage("forward_host_enqueue")
             if result.copy_done is not None:
                 result.copy_done.synchronize()
+            mark_stage("copy_done_wait")
             torch.cuda.synchronize(model_runner.device)
+            mark_stage("cuda_synchronize_wait")
             completed = time.monotonic()
             for row in prepared_rows:
                 row.req.cognitive_runtime.raise_if_cancelled()
@@ -1083,8 +1132,12 @@ class SchedulerMicroExtendExecutor:
                     })
                 except BaseException as exc:
                     outputs.append(exc)
+            mark_stage("row_result_and_forward_batch_slice")
+            write_stage_timing("ok", geometry.batch_size)
             return outputs
         except BaseException as forward_error:
+            mark_stage("failed_prepare_forward_or_slice")
+            write_stage_timing("error", None if batch is None else len(batch.reqs))
             cleanup_errors = []
             for row in prepared_rows:
                 try:
@@ -1118,6 +1171,11 @@ class SchedulerMicroExtendExecutor:
         info = SamplingBatchInfo.from_schedule_batch(batch, batch.model_config.vocab_size)
         orchestrator = info.penalizer_orchestrator
         for index, row in enumerate(prepared_rows):
+            # Verify forwards return logits/logprobs without sampling. Probe and
+            # SequenceScore discard their private row and never consume sampler
+            # state; Append consumes it after Commit to sample the next token.
+            if row.operation.get("mode") != MicroExtendMode.APPEND.value:
+                continue
             history = tuple(int(token) for token in row.req.output_ids[:-1])
             if orchestrator is None:
                 continue
@@ -1271,8 +1329,12 @@ class SchedulerMicroExtendExecutor:
         if not 0 <= index < geometry.batch_size:
             raise RuntimeError(f"Micro-Extend row index out of range: {index}")
         one = row.sampling_state_batch
-        if one is None or one.sampling_info is None:
-            raise RuntimeError("Micro-Extend resume sampling state is missing")
+        if row.operation.get("mode") == MicroExtendMode.APPEND.value:
+            if one is None or one.sampling_info is None:
+                raise RuntimeError("Micro-Extend Append sampling state is missing")
+            row_sampling_info = one.sampling_info
+        else:
+            row_sampling_info = None
         token_start = geometry.token_starts[index]
         token_stop = geometry.token_stops[index]
         total_tokens = geometry.token_stops[-1]
@@ -1367,7 +1429,7 @@ class SchedulerMicroExtendExecutor:
             seq_lens_sum = int(seq_lens_cpu_value[index])
 
         updates = {
-            "sampling_info": one.sampling_info,
+            "sampling_info": row_sampling_info,
             "batch_size": 1,
             "input_ids": input_ids,
             "req_pool_indices": per_seq_tensor(
@@ -1786,7 +1848,10 @@ class SchedulerMicroExtendExecutor:
             scores = self._read_scores(transaction)
             self._discard(transaction, "discard")
             self._release_sampling_state(transaction.sampling_state_batch)
-            if transaction.forward_batch is not None:
+            if (
+                transaction.forward_batch is not None
+                and transaction.forward_batch.sampling_info is not None
+            ):
                 transaction.forward_batch.sampling_info.penalizer_orchestrator = None
             runtime.operation_seq += 1
             self._publish_result(
@@ -1872,7 +1937,10 @@ class SchedulerMicroExtendExecutor:
             self._release_sampling_state(transaction.sampling_state_batch)
         except BaseException as exc:
             errors.append(exc)
-        if transaction.forward_batch is not None:
+        if (
+            transaction.forward_batch is not None
+            and transaction.forward_batch.sampling_info is not None
+        ):
             transaction.forward_batch.sampling_info.penalizer_orchestrator = None
         try:
             if transaction.tx.state.name == "OPEN":

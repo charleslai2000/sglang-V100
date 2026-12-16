@@ -137,6 +137,33 @@ def test_dynamic_queue_dispatches_full_compatible_batch_immediately():
     assert all(req.cognitive_runtime.phase is None for req, _ in executor.dispatched[0][0])
 
 
+def test_transient_extend_does_not_rebuild_unconsumed_penalty_history():
+    from sglang.srt.managers.micro_extend import MicroExtendMode
+
+    class UnconsumedPenalizers(dict):
+        def items(self):
+            raise AssertionError("transient verify must not replay sampler history")
+
+    info = SimpleNamespace(
+        penalizer_orchestrator=SimpleNamespace(
+            penalizers=UnconsumedPenalizers()
+        )
+    )
+    batch = SimpleNamespace(
+        model_config=SimpleNamespace(vocab_size=64),
+    )
+    row = SimpleNamespace(
+        operation={"mode": MicroExtendMode.TRANSIENT_PROBE.value},
+        req=SimpleNamespace(output_ids=list(range(4096))),
+    )
+    with patch(
+        "sglang.srt.sampling.sampling_batch_info.SamplingBatchInfo.from_schedule_batch",
+        return_value=info,
+    ):
+        result = SchedulerMicroExtendExecutor._build_sampling_info(batch, [row])
+    assert result is info
+
+
 def test_dynamic_queue_dispatches_at_wait_limit_without_batch_of_one_override():
     first = _request("oldest", "op-oldest") + (15,)
     younger_req, younger_step = _request("younger", "op-younger")
