@@ -228,6 +228,7 @@ def main() -> int:
             **env,
             "E067_CAPTURE_LOGPROB_TENSORS_FILE": str(native_path.with_suffix(".logprobs.jsonl")),
             "E067_CAPTURE_LAYER_TENSORS_FILE": str(native_path.with_suffix(".layers.jsonl")),
+            "E067_LAYER_TRACE_SINGLETON": "1",
         }, text=True, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, timeout=900)
         (out / f"single-row-{index:02d}.log").write_text(result.stdout)

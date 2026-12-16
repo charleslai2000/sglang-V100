@@ -252,7 +252,10 @@ def install_layer_diagnostic(runner) -> None:
             and sum(lengths) == 20
             and all(length in (2, 3) for length in lengths)
         ) or (
-            lengths is not None and len(lengths) == 1 and lengths[0] in (2, 3)
+            os.environ.get("E067_LAYER_TRACE_SINGLETON") == "1"
+            and lengths is not None
+            and len(lengths) == 1
+            and lengths[0] in (2, 3)
         )
         if not selected:
             return original_forward(forward_batch, *args, **kwargs)
