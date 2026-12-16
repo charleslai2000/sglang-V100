@@ -201,7 +201,7 @@ def _run_round(client, *, run_id, condition, repeat_label, plans, seed, tokens, 
         "operation_count": sum(len(row["observed_operations"]) for row in results),
         "plan_digests": {
             logical_id: _plan_digest(plan)
-            for logical_id, _, plan in prepared
+            for logical_id, _, plan, _ in prepared
         },
         "results": results,
     }
