@@ -1680,7 +1680,9 @@ class TritonAttnBackend(AttentionBackend):
             chunk = 0
         if chunk <= 0:
             chunk = 2048
-        return self._m01_tl_swa_window(layer) - 1 + chunk + 1
+        # The table contains the inclusive-distance tail D plus at most one
+        # configured chunk of new tokens.
+        return self._m01_tl_swa_window(layer) + chunk
 
     def _m01_tl_swa_ready(
         self, layer, forward_batch, causal, sinks, score_mod, aux_tensors
