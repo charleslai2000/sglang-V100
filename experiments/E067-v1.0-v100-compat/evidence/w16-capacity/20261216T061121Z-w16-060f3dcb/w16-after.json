@@ -1,0 +1,258 @@
+{
+  "run_id": "20261216T061121Z-w16-060f3dcb",
+  "seed": 997401481,
+  "config": {
+    "max_running_requests": 32,
+    "micro_extend_transaction_capacity": 8,
+    "max_micro_extend_batch_size": 8,
+    "micro_extend_max_wait_steps": 16,
+    "page_size": 256,
+    "disable_overlap_schedule": true,
+    "disable_radix_cache": true
+  },
+  "requests": 32,
+  "operation_groups": {
+    "transient_probe": 7,
+    "append": 7,
+    "sequence_score": 7
+  },
+  "ordinary_decode_requests": 11,
+  "pending_operation_count": 21,
+  "unique_forward_batches": 5,
+  "forward_batch_sizes": {
+    "20261216T061121Z-w16-060f3dcb-forward-000001": 7,
+    "20261216T061121Z-w16-060f3dcb-forward-000002": 1,
+    "20261216T061121Z-w16-060f3dcb-forward-000003": 6,
+    "20261216T061121Z-w16-060f3dcb-forward-000004": 2,
+    "20261216T061121Z-w16-060f3dcb-forward-000005": 5
+  },
+  "forward_batches": {
+    "20261216T061121Z-w16-060f3dcb-forward-000001": {
+      "declared_size": 7,
+      "members": [
+        {
+          "rid": "e067-rand-997401481-003",
+          "operation_id": "e067-rand-997401481-003-probe-0",
+          "mode": "transient_probe"
+        },
+        {
+          "rid": "e067-rand-997401481-004",
+          "operation_id": "e067-rand-997401481-004-probe-0",
+          "mode": "transient_probe"
+        },
+        {
+          "rid": "e067-rand-997401481-005",
+          "operation_id": "e067-rand-997401481-005-probe-0",
+          "mode": "transient_probe"
+        },
+        {
+          "rid": "e067-rand-997401481-006",
+          "operation_id": "e067-rand-997401481-006-probe-0",
+          "mode": "transient_probe"
+        },
+        {
+          "rid": "e067-rand-997401481-001",
+          "operation_id": "e067-rand-997401481-001-probe-0",
+          "mode": "transient_probe"
+        },
+        {
+          "rid": "e067-rand-997401481-002",
+          "operation_id": "e067-rand-997401481-002-probe-0",
+          "mode": "transient_probe"
+        },
+        {
+          "rid": "e067-rand-997401481-000",
+          "operation_id": "e067-rand-997401481-000-probe-0",
+          "mode": "transient_probe"
+        }
+      ],
+      "waited_decode_steps": [
+        16,
+        16,
+        16,
+        16,
+        16,
+        16,
+        16
+      ],
+      "dispatch_reasons": [
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout"
+      ]
+    },
+    "20261216T061121Z-w16-060f3dcb-forward-000002": {
+      "declared_size": 1,
+      "members": [
+        {
+          "rid": "e067-rand-997401481-016",
+          "operation_id": "e067-rand-997401481-016-probe-0",
+          "mode": "sequence_score"
+        }
+      ],
+      "waited_decode_steps": [
+        16
+      ],
+      "dispatch_reasons": [
+        "timeout"
+      ]
+    },
+    "20261216T061121Z-w16-060f3dcb-forward-000003": {
+      "declared_size": 6,
+      "members": [
+        {
+          "rid": "e067-rand-997401481-019",
+          "operation_id": "e067-rand-997401481-019-probe-0",
+          "mode": "sequence_score"
+        },
+        {
+          "rid": "e067-rand-997401481-018",
+          "operation_id": "e067-rand-997401481-018-probe-0",
+          "mode": "sequence_score"
+        },
+        {
+          "rid": "e067-rand-997401481-017",
+          "operation_id": "e067-rand-997401481-017-probe-0",
+          "mode": "sequence_score"
+        },
+        {
+          "rid": "e067-rand-997401481-014",
+          "operation_id": "e067-rand-997401481-014-probe-0",
+          "mode": "sequence_score"
+        },
+        {
+          "rid": "e067-rand-997401481-020",
+          "operation_id": "e067-rand-997401481-020-probe-0",
+          "mode": "sequence_score"
+        },
+        {
+          "rid": "e067-rand-997401481-015",
+          "operation_id": "e067-rand-997401481-015-probe-0",
+          "mode": "sequence_score"
+        }
+      ],
+      "waited_decode_steps": [
+        16,
+        16,
+        16,
+        16,
+        16,
+        16
+      ],
+      "dispatch_reasons": [
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout"
+      ]
+    },
+    "20261216T061121Z-w16-060f3dcb-forward-000004": {
+      "declared_size": 2,
+      "members": [
+        {
+          "rid": "e067-rand-997401481-007",
+          "operation_id": "e067-rand-997401481-007-probe-0",
+          "mode": "append"
+        },
+        {
+          "rid": "e067-rand-997401481-009",
+          "operation_id": "e067-rand-997401481-009-probe-0",
+          "mode": "append"
+        }
+      ],
+      "waited_decode_steps": [
+        16,
+        16
+      ],
+      "dispatch_reasons": [
+        "timeout",
+        "timeout"
+      ]
+    },
+    "20261216T061121Z-w16-060f3dcb-forward-000005": {
+      "declared_size": 5,
+      "members": [
+        {
+          "rid": "e067-rand-997401481-011",
+          "operation_id": "e067-rand-997401481-011-probe-0",
+          "mode": "append"
+        },
+        {
+          "rid": "e067-rand-997401481-010",
+          "operation_id": "e067-rand-997401481-010-probe-0",
+          "mode": "append"
+        },
+        {
+          "rid": "e067-rand-997401481-008",
+          "operation_id": "e067-rand-997401481-008-probe-0",
+          "mode": "append"
+        },
+        {
+          "rid": "e067-rand-997401481-012",
+          "operation_id": "e067-rand-997401481-012-probe-0",
+          "mode": "append"
+        },
+        {
+          "rid": "e067-rand-997401481-013",
+          "operation_id": "e067-rand-997401481-013-probe-0",
+          "mode": "append"
+        }
+      ],
+      "waited_decode_steps": [
+        16,
+        16,
+        16,
+        16,
+        16
+      ],
+      "dispatch_reasons": [
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout"
+      ]
+    }
+  },
+  "max_ready_wait_decode_steps": 16,
+  "wait_step_values": [
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16
+  ],
+  "wait_bound_pass": true,
+  "all_operations_accounted_once": true,
+  "forward_member_accounting_pass": true,
+  "evidence": {
+    "plans": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/w16-capacity/20261216T061121Z-w16-060f3dcb/plans.json",
+    "transactions": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/w16-capacity/20261216T061121Z-w16-060f3dcb/transactions.jsonl",
+    "server_log": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/w16-capacity/20261216T061121Z-w16-060f3dcb/server.log",
+    "clients": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/w16-capacity/20261216T061121Z-w16-060f3dcb/clients",
+    "native_forward_ledger": "experiments/E067-v1.0-v100-compat/evidence/w16-capacity/20261216T061121Z-w16-060f3dcb/transactions.jsonl",
+    "forward_identity_source": "Each post-Forward transaction ledger event records the unique native Forward batch ID, actual members, size, wait boundary, and Forward timestamps."
+  }
+}

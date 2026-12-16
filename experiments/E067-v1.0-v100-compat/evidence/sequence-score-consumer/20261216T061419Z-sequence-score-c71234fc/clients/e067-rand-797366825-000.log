@@ -1,0 +1,103 @@
+{
+  "rid": "e067-rand-797366825-000",
+  "operation_id": "e066-plan-b2b5e0fca9a54087bfcf6ce22b67390a",
+  "response_id": "e067-rand-797366825-000",
+  "finish_reason": "length",
+  "text": "We need to parse the user's message: \"independent randomized request 0\". This seems like a fragment, possibly from a previous context or a specific task",
+  "response_token_ids": [
+    2083,
+    1094,
+    310,
+    22415,
+    278,
+    4695,
+    589,
+    5781,
+    34,
+    496,
+    549,
+    29064,
+    25537,
+    5439,
+    229,
+    24,
+    2784,
+    969,
+    5917,
+    1171,
+    267,
+    16184,
+    20,
+    10708,
+    487,
+    267,
+    3474,
+    4679,
+    432,
+    267,
+    3179,
+    4388
+  ],
+  "sglext_output_token_ids": null,
+  "cognitive_operation_results": [
+    {
+      "operation_id": "e067-rand-797366825-000-probe-0",
+      "mode": "sequence_score",
+      "result": [
+        -22.996322631835938
+      ],
+      "score_positions": [
+        18
+      ]
+    }
+  ],
+  "usage": {
+    "completion_tokens": 32,
+    "prompt_tokens": 16,
+    "total_tokens": 48,
+    "completion_tokens_details": {
+      "accepted_prediction_tokens": null,
+      "audio_tokens": null,
+      "reasoning_tokens": 0,
+      "rejected_prediction_tokens": null
+    },
+    "prompt_tokens_details": null,
+    "reasoning_tokens": 0
+  },
+  "usage_consistent_with_response_token_ids": true,
+  "response_count": 1,
+  "runtime_test_plan": [
+    {
+      "after_output_tokens": 2,
+      "mode": "sequence_score",
+      "token_ids": [
+        101
+      ],
+      "score_positions": [
+        0
+      ],
+      "operation_id": "e067-rand-797366825-000-probe-0"
+    }
+  ],
+  "final_after_output_tokens": 32,
+  "plan_override": true,
+  "minimal_prompt": true,
+  "prompt_token_ids": [
+    124894,
+    124899,
+    5922,
+    207,
+    549,
+    29064,
+    25537,
+    5439,
+    229,
+    24,
+    124900,
+    207,
+    124899,
+    63514,
+    207,
+    124901
+  ]
+}

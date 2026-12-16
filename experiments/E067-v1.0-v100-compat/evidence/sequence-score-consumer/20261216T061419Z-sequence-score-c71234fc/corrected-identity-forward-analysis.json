@@ -1,0 +1,232 @@
+{
+  "source_old_run": "experiments/E067-v1.0-v100-compat/evidence/candidate-correctness/20261215T203345Z-correct-f1434f91",
+  "current_run": "experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T061419Z-sequence-score-c71234fc",
+  "check_correction": "The first checker compared complete post-operation generation and requested row_slices operation IDs (not emitted by the observer). Recheck uses the identical formal output prefix through each Probe boundary and correlates actual row RIDs to the transaction ledger Forward batch membership.",
+  "all_eight_prompt_prefix_boundary_and_transaction_inputs_match": true,
+  "one_unique_sequence_score_per_rid": true,
+  "one_actual_native_batch8_forward": true,
+  "append_counted_as_probe_pass": false,
+  "actual_rows": [
+    {
+      "rid": "e067-rand-797366825-000",
+      "operation_id": "e067-rand-797366825-000-probe-0",
+      "after_output_tokens": 2,
+      "prompt_ids_match": true,
+      "formal_history_through_pending_token_match": true,
+      "decoded_prefix_match": true,
+      "transaction_prefix_matches_prompt_plus_decode": true,
+      "transaction_tokens_match": true,
+      "transaction_length": 1,
+      "mode": "sequence_score",
+      "score_positions": [
+        18
+      ],
+      "sdk_sequence_score": [
+        -22.996322631835938
+      ],
+      "forward_batch_id": "20261216T061419Z-sequence-score-c71234fc-forward-000001",
+      "forward_batch_size": 8,
+      "ready_wait_steps": 3,
+      "forward_span": [
+        17,
+        19
+      ],
+      "actual_forward_logprob_row0": -22.996322631835938
+    },
+    {
+      "rid": "e067-rand-797366825-001",
+      "operation_id": "e067-rand-797366825-001-probe-0",
+      "after_output_tokens": 2,
+      "prompt_ids_match": true,
+      "formal_history_through_pending_token_match": true,
+      "decoded_prefix_match": true,
+      "transaction_prefix_matches_prompt_plus_decode": true,
+      "transaction_tokens_match": true,
+      "transaction_length": 2,
+      "mode": "sequence_score",
+      "score_positions": [
+        18
+      ],
+      "sdk_sequence_score": [
+        -25.377838134765625
+      ],
+      "forward_batch_id": "20261216T061419Z-sequence-score-c71234fc-forward-000001",
+      "forward_batch_size": 8,
+      "ready_wait_steps": 3,
+      "forward_span": [
+        17,
+        20
+      ],
+      "actual_forward_logprob_row0": -25.377838134765625
+    },
+    {
+      "rid": "e067-rand-797366825-002",
+      "operation_id": "e067-rand-797366825-002-probe-0",
+      "after_output_tokens": 3,
+      "prompt_ids_match": true,
+      "formal_history_through_pending_token_match": true,
+      "decoded_prefix_match": true,
+      "transaction_prefix_matches_prompt_plus_decode": true,
+      "transaction_tokens_match": true,
+      "transaction_length": 1,
+      "mode": "sequence_score",
+      "score_positions": [
+        19
+      ],
+      "sdk_sequence_score": [
+        -27.574657440185547
+      ],
+      "forward_batch_id": "20261216T061419Z-sequence-score-c71234fc-forward-000001",
+      "forward_batch_size": 8,
+      "ready_wait_steps": 2,
+      "forward_span": [
+        18,
+        20
+      ],
+      "actual_forward_logprob_row0": -27.574657440185547
+    },
+    {
+      "rid": "e067-rand-797366825-003",
+      "operation_id": "e067-rand-797366825-003-probe-0",
+      "after_output_tokens": 3,
+      "prompt_ids_match": true,
+      "formal_history_through_pending_token_match": true,
+      "decoded_prefix_match": true,
+      "transaction_prefix_matches_prompt_plus_decode": true,
+      "transaction_tokens_match": true,
+      "transaction_length": 2,
+      "mode": "sequence_score",
+      "score_positions": [
+        19
+      ],
+      "sdk_sequence_score": [
+        -28.51349449157715
+      ],
+      "forward_batch_id": "20261216T061419Z-sequence-score-c71234fc-forward-000001",
+      "forward_batch_size": 8,
+      "ready_wait_steps": 2,
+      "forward_span": [
+        18,
+        21
+      ],
+      "actual_forward_logprob_row0": -28.51349449157715
+    },
+    {
+      "rid": "e067-rand-797366825-004",
+      "operation_id": "e067-rand-797366825-004-probe-0",
+      "after_output_tokens": 4,
+      "prompt_ids_match": true,
+      "formal_history_through_pending_token_match": true,
+      "decoded_prefix_match": true,
+      "transaction_prefix_matches_prompt_plus_decode": true,
+      "transaction_tokens_match": true,
+      "transaction_length": 1,
+      "mode": "sequence_score",
+      "score_positions": [
+        20
+      ],
+      "sdk_sequence_score": [
+        -31.042877197265625
+      ],
+      "forward_batch_id": "20261216T061419Z-sequence-score-c71234fc-forward-000001",
+      "forward_batch_size": 8,
+      "ready_wait_steps": 1,
+      "forward_span": [
+        19,
+        21
+      ],
+      "actual_forward_logprob_row0": -31.042877197265625
+    },
+    {
+      "rid": "e067-rand-797366825-005",
+      "operation_id": "e067-rand-797366825-005-probe-0",
+      "after_output_tokens": 4,
+      "prompt_ids_match": true,
+      "formal_history_through_pending_token_match": true,
+      "decoded_prefix_match": true,
+      "transaction_prefix_matches_prompt_plus_decode": true,
+      "transaction_tokens_match": true,
+      "transaction_length": 2,
+      "mode": "sequence_score",
+      "score_positions": [
+        20
+      ],
+      "sdk_sequence_score": [
+        -24.621728897094727
+      ],
+      "forward_batch_id": "20261216T061419Z-sequence-score-c71234fc-forward-000001",
+      "forward_batch_size": 8,
+      "ready_wait_steps": 1,
+      "forward_span": [
+        19,
+        22
+      ],
+      "actual_forward_logprob_row0": -24.621728897094727
+    },
+    {
+      "rid": "e067-rand-797366825-006",
+      "operation_id": "e067-rand-797366825-006-probe-0",
+      "after_output_tokens": 5,
+      "prompt_ids_match": true,
+      "formal_history_through_pending_token_match": true,
+      "decoded_prefix_match": true,
+      "transaction_prefix_matches_prompt_plus_decode": true,
+      "transaction_tokens_match": true,
+      "transaction_length": 1,
+      "mode": "sequence_score",
+      "score_positions": [
+        21
+      ],
+      "sdk_sequence_score": [
+        -31.986263275146484
+      ],
+      "forward_batch_id": "20261216T061419Z-sequence-score-c71234fc-forward-000001",
+      "forward_batch_size": 8,
+      "ready_wait_steps": 0,
+      "forward_span": [
+        20,
+        22
+      ],
+      "actual_forward_logprob_row0": -31.986263275146484
+    },
+    {
+      "rid": "e067-rand-797366825-007",
+      "operation_id": "e067-rand-797366825-007-probe-0",
+      "after_output_tokens": 5,
+      "prompt_ids_match": true,
+      "formal_history_through_pending_token_match": true,
+      "decoded_prefix_match": true,
+      "transaction_prefix_matches_prompt_plus_decode": true,
+      "transaction_tokens_match": true,
+      "transaction_length": 2,
+      "mode": "sequence_score",
+      "score_positions": [
+        21
+      ],
+      "sdk_sequence_score": [
+        -32.07004928588867
+      ],
+      "forward_batch_id": "20261216T061419Z-sequence-score-c71234fc-forward-000001",
+      "forward_batch_size": 8,
+      "ready_wait_steps": 0,
+      "forward_span": [
+        20,
+        23
+      ],
+      "actual_forward_logprob_row0": -32.07004928588867
+    }
+  ],
+  "actual_forward_capture": {
+    "batch_size": 8,
+    "rids": [
+      "e067-rand-797366825-001",
+      "e067-rand-797366825-000",
+      "e067-rand-797366825-002",
+      "e067-rand-797366825-003",
+      "e067-rand-797366825-005",
+      "e067-rand-797366825-004",
+      "e067-rand-797366825-007",
+      "e067-rand-797366825-006"
+    ]
+  }
+}

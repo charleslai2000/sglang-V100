@@ -1,0 +1,37 @@
+{
+  "run_id": "20261216T063155Z-w16-044f0acf",
+  "artifacts": {
+    "client-run.log": {
+      "bytes": 13531,
+      "sha256": "9844f153f91706a61cdd2df09f2dc300fae6902feb10aa6cb43534537a272b43"
+    },
+    "observer-armed": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "plans.json": {
+      "bytes": 4594,
+      "sha256": "f4e7f9ef99502059fc451b98c7c807bb5a5abd79b9a602108f4adc01cf129cd6"
+    },
+    "server.log": {
+      "bytes": 86966,
+      "sha256": "ba395f592362545d6f125dc200b2858de6d64547581c0215fe5e601c598640e4"
+    },
+    "target-rids.txt": {
+      "bytes": 504,
+      "sha256": "fd5460fed90295bdf58339547d1900bc214c176cb4366052555ca700bb025e5b"
+    },
+    "transactions.jsonl": {
+      "bytes": 84442,
+      "sha256": "6ab2945c48dfb261830e37241c7a797040c336a7b0017b60fa38e0a28ada40bf"
+    },
+    "w16-after.json": {
+      "bytes": 7894,
+      "sha256": "6e322f8362b3cd631e83525e3bc4d0465ab83e7d4e369de74a5e77faecb32d85"
+    },
+    "w16-before.json": {
+      "bytes": 878,
+      "sha256": "92cfd2e7db95176167e953635fb863467505f8363df1399da0ce500942da0ffd"
+    }
+  }
+}

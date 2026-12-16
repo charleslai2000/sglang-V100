@@ -1,0 +1,73 @@
+Skipping import of cpp extensions due to incompatible torch version. Please upgrade to torch >= 2.11.0 (found 2.9.1+cu128).
+[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
+[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
+[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
+[Gloo] Rank 0 is connected to 0 peer ranks. Expected number of connected peer ranks is : 0
+Ignore import error when loading sglang.srt.models.deepseek_v4: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.deepseek_v4_boundary: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.deepseek_v4_dspark: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.deepseek_v4_mhc: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.deepseek_v4_nextn: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.deepseek_v4_platform_stage: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.deepseek_v4_replay_tail: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.ernie55: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.ernie55_dspark: No module named 'deep_gemm'
+Ignore import error when loading sglang.srt.models.ernie55_nextn: No module named 'deep_gemm'
+
+Multi-thread loading shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+Multi-thread loading shards: 100% Completed | 1/1 [00:03<00:00,  3.92s/it]
+Multi-thread loading shards: 100% Completed | 1/1 [00:03<00:00,  3.92s/it]
+{
+  "pass": true,
+  "rid": "e067-rand-797366825-005",
+  "operation_id": "e067-rand-797366825-005-probe-0",
+  "after_output_tokens": 4,
+  "batch_capture_size": 8,
+  "identity_verified": true,
+  "transaction_token_ids": [
+    22415,
+    106,
+    206
+  ],
+  "captured_batch_span_logprobs": [
+    -24.621728897094727,
+    -11.305371284484863,
+    -13.678756713867188
+  ],
+  "native_sglang_stream_span_logprobs": [
+    -24.63149070739746,
+    -11.308364868164062,
+    -13.680818557739258
+  ],
+  "span_absolute_deltas": [
+    0.009761810302734375,
+    0.0029935836791992188,
+    0.0020618438720703125
+  ],
+  "max_span_delta": 0.009761810302734375,
+  "candidate_token_ids": [],
+  "sdk_candidate_logprobs": [
+    -24.621728897094727
+  ],
+  "native_sglang_stream_candidate_logprobs": [],
+  "candidate_absolute_deltas": [],
+  "max_candidate_delta": 0.0,
+  "sequence_score_positions": [
+    20
+  ],
+  "sequence_score_rows": [
+    0
+  ],
+  "sdk_sequence_logprobs": [
+    -24.621728897094727
+  ],
+  "native_sglang_stream_sequence_logprobs": [
+    -24.63149070739746
+  ],
+  "sequence_absolute_deltas": [
+    0.009761810302734375
+  ],
+  "max_sequence_delta": 0.009761810302734375,
+  "sequence_score_pass": true,
+  "tolerance": 0.02
+}

@@ -1,0 +1,54 @@
+{
+  "pass": true,
+  "rid": "e067-rand-797366825-001",
+  "operation_id": "e067-rand-797366825-001-probe-0",
+  "after_output_tokens": 2,
+  "batch_capture_size": 8,
+  "identity_verified": true,
+  "transaction_token_ids": [
+    1094,
+    102,
+    202
+  ],
+  "captured_batch_span_logprobs": [
+    -25.377838134765625,
+    -17.977354049682617,
+    -10.71099853515625
+  ],
+  "native_sglang_stream_span_logprobs": [
+    -25.36929702758789,
+    -17.983949661254883,
+    -10.715843200683594
+  ],
+  "span_absolute_deltas": [
+    0.008541107177734375,
+    0.006595611572265625,
+    0.00484466552734375
+  ],
+  "max_span_delta": 0.008541107177734375,
+  "candidate_token_ids": [],
+  "sdk_candidate_logprobs": [
+    -25.377838134765625
+  ],
+  "native_sglang_stream_candidate_logprobs": [],
+  "candidate_absolute_deltas": [],
+  "max_candidate_delta": 0.0,
+  "sequence_score_positions": [
+    18
+  ],
+  "sequence_score_rows": [
+    0
+  ],
+  "sdk_sequence_logprobs": [
+    -25.377838134765625
+  ],
+  "native_sglang_stream_sequence_logprobs": [
+    -25.36929702758789
+  ],
+  "sequence_absolute_deltas": [
+    0.008541107177734375
+  ],
+  "max_sequence_delta": 0.008541107177734375,
+  "sequence_score_pass": true,
+  "tolerance": 0.02
+}

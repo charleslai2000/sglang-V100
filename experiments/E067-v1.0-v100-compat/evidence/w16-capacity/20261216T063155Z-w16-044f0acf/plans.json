@@ -1,0 +1,272 @@
+{
+  "e067-rand-997402715-000": [
+    {
+      "after_output_tokens": 1,
+      "mode": "transient_probe",
+      "token_ids": [
+        310,
+        410
+      ],
+      "candidate_token_ids": [
+        1004,
+        1104
+      ]
+    }
+  ],
+  "e067-rand-997402715-001": [
+    {
+      "after_output_tokens": 1,
+      "mode": "transient_probe",
+      "token_ids": [
+        311,
+        411
+      ],
+      "candidate_token_ids": [
+        1005,
+        1105
+      ]
+    }
+  ],
+  "e067-rand-997402715-002": [
+    {
+      "after_output_tokens": 1,
+      "mode": "transient_probe",
+      "token_ids": [
+        312,
+        412
+      ],
+      "candidate_token_ids": [
+        1006,
+        1106
+      ]
+    }
+  ],
+  "e067-rand-997402715-003": [
+    {
+      "after_output_tokens": 1,
+      "mode": "transient_probe",
+      "token_ids": [
+        313,
+        413
+      ],
+      "candidate_token_ids": [
+        1007,
+        1107
+      ]
+    }
+  ],
+  "e067-rand-997402715-004": [
+    {
+      "after_output_tokens": 1,
+      "mode": "transient_probe",
+      "token_ids": [
+        314,
+        414
+      ],
+      "candidate_token_ids": [
+        1008,
+        1108
+      ]
+    }
+  ],
+  "e067-rand-997402715-005": [
+    {
+      "after_output_tokens": 1,
+      "mode": "transient_probe",
+      "token_ids": [
+        315,
+        415
+      ],
+      "candidate_token_ids": [
+        1009,
+        1109
+      ]
+    }
+  ],
+  "e067-rand-997402715-006": [
+    {
+      "after_output_tokens": 1,
+      "mode": "transient_probe",
+      "token_ids": [
+        316,
+        416
+      ],
+      "candidate_token_ids": [
+        1010,
+        1110
+      ]
+    }
+  ],
+  "e067-rand-997402715-007": [
+    {
+      "after_output_tokens": 1,
+      "mode": "append",
+      "token_ids": [
+        317,
+        417
+      ]
+    }
+  ],
+  "e067-rand-997402715-008": [
+    {
+      "after_output_tokens": 1,
+      "mode": "append",
+      "token_ids": [
+        318,
+        418
+      ]
+    }
+  ],
+  "e067-rand-997402715-009": [
+    {
+      "after_output_tokens": 1,
+      "mode": "append",
+      "token_ids": [
+        319,
+        419
+      ]
+    }
+  ],
+  "e067-rand-997402715-010": [
+    {
+      "after_output_tokens": 1,
+      "mode": "append",
+      "token_ids": [
+        320,
+        420
+      ]
+    }
+  ],
+  "e067-rand-997402715-011": [
+    {
+      "after_output_tokens": 1,
+      "mode": "append",
+      "token_ids": [
+        321,
+        421
+      ]
+    }
+  ],
+  "e067-rand-997402715-012": [
+    {
+      "after_output_tokens": 1,
+      "mode": "append",
+      "token_ids": [
+        322,
+        422
+      ]
+    }
+  ],
+  "e067-rand-997402715-013": [
+    {
+      "after_output_tokens": 1,
+      "mode": "append",
+      "token_ids": [
+        323,
+        423
+      ]
+    }
+  ],
+  "e067-rand-997402715-014": [
+    {
+      "after_output_tokens": 1,
+      "mode": "sequence_score",
+      "token_ids": [
+        324,
+        424
+      ],
+      "score_positions": [
+        0
+      ]
+    }
+  ],
+  "e067-rand-997402715-015": [
+    {
+      "after_output_tokens": 1,
+      "mode": "sequence_score",
+      "token_ids": [
+        325,
+        425
+      ],
+      "score_positions": [
+        0
+      ]
+    }
+  ],
+  "e067-rand-997402715-016": [
+    {
+      "after_output_tokens": 1,
+      "mode": "sequence_score",
+      "token_ids": [
+        326,
+        426
+      ],
+      "score_positions": [
+        0
+      ]
+    }
+  ],
+  "e067-rand-997402715-017": [
+    {
+      "after_output_tokens": 1,
+      "mode": "sequence_score",
+      "token_ids": [
+        327,
+        427
+      ],
+      "score_positions": [
+        0
+      ]
+    }
+  ],
+  "e067-rand-997402715-018": [
+    {
+      "after_output_tokens": 1,
+      "mode": "sequence_score",
+      "token_ids": [
+        328,
+        428
+      ],
+      "score_positions": [
+        0
+      ]
+    }
+  ],
+  "e067-rand-997402715-019": [
+    {
+      "after_output_tokens": 1,
+      "mode": "sequence_score",
+      "token_ids": [
+        329,
+        429
+      ],
+      "score_positions": [
+        0
+      ]
+    }
+  ],
+  "e067-rand-997402715-020": [
+    {
+      "after_output_tokens": 1,
+      "mode": "sequence_score",
+      "token_ids": [
+        330,
+        430
+      ],
+      "score_positions": [
+        0
+      ]
+    }
+  ],
+  "e067-rand-997402715-021": [],
+  "e067-rand-997402715-022": [],
+  "e067-rand-997402715-023": [],
+  "e067-rand-997402715-024": [],
+  "e067-rand-997402715-025": [],
+  "e067-rand-997402715-026": [],
+  "e067-rand-997402715-027": [],
+  "e067-rand-997402715-028": [],
+  "e067-rand-997402715-029": [],
+  "e067-rand-997402715-030": [],
+  "e067-rand-997402715-031": []
+}

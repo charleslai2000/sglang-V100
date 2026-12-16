@@ -1,0 +1,110 @@
+{
+  "e067-rand-797366825-000": [
+    {
+      "after_output_tokens": 2,
+      "mode": "sequence_score",
+      "token_ids": [
+        101
+      ],
+      "score_positions": [
+        0
+      ],
+      "operation_id": "e067-rand-797366825-000-probe-0"
+    }
+  ],
+  "e067-rand-797366825-001": [
+    {
+      "after_output_tokens": 2,
+      "mode": "sequence_score",
+      "token_ids": [
+        102,
+        202
+      ],
+      "score_positions": [
+        0
+      ],
+      "operation_id": "e067-rand-797366825-001-probe-0"
+    }
+  ],
+  "e067-rand-797366825-002": [
+    {
+      "after_output_tokens": 3,
+      "mode": "sequence_score",
+      "token_ids": [
+        103
+      ],
+      "score_positions": [
+        0
+      ],
+      "operation_id": "e067-rand-797366825-002-probe-0"
+    }
+  ],
+  "e067-rand-797366825-003": [
+    {
+      "after_output_tokens": 3,
+      "mode": "sequence_score",
+      "token_ids": [
+        104,
+        204
+      ],
+      "score_positions": [
+        0
+      ],
+      "operation_id": "e067-rand-797366825-003-probe-0"
+    }
+  ],
+  "e067-rand-797366825-004": [
+    {
+      "after_output_tokens": 4,
+      "mode": "sequence_score",
+      "token_ids": [
+        105
+      ],
+      "score_positions": [
+        0
+      ],
+      "operation_id": "e067-rand-797366825-004-probe-0"
+    }
+  ],
+  "e067-rand-797366825-005": [
+    {
+      "after_output_tokens": 4,
+      "mode": "sequence_score",
+      "token_ids": [
+        106,
+        206
+      ],
+      "score_positions": [
+        0
+      ],
+      "operation_id": "e067-rand-797366825-005-probe-0"
+    }
+  ],
+  "e067-rand-797366825-006": [
+    {
+      "after_output_tokens": 5,
+      "mode": "sequence_score",
+      "token_ids": [
+        107
+      ],
+      "score_positions": [
+        0
+      ],
+      "operation_id": "e067-rand-797366825-006-probe-0"
+    }
+  ],
+  "e067-rand-797366825-007": [
+    {
+      "after_output_tokens": 5,
+      "mode": "sequence_score",
+      "token_ids": [
+        108,
+        208
+      ],
+      "score_positions": [
+        0
+      ],
+      "operation_id": "e067-rand-797366825-007-probe-0"
+    }
+  ]
+}

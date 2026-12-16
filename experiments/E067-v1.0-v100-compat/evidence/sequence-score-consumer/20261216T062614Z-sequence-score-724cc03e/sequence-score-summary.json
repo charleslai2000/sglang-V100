@@ -1,0 +1,26 @@
+{
+  "run_id": "20261216T062614Z-sequence-score-724cc03e",
+  "identity_and_forward": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T062614Z-sequence-score-724cc03e/identity-and-forward-check.json",
+  "identity_pass": true,
+  "batch8_sequence_score_pass": true,
+  "hf_oracle_exit_code": 1,
+  "hf_oracle": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T062614Z-sequence-score-724cc03e/streaming-hf-oracle.json",
+  "single_row_result_count": 2,
+  "single_row_indices": [
+    0,
+    3
+  ],
+  "single_row_results": [
+    "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T062614Z-sequence-score-724cc03e/single-row-00.json",
+    "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T062614Z-sequence-score-724cc03e/single-row-03.json"
+  ],
+  "single_row_pass_count": 1,
+  "batch_logprob_tensors": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T062614Z-sequence-score-724cc03e/batch-logprob-tensors.jsonl",
+  "mamba_state_copy_trace": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T062614Z-sequence-score-724cc03e/mamba-state-copy.jsonl",
+  "evidence": {
+    "clients": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T062614Z-sequence-score-724cc03e/clients",
+    "transactions": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T062614Z-sequence-score-724cc03e/transactions.jsonl",
+    "forwards": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T062614Z-sequence-score-724cc03e/forwards.jsonl",
+    "server_log": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T062614Z-sequence-score-724cc03e/server.log"
+  }
+}

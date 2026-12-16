@@ -1,0 +1,20 @@
+Skipping import of cpp extensions due to incompatible torch version. Please upgrade to torch >= 2.11.0 (found 2.9.1+cu128).
+
+Loading weights:   0%|          | 0/286 [00:00<?, ?it/s]
+Loading weights:   0%|          | 1/286 [00:00<02:21,  2.01it/s]
+Loading weights:  38%|███▊      | 110/286 [00:00<00:00, 228.67it/s]
+Loading weights:  56%|█████▌    | 159/286 [00:00<00:00, 232.45it/s]
+Loading weights:  69%|██████▉   | 197/286 [00:01<00:00, 228.24it/s]
+Loading weights:  80%|████████  | 229/286 [00:01<00:00, 239.83it/s]
+Loading weights:  91%|█████████ | 260/286 [00:01<00:00, 221.67it/s]
+Loading weights: 100%|██████████| 286/286 [00:01<00:00, 206.72it/s]
+{
+  "pass": false,
+  "matched_operation_count": 8,
+  "span_fail_count": 2,
+  "candidate_fail_count": 0,
+  "sequence_score_fail_count": 2,
+  "max_span_delta": 0.05077362060546875,
+  "max_candidate_delta": 0.0,
+  "errors": []
+}

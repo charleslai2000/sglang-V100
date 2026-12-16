@@ -138,6 +138,8 @@ def main() -> int:
         json.loads(line) for line in ledger.read_text().splitlines() if line.strip()
         and (row := json.loads(line)).get("decision") == "pending"
     ]
+    raw_events = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
+    resource_peaks = [row for row in raw_events if row.get("event") == "resource_peak"]
     expected_ops = {f"{rid}-probe-0" for rid in rids[:21]}
     observed_ops = [row["operation_id"] for row in pending]
     if len(observed_ops) != 21 or set(observed_ops) != expected_ops:
@@ -178,6 +180,7 @@ def main() -> int:
         "wait_bound_pass": bool(wait_steps) and min(wait_steps) >= 0 and max(wait_steps) <= 16,
         "all_operations_accounted_once": len(observed_ops) == len(set(observed_ops)) == 21,
         "forward_member_accounting_pass": batches_valid,
+        "resource_peak_snapshots": resource_peaks,
         "evidence": {
             "plans": str(plans_path), "native_forward_ledger": str(ledger),
             "server_log": str(log_path),

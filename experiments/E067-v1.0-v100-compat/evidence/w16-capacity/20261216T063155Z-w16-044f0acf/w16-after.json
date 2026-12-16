@@ -1,0 +1,288 @@
+{
+  "run_id": "20261216T063155Z-w16-044f0acf",
+  "seed": 997402715,
+  "config": {
+    "max_running_requests": 32,
+    "micro_extend_transaction_capacity": 8,
+    "max_micro_extend_batch_size": 8,
+    "micro_extend_max_wait_steps": 16,
+    "page_size": 256,
+    "disable_overlap_schedule": true,
+    "disable_radix_cache": true
+  },
+  "requests": 32,
+  "operation_groups": {
+    "transient_probe": 7,
+    "append": 7,
+    "sequence_score": 7
+  },
+  "ordinary_decode_requests": 11,
+  "pending_operation_count": 21,
+  "unique_forward_batches": 5,
+  "forward_batch_sizes": {
+    "20261216T063155Z-w16-044f0acf-forward-000001": 7,
+    "20261216T063155Z-w16-044f0acf-forward-000002": 1,
+    "20261216T063155Z-w16-044f0acf-forward-000003": 7,
+    "20261216T063155Z-w16-044f0acf-forward-000004": 1,
+    "20261216T063155Z-w16-044f0acf-forward-000005": 5
+  },
+  "forward_batches": {
+    "20261216T063155Z-w16-044f0acf-forward-000001": {
+      "declared_size": 7,
+      "members": [
+        {
+          "rid": "e067-rand-997402715-007",
+          "operation_id": "e067-rand-997402715-007-probe-0",
+          "mode": "append"
+        },
+        {
+          "rid": "e067-rand-997402715-008",
+          "operation_id": "e067-rand-997402715-008-probe-0",
+          "mode": "append"
+        },
+        {
+          "rid": "e067-rand-997402715-009",
+          "operation_id": "e067-rand-997402715-009-probe-0",
+          "mode": "append"
+        },
+        {
+          "rid": "e067-rand-997402715-010",
+          "operation_id": "e067-rand-997402715-010-probe-0",
+          "mode": "append"
+        },
+        {
+          "rid": "e067-rand-997402715-013",
+          "operation_id": "e067-rand-997402715-013-probe-0",
+          "mode": "append"
+        },
+        {
+          "rid": "e067-rand-997402715-011",
+          "operation_id": "e067-rand-997402715-011-probe-0",
+          "mode": "append"
+        },
+        {
+          "rid": "e067-rand-997402715-012",
+          "operation_id": "e067-rand-997402715-012-probe-0",
+          "mode": "append"
+        }
+      ],
+      "waited_decode_steps": [
+        16,
+        16,
+        16,
+        16,
+        16,
+        16,
+        16
+      ],
+      "dispatch_reasons": [
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout"
+      ]
+    },
+    "20261216T063155Z-w16-044f0acf-forward-000002": {
+      "declared_size": 1,
+      "members": [
+        {
+          "rid": "e067-rand-997402715-003",
+          "operation_id": "e067-rand-997402715-003-probe-0",
+          "mode": "transient_probe"
+        }
+      ],
+      "waited_decode_steps": [
+        16
+      ],
+      "dispatch_reasons": [
+        "timeout"
+      ]
+    },
+    "20261216T063155Z-w16-044f0acf-forward-000003": {
+      "declared_size": 7,
+      "members": [
+        {
+          "rid": "e067-rand-997402715-016",
+          "operation_id": "e067-rand-997402715-016-probe-0",
+          "mode": "sequence_score"
+        },
+        {
+          "rid": "e067-rand-997402715-015",
+          "operation_id": "e067-rand-997402715-015-probe-0",
+          "mode": "sequence_score"
+        },
+        {
+          "rid": "e067-rand-997402715-020",
+          "operation_id": "e067-rand-997402715-020-probe-0",
+          "mode": "sequence_score"
+        },
+        {
+          "rid": "e067-rand-997402715-018",
+          "operation_id": "e067-rand-997402715-018-probe-0",
+          "mode": "sequence_score"
+        },
+        {
+          "rid": "e067-rand-997402715-017",
+          "operation_id": "e067-rand-997402715-017-probe-0",
+          "mode": "sequence_score"
+        },
+        {
+          "rid": "e067-rand-997402715-014",
+          "operation_id": "e067-rand-997402715-014-probe-0",
+          "mode": "sequence_score"
+        },
+        {
+          "rid": "e067-rand-997402715-019",
+          "operation_id": "e067-rand-997402715-019-probe-0",
+          "mode": "sequence_score"
+        }
+      ],
+      "waited_decode_steps": [
+        16,
+        16,
+        16,
+        16,
+        16,
+        16,
+        16
+      ],
+      "dispatch_reasons": [
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout"
+      ]
+    },
+    "20261216T063155Z-w16-044f0acf-forward-000004": {
+      "declared_size": 1,
+      "members": [
+        {
+          "rid": "e067-rand-997402715-001",
+          "operation_id": "e067-rand-997402715-001-probe-0",
+          "mode": "transient_probe"
+        }
+      ],
+      "waited_decode_steps": [
+        16
+      ],
+      "dispatch_reasons": [
+        "timeout"
+      ]
+    },
+    "20261216T063155Z-w16-044f0acf-forward-000005": {
+      "declared_size": 5,
+      "members": [
+        {
+          "rid": "e067-rand-997402715-004",
+          "operation_id": "e067-rand-997402715-004-probe-0",
+          "mode": "transient_probe"
+        },
+        {
+          "rid": "e067-rand-997402715-002",
+          "operation_id": "e067-rand-997402715-002-probe-0",
+          "mode": "transient_probe"
+        },
+        {
+          "rid": "e067-rand-997402715-006",
+          "operation_id": "e067-rand-997402715-006-probe-0",
+          "mode": "transient_probe"
+        },
+        {
+          "rid": "e067-rand-997402715-000",
+          "operation_id": "e067-rand-997402715-000-probe-0",
+          "mode": "transient_probe"
+        },
+        {
+          "rid": "e067-rand-997402715-005",
+          "operation_id": "e067-rand-997402715-005-probe-0",
+          "mode": "transient_probe"
+        }
+      ],
+      "waited_decode_steps": [
+        16,
+        16,
+        16,
+        16,
+        16
+      ],
+      "dispatch_reasons": [
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout"
+      ]
+    }
+  },
+  "max_ready_wait_decode_steps": 16,
+  "wait_step_values": [
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16
+  ],
+  "wait_bound_pass": true,
+  "all_operations_accounted_once": true,
+  "forward_member_accounting_pass": true,
+  "evidence": {
+    "plans": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/w16-capacity/20261216T063155Z-w16-044f0acf/plans.json",
+    "native_forward_ledger": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/w16-capacity/20261216T063155Z-w16-044f0acf/transactions.jsonl",
+    "server_log": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/w16-capacity/20261216T063155Z-w16-044f0acf/server.log",
+    "clients": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/w16-capacity/20261216T063155Z-w16-044f0acf/clients",
+    "forward_identity_source": "each post-Forward transaction ledger event includes unique Forward batch ID, actual members, size, wait boundary, and Forward timestamps",
+    "transactions_sha256": "6ab2945c48dfb261830e37241c7a797040c336a7b0017b60fa38e0a28ada40bf"
+  },
+  "resource_peak_snapshots": [
+    {
+      "event": "resource_peak",
+      "formal_requests": 32,
+      "transaction_capacity": 8,
+      "transaction_req_rows": 8,
+      "transaction_state_slots": 1,
+      "running_requests": 19,
+      "paused_requests": 13,
+      "transaction_capacity_in_use": 8,
+      "transaction_req_rows_in_use": 8,
+      "req_pool_size": 32,
+      "req_pool_alloc_size": 41,
+      "req_pool_available_rows": 0,
+      "mamba_capacity": 64,
+      "mamba_active_slots": 40,
+      "transaction_state_slots_in_use": 1,
+      "kv_available_tokens": 22784,
+      "full_kv_available_tokens": 758272,
+      "swa_kv_available_tokens": 22784,
+      "sampled_monotonic": 585594.970312915
+    }
+  ],
+  "forward_batch_histogram": {
+    "1": 2,
+    "5": 1,
+    "7": 2
+  },
+  "full_batch_forward_count": 0,
+  "timeout_forwards": 5
+}

@@ -1,0 +1,10 @@
+{
+  "run_id": "20261216T061121Z-w16-060f3dcb",
+  "before": "experiments/E067-v1.0-v100-compat/evidence/w16-capacity/20261216T061121Z-w16-060f3dcb/w16-before.json",
+  "after": "experiments/E067-v1.0-v100-compat/evidence/w16-capacity/20261216T061121Z-w16-060f3dcb/w16-after.json",
+  "raw_native_forward_ledger": "experiments/E067-v1.0-v100-compat/evidence/w16-capacity/20261216T061121Z-w16-060f3dcb/transactions.jsonl",
+  "raw_client_results": "experiments/E067-v1.0-v100-compat/evidence/w16-capacity/20261216T061121Z-w16-060f3dcb/clients",
+  "raw_server_log": "experiments/E067-v1.0-v100-compat/evidence/w16-capacity/20261216T061121Z-w16-060f3dcb/server.log",
+  "service_shutdown_confirmed": true,
+  "gpu_released_after_run": true
+}

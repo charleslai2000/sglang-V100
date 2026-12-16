@@ -1,0 +1,37 @@
+{
+  "source": "architect review reproduction supplied with the REWORK instruction",
+  "scenario": {
+    "ready_groups": {
+      "transient_probe": 7,
+      "append": 7,
+      "sequence_score": 7
+    },
+    "ordinary_decode_requests": 11,
+    "transaction_capacity": 8,
+    "pending_hold_ms": 0
+  },
+  "observed_dispatches": [
+    {
+      "waited_decode_steps": 16,
+      "members": {
+        "transient_probe": 7,
+        "append": 1
+      }
+    },
+    {
+      "waited_decode_steps": 16,
+      "members": {
+        "append": 6,
+        "sequence_score": 2
+      }
+    },
+    {
+      "waited_decode_steps": 17,
+      "members": {
+        "sequence_score": 5
+      }
+    }
+  ],
+  "failure": "ordinary Decode advanced after a capacity-filling dispatch at the W16 boundary",
+  "classification": "architect reproduction; prior execution artifact not present in this run directory"
+}
