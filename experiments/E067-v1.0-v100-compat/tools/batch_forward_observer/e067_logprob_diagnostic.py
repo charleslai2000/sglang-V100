@@ -346,19 +346,19 @@ def install_layer_diagnostic(runner) -> None:
                 "fp32_component_references": {},
                 "conv_prefill": context["conv_prefill"],
             }
-            proj_input = context["component_inputs"].get(
-                "model.layers.0.conv.in_proj"
-            )
-            if proj_input is not None:
-                module = dict(runner.model.named_modules())[
-                    "model.layers.0.conv.in_proj"
-                ]
+            modules = dict(runner.model.named_modules())
+            for name in (
+                "model.layers.0.conv.in_proj",
+                "model.layers.0.conv.out_proj",
+            ):
+                linear_input = context["component_inputs"].get(name)
+                module = modules.get(name)
+                if linear_input is None or module is None or not hasattr(module, "weight"):
+                    continue
                 weight = module.weight.detach().float().cpu()
                 bias = getattr(module, "bias", None)
-                captured["fp32_component_references"][
-                    "model.layers.0.conv.in_proj"
-                ] = torch.nn.functional.linear(
-                    proj_input.float(),
+                captured["fp32_component_references"][name] = torch.nn.functional.linear(
+                    linear_input.float(),
                     weight,
                     bias.detach().float().cpu() if bias is not None else None,
                 )
