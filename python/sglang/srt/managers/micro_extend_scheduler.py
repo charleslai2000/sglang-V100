@@ -2224,26 +2224,48 @@ class SchedulerMicroExtendExecutor:
             ),
             None,
         )
-        if repetition is not None:
+        repetition_prepared = (
+            repetition is not None and repetition.is_prepared()
+        )
+        if repetition_prepared:
             repetition.repetition_penalties = torch.full_like(
                 repetition.repetition_penalties, float(repetition_penalty)
             )
-        history = set()
-        for token_id in token_ids:
-            token = torch.tensor(
-                [int(token_id)],
-                dtype=torch.int64,
-                device=sampling_info.temperatures.device,
-            )
-            orchestrator.cumulate_output_tokens(token)
-            history.add(int(token_id))
-            # Decode feeds generated tokens through the native API. Prompt
-            # history is seeded in the same native penalizer accumulator.
-            if repetition is not None:
-                repetition.cumulated_repetition_penalties[:, int(token_id)] = (
-                    repetition.repetition_penalties[:, 0]
+
+        prepared = [
+            penalizer
+            for penalizer in orchestrator.penalizers.values()
+            if penalizer.is_prepared()
+        ]
+        history = {int(token_id) for token_id in token_ids}
+        if repetition_prepared and len(prepared) == 1:
+            # Repetition is set-like: deduplicating IDs is exact and turns
+            # thousands of per-token CUDA updates into one batched scatter.
+            unique_ids = sorted(history)
+            if unique_ids:
+                indices = torch.tensor(
+                    unique_ids,
+                    dtype=torch.int64,
+                    device=sampling_info.temperatures.device,
+                ).view(1, -1)
+                source = repetition.repetition_penalties.expand(
+                    -1, len(unique_ids)
                 )
-        if repetition is not None:
+                repetition.cumulated_repetition_penalties.scatter_(
+                    dim=1, index=indices, src=source
+                )
+        else:
+            # Frequency, presence, and min-new-token penalties depend on
+            # multiplicity or sequence length; retain their native per-token
+            # accumulation semantics. The orchestrator skips unprepared rows.
+            for token_id in token_ids:
+                token = torch.tensor(
+                    [int(token_id)],
+                    dtype=torch.int64,
+                    device=sampling_info.temperatures.device,
+                )
+                orchestrator.cumulate_output_tokens(token)
+        if repetition_prepared:
             repetition._micro_extend_history_tokens = history
 
     @classmethod

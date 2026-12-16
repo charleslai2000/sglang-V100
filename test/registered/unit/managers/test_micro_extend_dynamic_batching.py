@@ -164,6 +164,78 @@ def test_transient_extend_does_not_rebuild_unconsumed_penalty_history():
     assert result is info
 
 
+def test_penalty_history_uses_native_path_when_repetition_is_unprepared():
+    import torch
+
+    class FakePenalizer:
+        def __init__(self, prepared):
+            self.prepared = prepared
+
+        def is_prepared(self):
+            return self.prepared
+
+    repetition_type = type("BatchedRepetitionPenalizer", (), {})
+    cases = (
+        "BatchedFrequencyPenalizer",
+        "BatchedPresencePenalizer",
+        "BatchedMinNewTokensPenalizer",
+    )
+    for active_name in cases:
+        repetition = FakePenalizer(False)
+        active = FakePenalizer(True)
+        observed = []
+        orchestrator = SimpleNamespace(
+            is_required=True,
+            penalizers={repetition_type: repetition, type(active_name, (), {}): active},
+            cumulate_output_tokens=lambda ids: observed.extend(ids.tolist()),
+        )
+        info = SimpleNamespace(
+            penalizer_orchestrator=orchestrator,
+            temperatures=torch.empty(0, device="cpu"),
+        )
+        SchedulerMicroExtendExecutor._cumulate_penalty_tokens(
+            info, (7, 7, 11), repetition_penalty=1.0
+        )
+        assert observed == [7, 7, 11]
+        assert not hasattr(repetition, "repetition_penalties")
+
+
+def test_repetition_only_history_batch_matches_native_token_accumulation():
+    import torch
+
+    class FakeRepetition:
+        def __init__(self):
+            self.repetition_penalties = torch.tensor([[1.25]])
+            self.cumulated_repetition_penalties = torch.ones((1, 16))
+            self._micro_extend_history_tokens = None
+
+        def is_prepared(self):
+            return True
+
+    repetition_type = type("BatchedRepetitionPenalizer", (), {})
+    repetition = FakeRepetition()
+    orchestrator = SimpleNamespace(
+        is_required=True,
+        penalizers={repetition_type: repetition},
+        cumulate_output_tokens=lambda _ids: (_ for _ in ()).throw(
+            AssertionError("repetition fast path should use one batched scatter")
+        ),
+    )
+    info = SimpleNamespace(
+        penalizer_orchestrator=orchestrator,
+        temperatures=torch.empty(0, device="cpu"),
+    )
+    history = (4, 4, 9, 4)
+    native = torch.ones((1, 16))
+    for token_id in history:
+        native[:, token_id] = 1.25
+    SchedulerMicroExtendExecutor._cumulate_penalty_tokens(
+        info, history, repetition_penalty=1.25
+    )
+    assert torch.equal(repetition.cumulated_repetition_penalties, native)
+    assert repetition._micro_extend_history_tokens == {4, 9}
+
+
 def test_dynamic_queue_dispatches_at_wait_limit_without_batch_of_one_override():
     first = _request("oldest", "op-oldest") + (15,)
     younger_req, younger_step = _request("younger", "op-younger")

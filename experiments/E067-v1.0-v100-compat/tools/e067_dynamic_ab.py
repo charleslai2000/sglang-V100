@@ -67,7 +67,7 @@ def _load_plans(directory: Path, repeat: int, requests_count: int) -> dict[str, 
     return plans
 
 
-def _request_payload(client, *, rid, logical_id, plan, tokens, mode):
+def _request_payload(client, *, rid, logical_id, plan, tokens, mode, sampling_seed):
     context = {
         "source_system_file": "experiments/prompts/system-01.md",
         "source_user_file": "experiments/prompts/user-01.md",
@@ -98,6 +98,7 @@ def _request_payload(client, *, rid, logical_id, plan, tokens, mode):
         ],
         max_tokens=tokens,
         temperature=0,
+        seed=sampling_seed,
         stream=False,
         extra_body=extra,
     )
@@ -125,6 +126,7 @@ def _request_payload(client, *, rid, logical_id, plan, tokens, mode):
     return {
         "rid": rid,
         "logical_request_id": logical_id,
+        "sampling_seed": sampling_seed,
         "prompt_token_ids": prompt_ids,
         "response_token_ids": output_ids,
         "completion_tokens": response.usage.completion_tokens,
@@ -149,7 +151,7 @@ def _run_round(client, *, run_id, condition, repeat_label, plans, seed, tokens, 
             {**step, "operation_id": f"{rid}-probe-{op_index}"}
             for op_index, step in enumerate(template)
         ]
-        prepared.append((logical_id, rid, plan))
+        prepared.append((logical_id, rid, plan, seed * 100 + index))
 
     gate = threading.Event()
     def request_one(item):
@@ -161,6 +163,7 @@ def _run_round(client, *, run_id, condition, repeat_label, plans, seed, tokens, 
             plan=item[2],
             tokens=tokens,
             mode=condition,
+            sampling_seed=item[3],
         )
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(prepared)) as executor:
@@ -400,6 +403,7 @@ def main():
                     "--sample=none",
                     "--delay=95",
                     "--duration=45",
+                    "--stop-on-exit=false",
                     "--force-overwrite=true",
                     f"--output={profile_output}-{condition}",
                     str(SERVER),
