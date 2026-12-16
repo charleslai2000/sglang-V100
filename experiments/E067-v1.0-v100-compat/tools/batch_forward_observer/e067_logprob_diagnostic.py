@@ -1,0 +1,164 @@
+"""Opt-in capture of hidden states and logits consumed by Extend logprobs."""
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+
+_installed = False
+_lock = threading.Lock()
+_call_id = 0
+
+
+def install_logprob_diagnostic(output_path: str | None = None) -> None:
+    global _installed
+    if _installed:
+        return
+    output_path = output_path or os.environ.get("E067_CAPTURE_LOGPROB_TENSORS_FILE")
+    if not output_path:
+        return
+
+    import torch
+    from sglang.srt.layers.logprob_processor import InputLogprobProcessor
+
+    original_forward = InputLogprobProcessor.forward
+
+    def capture_forward(
+        self,
+        pruned_states,
+        sample_indices,
+        input_logprob_indices,
+        token_to_seq_idx,
+        lm_head,
+        get_logits_fn,
+        logits_metadata,
+        skip_chunking_for_dp_attn=False,
+    ):
+        global _call_id
+        mode = logits_metadata.forward_mode
+        if (
+            input_logprob_indices is None
+            or not mode.is_extend()
+            or logits_metadata.extend_input_logprob_token_ids_gpu is None
+        ):
+            return original_forward(
+                self,
+                pruned_states,
+                sample_indices,
+                input_logprob_indices,
+                token_to_seq_idx,
+                lm_head,
+                get_logits_fn,
+                logits_metadata,
+                skip_chunking_for_dp_attn=skip_chunking_for_dp_attn,
+            )
+
+        indices = [int(x) for x in input_logprob_indices.detach().cpu().tolist()]
+        targets = [
+            int(x)
+            for x in logits_metadata.extend_input_logprob_token_ids_gpu.detach()
+            .cpu()
+            .tolist()
+        ]
+        if len(indices) != len(targets):
+            raise RuntimeError("logprob diagnostic target/index count mismatch")
+        positions_in_seq = []
+        seen = {}
+        for seq_index in token_to_seq_idx:
+            position = seen.get(seq_index, 0)
+            positions_in_seq.append(position)
+            seen[seq_index] = position + 1
+        captured_logits = {}
+        base_ptr = pruned_states.data_ptr()
+        stride_bytes = pruned_states.stride(0) * pruned_states.element_size()
+
+        def tap_get_logits(states, head, metadata, **kwargs):
+            logits = get_logits_fn(states, head, metadata, **kwargs)
+            offset = (states.data_ptr() - base_ptr) // stride_bytes
+            stop = offset + states.shape[0]
+            matches = [
+                (slot, index)
+                for slot, index in enumerate(indices)
+                if offset <= index < stop
+            ]
+            if matches:
+                local = torch.tensor(
+                    [index - offset for _, index in matches],
+                    dtype=torch.long,
+                    device=logits.device,
+                )
+                rows = logits.index_select(0, local).detach().float().cpu().clone()
+                for (slot, _), row in zip(matches, rows):
+                    captured_logits[slot] = row
+            return logits
+
+        hidden = pruned_states.index_select(
+            0,
+            torch.as_tensor(indices, dtype=torch.long, device=pruned_states.device),
+        ).detach().cpu().clone()
+        result = original_forward(
+            self,
+            pruned_states,
+            sample_indices,
+            input_logprob_indices,
+            token_to_seq_idx,
+            lm_head,
+            tap_get_logits,
+            logits_metadata,
+            skip_chunking_for_dp_attn=skip_chunking_for_dp_attn,
+        )
+        if result[0].input_copy_done is not None:
+            result[0].input_copy_done.synchronize()
+        if len(captured_logits) != len(indices):
+            raise RuntimeError(
+                f"logprob diagnostic captured {len(captured_logits)}/{len(indices)} logits rows"
+            )
+        logits_tensor = torch.stack([captured_logits[i] for i in range(len(indices))])
+        target_tensor = torch.tensor(targets, dtype=torch.long)
+        row_ids = [int(token_to_seq_idx[index]) for index in indices]
+        row_positions = [positions_in_seq[index] for index in indices]
+        target_logits = logits_tensor.gather(1, target_tensor[:, None]).squeeze(1)
+        logsumexp = torch.logsumexp(logits_tensor, dim=1)
+        fp32_logprobs = target_logits - logsumexp
+        index_to_row = []
+        cursor = 0
+        for length in logits_metadata.extend_seq_lens_cpu or []:
+            index_to_row.append((cursor, cursor + int(length)))
+            cursor += int(length)
+        records = []
+        for i, (token_index, row, position, target) in enumerate(
+            zip(indices, row_ids, row_positions, targets)
+        ):
+            records.append({
+                "token_index": token_index,
+                "sequence_index": row,
+                "position_in_sequence": position,
+                "target_token_id": target,
+                "target_logit_fp32": float(target_logits[i].item()),
+                "logsumexp_fp32": float(logsumexp[i].item()),
+                "fp32_logprob": float(fp32_logprobs[i].item()),
+                "native_logprob": float(result[0].token_logprobs[i].item()),
+                "logits_tensor_row": i,
+            })
+        with _lock:
+            _call_id += 1
+            call_id = _call_id
+            tensor_path = f"{output_path}.{call_id:04d}.pt"
+            Path(tensor_path).parent.mkdir(parents=True, exist_ok=True)
+            torch.save({"hidden_states": hidden, "logits": logits_tensor}, tensor_path)
+            metadata = {
+                "call_id": call_id,
+                "forward_mode": str(mode),
+                "extend_seq_lens": logits_metadata.extend_seq_lens_cpu,
+                "extend_logprob_start_lens": logits_metadata.extend_logprob_start_lens_cpu,
+                "indices": indices,
+                "rows": records,
+                "tensor_file": tensor_path,
+            }
+            with open(output_path, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(metadata, separators=(",", ":")) + "\n")
+        return result
+
+    InputLogprobProcessor.forward = capture_forward
+    _installed = True

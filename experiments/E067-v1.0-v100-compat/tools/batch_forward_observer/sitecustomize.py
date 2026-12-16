@@ -17,6 +17,10 @@ _POOL_SNAPSHOT = os.environ.get("E067_POOL_SNAPSHOT_FILE")
 if _ARM and _OUT and _TARGETS:
     from sglang.srt.model_executor.model_runner import ModelRunner
 
+    from e067_logprob_diagnostic import install_logprob_diagnostic
+
+    install_logprob_diagnostic()
+
     _lock = threading.Lock()
     _decode_captured = set()
     _original_init = ModelRunner.__init__
@@ -212,3 +216,13 @@ if _ARM and _OUT and _TARGETS:
             self.forward_observer = _BatchForwardObserver(self)
 
     ModelRunner.__init__ = _init_with_batch_observer
+
+if os.environ.get("M01_SESSION_BOUNDARY_TRACE"):
+    import runpy
+
+    _root = Path(__file__).resolve().parents[4]
+    _state_probe = (
+        _root
+        / "experiments/M01-v100-v100-compat/tools/session_boundary_probe/sitecustomize.py"
+    )
+    runpy.run_path(str(_state_probe))

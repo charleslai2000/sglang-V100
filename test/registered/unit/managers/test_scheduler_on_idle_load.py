@@ -234,11 +234,26 @@ class TestAsyncShmIdleAccounting(CustomTestCase):
         self.assertEqual(progress_wait.call_count, 2)
 
     def test_pending_micro_extend_still_runs_native_idle_housekeeping(self):
-        materializer = SimpleNamespace(wait_for_progress=MagicMock())
+        materializer = SimpleNamespace(
+            has_pending=lambda: False, wait_for_progress=MagicMock()
+        )
         scheduler = self._idle_scheduler(materializer)
         scheduler.micro_extend_executor.paused.append(object())
-        scheduler.is_fully_idle = MagicMock(return_value=False)
         scheduler.deferred_responses.stream_released = MagicMock()
+        scheduler.on_idle()
+        scheduler.micro_extend_executor.on_idle.assert_called_once_with()
+        scheduler.deferred_responses.stream_released.assert_called_once_with()
+        scheduler.maybe_send_health_check_signal.assert_called_once_with()
+        materializer.wait_for_progress.assert_called_once_with()
+
+    def test_ordinary_waiting_request_keeps_native_idle_path_without_operations(self):
+        materializer = SimpleNamespace(
+            has_pending=lambda: False, wait_for_progress=MagicMock()
+        )
+        scheduler = self._idle_scheduler(materializer)
+        scheduler.waiting_queue.append(object())
+        scheduler.deferred_responses.stream_released = MagicMock()
+        self.assertFalse(scheduler.is_fully_idle())
         scheduler.on_idle()
         scheduler.micro_extend_executor.on_idle.assert_called_once_with()
         scheduler.deferred_responses.stream_released.assert_called_once_with()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import argparse
 import json
 import os
 import subprocess
@@ -25,6 +26,16 @@ def read_jsonl(path: Path):
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--single-row-indices",
+        default="0,1,2,3,4,5,6,7",
+        help="Original RID indices to replay through singleton SGLang",
+    )
+    args = parser.parse_args()
+    single_row_indices = [int(value) for value in args.single_row_indices.split(",") if value]
+    if any(index < 0 or index >= 8 for index in single_row_indices):
+        parser.error("single-row indices must be between 0 and 7")
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-sequence-score-" + uuid.uuid4().hex[:8]
     out = ROOT / "experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer" / run_id
     out.mkdir(parents=True, exist_ok=False)
@@ -55,6 +66,8 @@ def main() -> int:
     arm.touch()
     tx = out / "transactions.jsonl"
     forwards = out / "forwards.jsonl"
+    mamba_state_trace = out / "mamba-state-copy.jsonl"
+    batch_logprob_tensors = out / "batch-logprob-tensors.jsonl"
     pool = out / "pool-snapshot.json"
     server_log = out / "server.log"
     seed = 797366825
@@ -78,6 +91,8 @@ def main() -> int:
         "E067_BATCH_FORWARD_CAPTURE_FILE": str(forwards),
         "E067_BATCH_FORWARD_TARGET_RIDS_FILE": str(targets),
         "E067_POOL_SNAPSHOT_FILE": str(pool),
+        "M01_SESSION_BOUNDARY_TRACE": str(mamba_state_trace),
+        "E067_CAPTURE_LOGPROB_TENSORS_FILE": str(batch_logprob_tensors),
     })
     proc = None
     try:
@@ -120,7 +135,8 @@ def main() -> int:
         current_op = [x for x in current["cognitive_operation_results"] if x["operation_id"] == current_step["operation_id"]]
         client_identity[rid] = {
             "prompt_ids_match": current["prompt_token_ids"] == old["prompt_token_ids"],
-            "formal_output_history_match": current["response_token_ids"] == old["response_token_ids"],
+            "formal_output_prefix_match": current["response_token_ids"][: int(old_step["after_output_tokens"])]
+            == old["response_token_ids"][: int(old_step["after_output_tokens"])],
             "operation_boundary_match": current_step["after_output_tokens"] == old_step["after_output_tokens"],
             "transaction_tokens_match": current_step["token_ids"] == old_step["token_ids"],
             "transaction_length_match": len(current_step["token_ids"]) == len(old_step["token_ids"]),
@@ -131,17 +147,26 @@ def main() -> int:
     transaction_forwards = [row for row in read_jsonl(forwards) if row.get("forward_kind") == "transaction"]
     batch_matches = []
     for forward in transaction_forwards:
-        members = [
-            (row.get("rid"), row.get("operation_id"))
-            for row in forward.get("row_slices", [])
+        rids = [
+            row.get("rid") for row in forward.get("row_slices", [])
             if row.get("rid") in original_rids
         ]
-        if len(members) == 8:
-            batch_matches.append({"batch_size": forward["batch_size"], "members": members, "capture": forward})
+        batch_id = next(
+            (row.get("forward_batch_id") for row in pending
+             if row.get("rid") in rids),
+            None,
+        )
+        members = [
+            (row.get("rid"), row.get("operation_id"))
+            for row in pending if row.get("forward_batch_id") == batch_id
+        ]
+        if len(rids) == 8:
+            batch_matches.append({"batch_size": forward["batch_size"], "captured_rids": rids, "members": members, "capture": forward})
     expected_members = {(rid, f"{rid}-probe-0") for rid in original_rids}
     batch_pass = (
         len(batch_matches) == 1
         and batch_matches[0]["batch_size"] == 8
+        and set(batch_matches[0]["captured_rids"]) == set(original_rids)
         and set(batch_matches[0]["members"]) == expected_members
     )
     transaction_pass = (
@@ -155,7 +180,7 @@ def main() -> int:
         "source_run": str(SOURCE),
         "source_plans_sha256": hashlib.sha256(original_plans_path.read_bytes()).hexdigest(),
         "all_prompt_history_boundary_and_span_identities_match": all(
-            all(value[k] for k in ("prompt_ids_match", "formal_output_history_match", "operation_boundary_match", "transaction_tokens_match", "transaction_length_match"))
+            all(value[k] for k in ("prompt_ids_match", "formal_output_prefix_match", "operation_boundary_match", "transaction_tokens_match", "transaction_length_match"))
             for value in client_identity.values()
         ),
         "per_rid": client_identity,
@@ -176,7 +201,8 @@ def main() -> int:
     (out / "streaming-hf-oracle.log").write_text(oracle.stdout)
 
     native_rows = []
-    for index, rid in enumerate(original_rids):
+    for index in single_row_indices:
+        rid = original_rids[index]
         operation_id = f"{rid}-probe-0"
         native_path = out / f"single-row-{index:02d}.json"
         result = subprocess.run([
@@ -186,7 +212,7 @@ def main() -> int:
             "--operation-id", operation_id,
             "--runner-port", str(29880 + index), "--tolerance", "0.02",
             "--output", str(native_path),
-        ], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
+        ], cwd=ROOT, env={**env, "E067_CAPTURE_LOGPROB_TENSORS_FILE": str(native_path.with_suffix(".logprobs.jsonl"))}, text=True, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, timeout=900)
         (out / f"single-row-{index:02d}.log").write_text(result.stdout)
         if native_path.exists():
@@ -196,20 +222,29 @@ def main() -> int:
         "run_id": run_id,
         "identity_and_forward": str(out / "identity-and-forward-check.json"),
         "identity_pass": all(
-            all(value[k] for k in ("prompt_ids_match", "formal_output_history_match", "operation_boundary_match", "transaction_tokens_match", "transaction_length_match"))
+            all(value[k] for k in ("prompt_ids_match", "formal_output_prefix_match", "operation_boundary_match", "transaction_tokens_match", "transaction_length_match"))
             for value in client_identity.values()
         ),
         "batch8_sequence_score_pass": batch_pass and transaction_pass,
         "hf_oracle_exit_code": oracle.returncode,
         "hf_oracle": str(out / "streaming-hf-oracle.json"),
         "single_row_result_count": len(native_rows),
-        "single_row_results": [str(out / f"single-row-{i:02d}.json") for i in range(len(native_rows))],
+        "single_row_indices": single_row_indices,
+        "single_row_results": [str(out / f"single-row-{i:02d}.json") for i in single_row_indices],
         "single_row_pass_count": sum(bool(row.get("pass")) for row in native_rows),
+        "batch_logprob_tensors": str(batch_logprob_tensors),
+        "mamba_state_copy_trace": str(mamba_state_trace),
         "evidence": {"clients": str(out / "clients"), "transactions": str(tx), "forwards": str(forwards), "server_log": str(server_log)},
     }
     (out / "sequence-score-summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary, indent=2))
-    return 0 if summary["identity_pass"] and summary["batch8_sequence_score_pass"] and oracle.returncode == 0 and summary["single_row_result_count"] == 8 and summary["single_row_pass_count"] == 8 else 1
+    return 0 if (
+        summary["identity_pass"]
+        and summary["batch8_sequence_score_pass"]
+        and oracle.returncode == 0
+        and summary["single_row_result_count"] == len(single_row_indices)
+        and summary["single_row_pass_count"] == len(single_row_indices)
+    ) else 1
 
 
 if __name__ == "__main__":

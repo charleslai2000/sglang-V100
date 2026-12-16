@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import os
 import sys
 from array import array
 from pathlib import Path
@@ -21,6 +22,7 @@ def main():
 
     root = Path(__file__).resolve().parents[3]
     sys.path.insert(0, str(root / "experiments/E068-e066-v1-migration/tools"))
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "batch_forward_observer"))
 
     import torch
     from e068_teacher_forcing import _ReferenceTree, load_runner
@@ -164,6 +166,9 @@ def main():
             spec_algorithm=SpeculativeAlgorithm.NONE,
         )
         tx_batch.prepare_for_extend()
+        from e067_logprob_diagnostic import install_logprob_diagnostic
+
+        install_logprob_diagnostic()
         logits = run(tx_batch)
         native_span = [float(x) for x in logits.input_token_logprobs.float().cpu().tolist()]
         native_candidates = torch.log_softmax(
@@ -224,6 +229,9 @@ def main():
             "sequence_absolute_deltas": sequence_deltas,
             "max_sequence_delta": max(sequence_deltas, default=0.0),
             "sequence_score_pass": sequence_pass,
+            "logprob_tensor_diagnostic": os.environ.get(
+                "E067_CAPTURE_LOGPROB_TENSORS_FILE"
+            ),
             "tolerance": args.tolerance,
         }
         Path(args.output).write_text(json.dumps(result, indent=2) + "\n")

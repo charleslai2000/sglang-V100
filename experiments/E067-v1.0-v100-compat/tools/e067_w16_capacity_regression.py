@@ -179,9 +179,10 @@ def main() -> int:
         "all_operations_accounted_once": len(observed_ops) == len(set(observed_ops)) == 21,
         "forward_member_accounting_pass": batches_valid,
         "evidence": {
-            "plans": str(plans_path), "transactions": str(ledger),
-            "forwards": str(forward_capture), "server_log": str(log_path),
+            "plans": str(plans_path), "native_forward_ledger": str(ledger),
+            "server_log": str(log_path),
             "clients": str(out / "clients"),
+            "forward_identity_source": "each post-Forward transaction ledger event includes unique Forward batch ID, actual members, size, wait boundary, and Forward timestamps",
         },
     }
     (out / "w16-after.json").write_text(json.dumps(result, indent=2) + "\n")
