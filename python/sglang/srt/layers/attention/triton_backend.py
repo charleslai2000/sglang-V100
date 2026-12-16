@@ -3070,7 +3070,7 @@ class TritonAttnBackend(AttentionBackend):
                 or not trace_transaction
                 or path in getattr(self, "_e067_kernel_compare_done", set())
                 or compare_mode not in {"short", "long"}
-                or (compare_mode == "short" and compare_mean_prefix >= 180)
+                or (compare_mode == "short" and not 100 <= compare_mean_prefix < 180)
                 or (compare_mode == "long" and compare_mean_prefix < 180)
             ):
                 return
@@ -3120,13 +3120,17 @@ class TritonAttnBackend(AttentionBackend):
                     start = torch.cuda.Event(enable_timing=True)
                     end = torch.cuda.Event(enable_timing=True)
                     start.record()
+                    host_started = time.perf_counter()
                     for _ in range(20):
                         run_native() if name == "triton" else run_tilelang()
+                    host_elapsed_ms = (time.perf_counter() - host_started) * 1000
                     end.record()
-                    events.append((name, start, end))
+                    events.append((name, start, end, host_elapsed_ms))
             torch.cuda.synchronize()
-            for name, start, end in events:
+            host_elapsed = {"triton": [], "tilelang": []}
+            for name, start, end, host_ms in events:
                 elapsed[name].append(start.elapsed_time(end) / 20)
+                host_elapsed[name].append(host_ms / 20)
             diff = (native.float() - candidate.float()).abs()
             ref_absmax = native.float().abs().max().item()
             compared_paths = getattr(self, "_e067_kernel_compare_done", set())
@@ -3143,6 +3147,8 @@ class TritonAttnBackend(AttentionBackend):
                 "warmup_per_path": 3, "repeats_per_round": 20,
                 "rounds": 3, "triton_gpu_ms": elapsed["triton"],
                 "tilelang_gpu_ms": elapsed["tilelang"],
+                "triton_host_enqueue_ms_per_forward": host_elapsed["triton"],
+                "tilelang_host_enqueue_ms_per_forward": host_elapsed["tilelang"],
                 "max_abs_output_diff": diff.max().item(),
                 "relative_max_abs_output_diff": diff.max().item() / max(ref_absmax, 1e-6),
             }
