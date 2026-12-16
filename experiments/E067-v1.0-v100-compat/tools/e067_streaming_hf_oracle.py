@@ -66,10 +66,10 @@ def main():
         after = int(plan[operation_id]["after_output_tokens"])
         planned_inputs = [int(x) for x in plan[operation_id]["token_ids"]]
         planned_candidates = [
-            int(x) for x in plan[operation_id].get("candidate_token_ids", [])
+            int(x) for x in (plan[operation_id].get("candidate_token_ids") or [])
         ]
         planned_score_positions = [
-            int(x) for x in plan[operation_id].get("score_positions", [])
+            int(x) for x in (plan[operation_id].get("score_positions") or [])
         ]
         if [int(x) for x in tx["append_token_ids"]] != planned_inputs:
             raise RuntimeError(f"transaction input identity mismatch for {key}")
@@ -143,7 +143,7 @@ def main():
             else []
         )
         score_positions = [
-            int(x) for x in sdk_ops[operation_id].get("score_positions", [])
+            int(x) for x in (sdk_ops[operation_id].get("score_positions") or [])
         ]
         if planned_score_positions:
             if len(score_positions) != len(planned_score_positions):
