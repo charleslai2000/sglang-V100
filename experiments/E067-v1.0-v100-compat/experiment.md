@@ -1,5 +1,9 @@
 # E067：v1.0 V100 分页 Micro-Extend 所有权
 
+## Owner decision — 2026-12-16
+
+E067 dynamic batching PoC is **ACCEPTED WITH KNOWN NUMERICAL LIMITATIONS** within its approved experimental scope; production replacement remains **NO-GO**. The owner decision accepts the documented score/span limitations without changing the `0.02` tolerance. Existing numerical FAIL records and the unclassified historical Strict BUSY failure remain unchanged. E068 remains frozen and out of scope.
+
 ## 问题与假设
 
 验证事务式 Micro-Extend 在 `page_size=256` 下是否只释放事务新分配的 FULL 页，不释放 live request 的历史页或借用尾页；检查 Commit、Discard、真实 Abort、FULL-to-SWA 映射恢复及 LFM3 分数一致性。

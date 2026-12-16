@@ -1,5 +1,9 @@
 # E067 — v1.0 V100 paged Micro-Extend closeout
 
+## Owner decision — 2026-12-16
+
+**E067 dynamic batching PoC: ACCEPTED WITH KNOWN NUMERICAL LIMITATIONS. Production replacement: NO-GO.** The owner has accepted the PoC within its documented scope. Preserve the independent-oracle score failures and span deltas above `0.02` exactly as recorded; the tolerance remains `0.02`. The historical Strict BUSY failure remains unclassified. This decision does not reopen E068 or authorize a production rollout.
+
 ## 2026-12-15 takeover milestone update
 
 This section records the current `e067-v1.0-v100-compat` candidate work after takeover at `c665eea9d90d114685e1dd21079036ba09127eb0`. It supersedes the historical environment-location and limited-capacity statements below where they conflict. The historical evidence and prior conclusions remain unchanged.
