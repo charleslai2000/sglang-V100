@@ -1183,10 +1183,18 @@ class SchedulerMicroExtendExecutor:
             attention_backend._e067_micro_extend_forward_id = (
                 forward_batch._e067_micro_extend_forward_id
             )
+            from sglang.srt.managers.micro_extend_context import (
+                micro_extend_forward_id,
+            )
+
+            scope_token = micro_extend_forward_id.set(
+                forward_batch._e067_micro_extend_forward_id
+            )
             try:
                 with scheduler._forward_isolation(batch, overlap=False):
                     result = worker.forward_batch_generation(batch, is_verify=True)
             finally:
+                micro_extend_forward_id.reset(scope_token)
                 attention_backend._e067_micro_extend_forward_id = (
                     previous_e067_forward_id
                 )
