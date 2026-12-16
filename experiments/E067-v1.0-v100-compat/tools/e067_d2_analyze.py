@@ -73,6 +73,28 @@ def _expected_state(event):
     return expected
 
 
+def _apply_independent_reference(raw, event):
+    field_names = {
+        "BatchedRepetitionPenalizer": "cumulated_repetition_penalties",
+        "BatchedFrequencyPenalizer": "cumulated_frequency_penalties",
+        "BatchedPresencePenalizer": "cumulated_presence_penalties",
+    }
+    states = []
+    for name, values in _expected_state(event).items():
+        tokens = sorted(int(token) for token in values)
+        states.append({
+            "name": name,
+            field_names[name]: {
+                "token_ids": tokens,
+                "values": [values[str(token)] for token in tokens],
+            },
+        })
+    return _apply_state(raw, {
+        "sampling_params": event["sampling_params"],
+        "penalizers_before_sample": {"prepared": states},
+    })
+
+
 def _state_matches_reference(event):
     observed = _state_map(event)
     expected = _expected_state(event)
@@ -88,8 +110,9 @@ def _state_matches_reference(event):
             "BatchedPresencePenalizer": "cumulated_presence_penalties",
         }[name], {})
         actual_map = dict(zip((str(x) for x in actual.get("token_ids", [])), actual.get("values", [])))
-        if actual_map != values:
-            mismatches[name] = {"expected": values, "actual": actual_map}
+        expected_f32 = {key: torch.tensor(value, dtype=torch.float32).item() for key, value in values.items()}
+        if actual_map != expected_f32:
+            mismatches[name] = {"expected": expected_f32, "actual": actual_map}
     unexpected = sorted(set(observed) - set(expected))
     if unexpected:
         # An inactive/default penalizer may be prepared as part of another row's
@@ -101,8 +124,10 @@ def _state_matches_reference(event):
 def analyze(root: Path):
     c0_rows = [row for row in _events(root / "decode-C0.jsonl") if row.get("event") == "decode_sample"]
     c1_rows = [row for row in _events(root / "decode-C1.jsonl") if row.get("event") == "decode_sample"]
-    c0_by_key = {(int(row["rid"].rsplit("q", 1)[1]), row["output_index"]): row for row in c0_rows}
-    c1_first = [row for row in c1_rows if row.get("first_divergence")]
+    c0_measured = [row for row in c0_rows if "-r0-" in row["rid"]]
+    c1_measured = [row for row in c1_rows if "-r0-" in row["rid"]]
+    c0_by_key = {(int(row["rid"].rsplit("q", 1)[1]), row["output_index"]): row for row in c0_measured}
+    c1_first = [row for row in c1_measured if row.get("first_divergence")]
     result = []
     for current in c1_first:
         logical = int(current["rid"].rsplit("q", 1)[1])
@@ -129,7 +154,7 @@ def analyze(root: Path):
         expected_c1_ok, expected_c1_diff = _state_matches_reference(current)
         applied_c0 = _apply_state(raw, previous)
         applied_c1 = _apply_state(raw, current)
-        applied_ref = _apply_state(raw, current)
+        applied_ref = _apply_independent_reference(raw, current)
         observed_actual = tensors["penalty_logits"].float()
         delta = (observed_actual - applied_ref).abs()
         c0_top1 = previous["raw_top2"]["ids"][0]
@@ -142,7 +167,9 @@ def analyze(root: Path):
             classification = "PENALTY_STATE_MISMATCH"
         elif float(delta.max()) > 1e-5:
             classification = "PENALTY_APPLICATION_MISMATCH"
-        elif params_equal and penalty_equal and sample_matches_argmax and c0_top1 != c1_top1:
+        elif params_equal and penalty_equal and sample_matches_argmax and (
+            c0_top1 != c1_top1 or previous["raw_top2"] != current["raw_top2"]
+        ):
             classification = "PRE_SAMPLING_MODEL_LOGITS_DIVERGED"
         elif params_equal and penalty_equal and sample_matches_argmax:
             classification = "PRE_SAMPLING_MODEL_PATH_OR_OTHER_LOGIT_TRANSFORM"
@@ -172,7 +199,43 @@ def analyze(root: Path):
             "sampling_params_equal": params_equal,
             "classification": classification,
         })
-    return {"first_divergence_count": len(c1_first), "comparable_count": len(result), "first_divergences": result}
+    target_checkpoints = []
+    for index in (112, 113, 114):
+        current = next((row for row in c1_measured if int(row["rid"].rsplit("q", 1)[1]) == 11 and row["output_index"] == index), None)
+        previous = c0_by_key.get((11, index))
+        if current is None or previous is None:
+            continue
+        if current["output_history"] != previous["output_history"]:
+            target_checkpoints.append({"output_index": index, "common_history": False})
+            continue
+        tensor_file = current.get("selected_tensor")
+        if not tensor_file or not Path(tensor_file).is_file():
+            target_checkpoints.append({"output_index": index, "common_history": True, "tensor_captured": False})
+            continue
+        tensors = torch.load(tensor_file, map_location="cpu", weights_only=True)
+        raw = tensors["raw_logits"].float()
+        state_ok_c0, _ = _state_matches_reference(previous)
+        state_ok_c1, _ = _state_matches_reference(current)
+        ref = _apply_independent_reference(raw, current)
+        actual = tensors["penalty_logits"].float()
+        target_checkpoints.append({
+            "output_index": index, "common_history": True, "tensor_captured": True,
+            "history_sha256": current["output_history_sha256"],
+            "c0_sampled_token": previous["sampled_token"],
+            "c1_sampled_token": current["sampled_token"],
+            "c0_raw_top2": previous["raw_top2"], "c1_raw_top2": current["raw_top2"],
+            "c0_penalty_top2": previous["penalty_applied_top2_before_grammar"],
+            "c1_penalty_top2": current["penalty_applied_top2_before_grammar"],
+            "c0_state_matches_independent_reference": state_ok_c0,
+            "c1_state_matches_independent_reference": state_ok_c1,
+            "independent_reference_top2_on_c1_raw_logits": _top2(ref),
+            "actual_c1_penalty_logits_max_abs_delta": float((actual - ref).abs().max()),
+            "same_history_argmax": int(torch.argmax(ref)),
+        })
+    return {
+        "first_divergence_count": len(c1_first), "comparable_count": len(result),
+        "first_divergences": result, "logical_011_checkpoints": target_checkpoints,
+    }
 
 
 def main():
