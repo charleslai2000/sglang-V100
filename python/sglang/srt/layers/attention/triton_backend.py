@@ -1575,12 +1575,22 @@ class TritonAttnBackend(AttentionBackend):
             )
         self._m01_tl_prefill_warmed = True
 
-    def _m01_tl_prefill_forward(self, q, layer, forward_batch, o) -> bool:
+    def _m01_tl_prefill_forward(
+        self, q, layer, forward_batch, o, *, trace_metadata: bool = False
+    ) -> bool:
         if (
             self._m01_tl_prefill_ctx is None
             or self._m01_tl_prefill_ctx_batch is not forward_batch
         ):
-            ctx = self._m01_tl_prefill_build_ctx(layer, forward_batch)
+            if trace_metadata:
+                torch.cuda.nvtx.range_push(
+                    "e067.tilelang.full.page_table_metadata"
+                )
+            try:
+                ctx = self._m01_tl_prefill_build_ctx(layer, forward_batch)
+            finally:
+                if trace_metadata:
+                    torch.cuda.nvtx.range_pop()
             if ctx is None:
                 return False
             self._m01_tl_prefill_ctx = ctx
@@ -1826,7 +1836,9 @@ class TritonAttnBackend(AttentionBackend):
             max(ext) if ext else 0,
         )
 
-    def _m01_tl_swa_forward(self, q, layer, forward_batch, o) -> bool:
+    def _m01_tl_swa_forward(
+        self, q, layer, forward_batch, o, *, trace_metadata: bool = False
+    ) -> bool:
         import time as _time
 
         debug = _M01_TL_PREFILL_DEBUG and self._m01_tl_swa_calls < 8
@@ -1839,7 +1851,15 @@ class TritonAttnBackend(AttentionBackend):
             or cached[0] is not forward_batch
             or cached[1] != window
         ):
-            ctx = self._m01_tl_swa_build_ctx(layer, forward_batch)
+            if trace_metadata:
+                torch.cuda.nvtx.range_push(
+                    "e067.tilelang.swa.rail_metadata"
+                )
+            try:
+                ctx = self._m01_tl_swa_build_ctx(layer, forward_batch)
+            finally:
+                if trace_metadata:
+                    torch.cuda.nvtx.range_pop()
             if ctx is None:
                 return False
             self._m01_tl_swa_ctx = (forward_batch, window, ctx)
@@ -3166,7 +3186,7 @@ class TritonAttnBackend(AttentionBackend):
                 )
             try:
                 full_ran = self._m01_tl_prefill_forward(
-                    q, layer, forward_batch, o
+                    q, layer, forward_batch, o, trace_metadata=trace_tl
                 )
             finally:
                 if trace_tl:
@@ -3233,7 +3253,7 @@ class TritonAttnBackend(AttentionBackend):
                 )
             try:
                 swa_ran = self._m01_tl_swa_forward(
-                    q, layer, forward_batch, o
+                    q, layer, forward_batch, o, trace_metadata=trace_tl
                 )
             finally:
                 if trace_tl:
