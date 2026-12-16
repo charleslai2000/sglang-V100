@@ -89,6 +89,9 @@ def main():
             context_length=36868,
             max_running_requests=32,
         )
+        from e067_logprob_diagnostic import install_layer_diagnostic
+
+        install_layer_diagnostic(runner)
         pool, allocator = runner.req_to_token_pool, runner.token_to_kv_pool_allocator
         tree = _ReferenceTree(runner, pool, allocator)
         req = Req(

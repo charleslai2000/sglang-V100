@@ -68,6 +68,7 @@ def main() -> int:
     forwards = out / "forwards.jsonl"
     mamba_state_trace = out / "mamba-state-copy.jsonl"
     batch_logprob_tensors = out / "batch-logprob-tensors.jsonl"
+    batch_layer_tensors = out / "batch-layer-tensors.jsonl"
     pool = out / "pool-snapshot.json"
     server_log = out / "server.log"
     seed = 797366825
@@ -93,6 +94,7 @@ def main() -> int:
         "E067_POOL_SNAPSHOT_FILE": str(pool),
         "M01_SESSION_BOUNDARY_TRACE": str(mamba_state_trace),
         "E067_CAPTURE_LOGPROB_TENSORS_FILE": str(batch_logprob_tensors),
+        "E067_CAPTURE_LAYER_TENSORS_FILE": str(batch_layer_tensors),
     })
     proc = None
     try:
@@ -212,7 +214,11 @@ def main() -> int:
             "--operation-id", operation_id,
             "--runner-port", str(29880 + index), "--tolerance", "0.02",
             "--output", str(native_path),
-        ], cwd=ROOT, env={**env, "E067_CAPTURE_LOGPROB_TENSORS_FILE": str(native_path.with_suffix(".logprobs.jsonl"))}, text=True, stdout=subprocess.PIPE,
+        ], cwd=ROOT, env={
+            **env,
+            "E067_CAPTURE_LOGPROB_TENSORS_FILE": str(native_path.with_suffix(".logprobs.jsonl")),
+            "E067_CAPTURE_LAYER_TENSORS_FILE": str(native_path.with_suffix(".layers.jsonl")),
+        }, text=True, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, timeout=900)
         (out / f"single-row-{index:02d}.log").write_text(result.stdout)
         if native_path.exists():

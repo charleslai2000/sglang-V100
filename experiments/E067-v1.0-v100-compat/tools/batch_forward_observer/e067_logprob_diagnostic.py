@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import types
 from pathlib import Path
 
 _installed = False
@@ -162,3 +163,88 @@ def install_logprob_diagnostic(output_path: str | None = None) -> None:
 
     InputLogprobProcessor.forward = capture_forward
     _installed = True
+
+
+def install_layer_diagnostic(runner) -> None:
+    """Capture per-layer Extend activations for opt-in fixed-history probes."""
+    output_path = os.environ.get("E067_CAPTURE_LAYER_TENSORS_FILE")
+    if not output_path or getattr(runner, "_e067_layer_diagnostic_installed", False):
+        return
+
+    import torch
+
+    original_forward = runner.forward
+    context = {"active": False, "layers": {}, "metadata": None, "layer_count": 0}
+    handles = []
+
+    def make_hook(index):
+        def hook(_module, _inputs, output):
+            if not context["active"]:
+                return
+            value = output[0] if isinstance(output, (tuple, list)) else output
+            if isinstance(value, torch.Tensor):
+                context["layers"][index] = value.detach().to("cpu").clone()
+        return hook
+
+    def ensure_hooks():
+        if handles:
+            return
+        model = getattr(runner.model, "model", None)
+        layers = getattr(model, "layers", None)
+        if layers is None:
+            raise RuntimeError("LFM model layer list unavailable for layer diagnostic")
+        for index, layer in enumerate(layers):
+            handles.append(layer.register_forward_hook(make_hook(index)))
+        context["layer_count"] = len(layers)
+
+    def forward_with_layer_trace(self, forward_batch, *args, **kwargs):
+        ensure_hooks()
+        mode = getattr(forward_batch, "forward_mode", None)
+        lengths = None
+        if mode is not None and mode.is_extend():
+            raw = getattr(forward_batch, "extend_seq_lens", None)
+            if raw is not None:
+                lengths = [int(x) for x in raw.detach().cpu().tolist()]
+        # The batch probe has a unique reviewed shape. Single-row oracles have
+        # one 2- or 3-token transaction span. Ordinary prompt extends are longer.
+        selected = lengths == [3, 2, 3, 2, 3, 2, 2, 3] or (
+            lengths is not None and len(lengths) == 1 and lengths[0] in (2, 3)
+        )
+        if not selected:
+            return original_forward(forward_batch, *args, **kwargs)
+
+        input_ids = getattr(forward_batch, "input_ids", None)
+        positions = getattr(forward_batch, "positions", None)
+        context["layers"] = {}
+        context["metadata"] = {
+            "forward_mode": str(mode),
+            "extend_seq_lens": lengths,
+            "input_ids": input_ids.detach().cpu().tolist() if input_ids is not None else None,
+            "positions": positions.detach().cpu().tolist() if positions is not None else None,
+        }
+        context["active"] = True
+        try:
+            result = original_forward(forward_batch, *args, **kwargs)
+        finally:
+            context["active"] = False
+            missing = sorted(set(range(context["layer_count"])) - set(context["layers"]))
+            if missing:
+                raise RuntimeError(f"layer diagnostic missed model layers: {missing}")
+            tensor_path = f"{output_path}.{time_id():06d}.pt"
+            Path(tensor_path).parent.mkdir(parents=True, exist_ok=True)
+            torch.save(context["layers"], tensor_path)
+            row = {**context["metadata"], "tensor_file": tensor_path}
+            with _lock, open(output_path, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+        return result
+
+    def time_id():
+        # Monotonic nanoseconds avoid collisions across calls without a shared
+        # counter between the service and isolated singleton-oracle processes.
+        import time
+
+        return time.monotonic_ns()
+
+    runner.forward = types.MethodType(forward_with_layer_trace, runner)
+    runner._e067_layer_diagnostic_handles = handles
+    runner._e067_layer_diagnostic_installed = True

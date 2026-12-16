@@ -17,7 +17,10 @@ _POOL_SNAPSHOT = os.environ.get("E067_POOL_SNAPSHOT_FILE")
 if _ARM and _OUT and _TARGETS:
     from sglang.srt.model_executor.model_runner import ModelRunner
 
-    from e067_logprob_diagnostic import install_logprob_diagnostic
+    from e067_logprob_diagnostic import (
+        install_layer_diagnostic,
+        install_logprob_diagnostic,
+    )
 
     install_logprob_diagnostic()
 
@@ -212,6 +215,7 @@ if _ARM and _OUT and _TARGETS:
 
     def _init_with_batch_observer(self, *args, **kwargs):
         _original_init(self, *args, **kwargs)
+        install_layer_diagnostic(self)
         if self.supports_forward_observer():
             self.forward_observer = _BatchForwardObserver(self)
 
