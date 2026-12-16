@@ -389,12 +389,27 @@ def main():
                 env["SGLANG_E067_REPLAY_TRANSIENT_SAMPLER_HISTORY"] = "1"
             else:
                 env.pop("SGLANG_E067_REPLAY_TRANSIENT_SAMPLER_HISTORY", None)
+            server_command = [str(SERVER)]
+            profile_output = os.environ.get("E067_NSYS_TRACE_OUTPUT")
+            profile_condition = os.environ.get("E067_NSYS_TRACE_CONDITION", "C0")
+            if profile_output and condition == profile_condition:
+                server_command = [
+                    "nsys",
+                    "profile",
+                    "--trace=cuda,nvtx,osrt",
+                    "--sample=none",
+                    "--delay=95",
+                    "--duration=45",
+                    "--force-overwrite=true",
+                    f"--output={profile_output}-{condition}",
+                    str(SERVER),
+                ]
             env.pop("SGLANG_TEST_MICRO_EXTEND_MAX_WAIT_STEPS", None)
             env.pop("SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE", None)
             _gpu_is_idle()
             started = time.monotonic()
             proc = subprocess.Popen(
-                [str(SERVER)], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
+                server_command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
             client = None

@@ -1033,7 +1033,11 @@ class SchedulerMicroExtendExecutor:
                 ],
                 "batch_size": batch_size,
                 "stages_ms": stage_times,
-                "stage_total_ms": sum(stage_times.values()),
+                "stage_total_ms": sum(
+                    value
+                    for name, value in stage_times.items()
+                    if name.endswith("_ms")
+                ),
             }
             path = os.path.abspath(timing_path)
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1078,9 +1082,15 @@ class SchedulerMicroExtendExecutor:
                     )
                     and row.sampling_state_batch is None
                 ):
+                    sampler_build_started = time.monotonic_ns()
                     row.sampling_state_batch = self._build_resume_batch(
                         row.req, stash_pending=False
                     )
+                    if timing_path:
+                        stage_times["per_row_resume_sampler_build_ms"] = (
+                            stage_times.get("per_row_resume_sampler_build_ms", 0.0)
+                            + (time.monotonic_ns() - sampler_build_started) / 1e6
+                        )
                     row.pause_repetition_state = self._repetition_state(
                         row.sampling_state_batch.sampling_info
                     )
@@ -1090,7 +1100,9 @@ class SchedulerMicroExtendExecutor:
             batch.top_logprobs_nums = [0] * len(prepared_rows)
             batch.token_ids_logprobs = [None] * len(prepared_rows)
             self._release_sampling_state(batch)
-            batch.sampling_info = self._build_sampling_info(batch, prepared_rows)
+            batch.sampling_info = self._build_sampling_info(
+                batch, prepared_rows, timing=stage_times if timing_path else None
+            )
             mark_stage("sampling_state_prepare")
             scheduler.resolve_forward_inputs(batch, scheduler.future_map)
             for row in prepared_rows:
@@ -1176,12 +1188,21 @@ class SchedulerMicroExtendExecutor:
             raise
 
     @staticmethod
-    def _build_sampling_info(batch, prepared_rows):
+    def _build_sampling_info(batch, prepared_rows, *, timing=None):
         """Build standard per-row sampler state from the final batch."""
         from sglang.srt.sampling.sampling_batch_info import SamplingBatchInfo
 
+        started = time.monotonic_ns() if timing is not None else 0
         info = SamplingBatchInfo.from_schedule_batch(batch, batch.model_config.vocab_size)
+        if timing is not None:
+            timing["batched_sampling_info_construct_ms"] = (
+                time.monotonic_ns() - started
+            ) / 1e6
+            started = time.monotonic_ns()
         orchestrator = info.penalizer_orchestrator
+        history_tokens = 0
+        history_updates = 0
+        prepared_penalizers = set()
         for index, row in enumerate(prepared_rows):
             # Verify forwards return logits/logprobs without sampling. Probe and
             # SequenceScore discard their private row and never consume sampler
@@ -1192,6 +1213,7 @@ class SchedulerMicroExtendExecutor:
             ):
                 continue
             history = tuple(int(token) for token in row.req.output_ids[:-1])
+            history_tokens += len(history)
             if orchestrator is None:
                 continue
             for token_id in history:
@@ -1200,6 +1222,8 @@ class SchedulerMicroExtendExecutor:
                     if not penalizer.is_prepared():
                         continue
                     name = kind.__name__
+                    prepared_penalizers.add(name)
+                    history_updates += 1
                     if name == "BatchedRepetitionPenalizer":
                         penalizer.cumulated_repetition_penalties[index, token] = (
                             penalizer.repetition_penalties[index, 0]
@@ -1214,6 +1238,13 @@ class SchedulerMicroExtendExecutor:
                         )
                     elif name == "BatchedMinNewTokensPenalizer":
                         penalizer.len_output_tokens[index] += 1
+        if timing is not None:
+            timing["sampling_history_replay_ms"] = (
+                time.monotonic_ns() - started
+            ) / 1e6
+            timing["sampling_history_tokens_replayed"] = history_tokens
+            timing["sampling_history_penalizer_updates"] = history_updates
+            timing["sampling_prepared_penalizers"] = sorted(prepared_penalizers)
         return info
 
     @staticmethod
