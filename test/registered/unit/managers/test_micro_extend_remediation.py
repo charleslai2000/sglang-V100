@@ -263,3 +263,39 @@ def test_abort_request_retires_before_propagating_fatal_cleanup():
     with pytest.raises(FatalMicroExtendResourceError):
         executor.abort_request(SimpleNamespace(rid="abort-rid"), message="abort")
     assert retired == ["abort-rid"]
+
+
+def test_stage_timing_write_failure_does_not_skip_group_cleanup(monkeypatch, caplog):
+    import logging
+
+    from sglang.srt.managers.micro_extend_scheduler import _STAGE_TIMING_ENV
+
+    monkeypatch.setenv(_STAGE_TIMING_ENV, "/dev/full")
+    executor = object.__new__(SchedulerMicroExtendExecutor)
+    executor.scheduler = SimpleNamespace(
+        tp_worker=SimpleNamespace(model_runner=SimpleNamespace())
+    )
+    original_error = RuntimeError("injected grouped prepare failure")
+    executor._build_batch = lambda _reqs: (_ for _ in ()).throw(original_error)
+    released = []
+    executor._release_prepared = lambda row: released.append(row)
+    rows = [
+        SimpleNamespace(
+            operation={"operation_id": f"op-{i}"},
+            req=SimpleNamespace(rid=f"rid-{i}", output_ids=[1]),
+            temp_req=object(),
+            span=SimpleNamespace(length=1),
+            tx=SimpleNamespace(state=SimpleNamespace(name="OPEN")),
+            reservation=SimpleNamespace(),
+            sampling_state_batch=None,
+        )
+        for i in range(2)
+    ]
+
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(RuntimeError) as caught:
+            executor._prepare_group(rows)
+
+    assert caught.value is original_error
+    assert released == rows
+    assert "Failed to write Micro-Extend stage timing" in caplog.text

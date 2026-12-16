@@ -1005,7 +1005,8 @@ class SchedulerMicroExtendExecutor:
         model_runner = worker.model_runner
         batch = None
         timing_path = os.environ.get(_STAGE_TIMING_ENV)
-        stage_started = time.monotonic_ns()
+        stage_total_started = time.monotonic_ns()
+        stage_started = stage_total_started
         stage_times = {}
         profile_started = False
         profile_forward = False
@@ -1019,35 +1020,40 @@ class SchedulerMicroExtendExecutor:
         def write_stage_timing(status, batch_size=None):
             if not timing_path:
                 return
-            record = {
-                "event": "micro_extend_stage_timing",
-                "status": status,
-                "forward_batch_id": prepared_rows[0].operation.get(
-                    "_execution_batch_id"
-                ),
-                "members": [
-                    {
-                        "rid": row.req.rid,
-                        "operation_id": row.operation.get("operation_id"),
-                        "mode": row.operation.get("mode"),
-                        "formal_history_tokens": max(0, len(row.req.output_ids) - 1),
-                        "forward_span_tokens": row.span.length,
-                    }
-                    for row in prepared_rows
-                ],
-                "batch_size": batch_size,
-                "cuda_profile_range": profile_forward,
-                "stages_ms": stage_times,
-                "stage_total_ms": sum(
-                    value
-                    for name, value in stage_times.items()
-                    if name.endswith("_ms")
-                ),
-            }
-            path = os.path.abspath(timing_path)
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "a", encoding="utf-8") as stream:
-                stream.write(json.dumps(record, separators=(",", ":")) + "\n")
+            try:
+                record = {
+                    "event": "micro_extend_stage_timing",
+                    "status": status,
+                    "forward_batch_id": prepared_rows[0].operation.get(
+                        "_execution_batch_id"
+                    ),
+                    "members": [
+                        {
+                            "rid": row.req.rid,
+                            "operation_id": row.operation.get("operation_id"),
+                            "mode": row.operation.get("mode"),
+                            "formal_history_tokens": max(0, len(row.req.output_ids) - 1),
+                            "forward_span_tokens": row.span.length,
+                        }
+                        for row in prepared_rows
+                    ],
+                    "batch_size": batch_size,
+                    "cuda_profile_range": profile_forward,
+                    "stages_ms": stage_times,
+                    "stage_total_ms": (
+                        time.monotonic_ns() - stage_total_started
+                    ) / 1e6,
+                }
+                path = os.path.abspath(timing_path)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "a", encoding="utf-8") as stream:
+                    stream.write(json.dumps(record, separators=(",", ":")) + "\n")
+            except Exception:
+                logger.warning(
+                    "Failed to write Micro-Extend stage timing for %s",
+                    prepared_rows[0].operation.get("_execution_batch_id"),
+                    exc_info=True,
+                )
 
         try:
             batch = self._build_batch([row.temp_req for row in prepared_rows])
