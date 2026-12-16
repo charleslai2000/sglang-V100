@@ -71,6 +71,7 @@ def main() -> int:
     mamba_state_tensors = out / "mamba-state-copy-tensors.pt"
     batch_logprob_tensors = out / "batch-logprob-tensors.jsonl"
     batch_layer_tensors = out / "batch-layer-tensors.jsonl"
+    batch_prefill_layer_tensors = out / "batch-prefill-layer-tensors.jsonl"
     batch_formal_state_dir = out / "formal-state-batch"
     pool = out / "pool-snapshot.json"
     server_log = out / "server.log"
@@ -107,6 +108,8 @@ def main() -> int:
         "M01_SESSION_BOUNDARY_STATE_TENSORS": str(mamba_state_tensors),
         "E067_CAPTURE_LOGPROB_TENSORS_FILE": str(batch_logprob_tensors),
         "E067_CAPTURE_LAYER_TENSORS_FILE": str(batch_layer_tensors),
+        "E067_CAPTURE_PREFILL_LAYER_TENSORS_FILE": str(batch_prefill_layer_tensors),
+        "E067_LAYER_TRACE_PREFILL": "1",
     })
     proc = None
     try:
@@ -238,6 +241,8 @@ def main() -> int:
             **env,
             "E067_CAPTURE_LOGPROB_TENSORS_FILE": str(native_path.with_suffix(".logprobs.jsonl")),
             "E067_CAPTURE_LAYER_TENSORS_FILE": str(native_path.with_suffix(".layers.jsonl")),
+            "E067_CAPTURE_PREFILL_LAYER_TENSORS_FILE": str(native_path.with_suffix(".prefill-layers.jsonl")),
+            "E067_LAYER_TRACE_PREFILL": "1",
             "E067_LAYER_TRACE_SINGLETON": "1",
             "E067_CAPTURE_SINGLETON_STATE_FILE": str(native_path.with_suffix(".mamba-state.pt")),
             "E067_SINGLETON_FORMAL_STATE_TRACE_DIR": str(

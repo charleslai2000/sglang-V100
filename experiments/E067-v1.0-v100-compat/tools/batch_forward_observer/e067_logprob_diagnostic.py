@@ -246,7 +246,16 @@ def install_layer_diagnostic(runner) -> None:
                 lengths = [int(x) for x in raw.detach().cpu().tolist()]
         # The batch probe has a unique reviewed shape. Single-row oracles have
         # one 2- or 3-token transaction span. Ordinary prompt extends are longer.
-        selected = (
+        selected_prefill = (
+            os.environ.get("E067_LAYER_TRACE_PREFILL") == "1"
+            and mode is not None
+            and mode.is_extend()
+            and lengths is not None
+            and len(lengths) > 0
+            and min(lengths) >= 8
+            and sum(lengths) <= 256
+        )
+        selected = selected_prefill or (
             lengths is not None
             and len(lengths) == 8
             and sum(lengths) == 20
@@ -270,6 +279,14 @@ def install_layer_diagnostic(runner) -> None:
             "extend_seq_lens": lengths,
             "input_ids": input_ids.detach().cpu().tolist() if input_ids is not None else None,
             "positions": positions.detach().cpu().tolist() if positions is not None else None,
+            "extend_start_loc": (
+                getattr(forward_batch, "extend_start_loc", None).detach().cpu().tolist()
+                if getattr(forward_batch, "extend_start_loc", None) is not None else None
+            ),
+            "req_pool_indices": (
+                getattr(forward_batch, "req_pool_indices", None).detach().cpu().tolist()
+                if getattr(forward_batch, "req_pool_indices", None) is not None else None
+            ),
         }
         context["active"] = True
         try:
@@ -279,7 +296,13 @@ def install_layer_diagnostic(runner) -> None:
             missing = sorted(set(range(context["layer_count"])) - set(context["layers"]))
             if missing:
                 raise RuntimeError(f"layer diagnostic missed model layers: {missing}")
-            tensor_path = f"{output_path}.{time_id():06d}.pt"
+            capture_path = (
+                os.environ.get("E067_CAPTURE_PREFILL_LAYER_TENSORS_FILE")
+                if selected_prefill else output_path
+            )
+            if not capture_path:
+                raise RuntimeError("prefill layer trace selected without an output file")
+            tensor_path = f"{capture_path}.{time_id():06d}.pt"
             Path(tensor_path).parent.mkdir(parents=True, exist_ok=True)
             captured = {
                 "layers": context["layers"],
@@ -305,7 +328,7 @@ def install_layer_diagnostic(runner) -> None:
                 )
             torch.save(captured, tensor_path)
             row = {**context["metadata"], "tensor_file": tensor_path}
-            with _lock, open(output_path, "a", encoding="utf-8") as handle:
+            with _lock, open(capture_path, "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(row, separators=(",", ":")) + "\n")
         return result
 
