@@ -67,8 +67,9 @@ def analyze(profile_dir: Path):
             raise RuntimeError("no captured CUDA kernels belong to the server process tree")
         _, global_pid, pid, process_name = max(candidates)
         ranges = db.execute(
-            "SELECT start,end,text FROM NVTX_EVENTS "
-            "WHERE text LIKE 'e067.micro_extend.%' "
+            "SELECT start,end,text,globalTid FROM NVTX_EVENTS "
+            "WHERE (text LIKE 'e067.micro_extend.%' "
+            "OR text LIKE 'e067.tilelang.%') "
             "AND globalTid>=? AND globalTid<?",
             (global_pid, global_pid + (1 << 24)),
         ).fetchall()
@@ -76,7 +77,7 @@ def analyze(profile_dir: Path):
         selected = [row for row in ranges if row[2] == marker and row[1] is not None]
         if len(selected) != 1:
             raise RuntimeError(f"expected one NVTX marker for {expected_batch}; got {selected}")
-        range_start, range_end, _ = selected[0]
+        range_start, range_end, _, _ = selected[0]
 
         name_map = dict(db.execute("SELECT id,value FROM StringIds"))
         kernel_rows = db.execute(
@@ -134,11 +135,55 @@ def analyze(profile_dir: Path):
             copies[label]["gpu_copy_ms"] += (end - start) / 1e6
             copies[label]["correlated_runtime"] += correlation_id in runtime_correlations
 
-        nvtx = [
-            {"name": name, "duration_ms": (end - start) / 1e6}
-            for start, end, name in ranges
-            if name and end is not None and range_start <= start and end <= range_end
-        ]
+        nvtx = []
+        tilelang_metadata = []
+        for start, end, name, global_tid in ranges:
+            if not name or end is None or not (range_start <= start and end <= range_end):
+                continue
+            row = {"name": name, "duration_ms": (end - start) / 1e6}
+            nvtx.append(row)
+            if name not in {
+                "e067.tilelang.full.page_table_metadata",
+                "e067.tilelang.swa.rail_metadata",
+            }:
+                continue
+
+            calls = db.execute(
+                "SELECT start,end,nameId,correlationId FROM CUPTI_ACTIVITY_KIND_RUNTIME "
+                "WHERE globalTid=? AND start>=? AND end<=?",
+                (global_tid, start, end),
+            ).fetchall()
+            call_ids = {call[3] for call in calls}
+            if call_ids:
+                marks = ",".join("?" for _ in call_ids)
+                correlated_kernels = db.execute(
+                    "SELECT end-start FROM CUPTI_ACTIVITY_KIND_KERNEL "
+                    f"WHERE globalPid=? AND correlationId IN ({marks})",
+                    [global_pid, *sorted(call_ids)],
+                ).fetchall()
+                correlated_memcpy = db.execute(
+                    "SELECT bytes,end-start FROM CUPTI_ACTIVITY_KIND_MEMCPY "
+                    f"WHERE globalPid=? AND correlationId IN ({marks})",
+                    [global_pid, *sorted(call_ids)],
+                ).fetchall()
+            else:
+                correlated_kernels = []
+                correlated_memcpy = []
+            tilelang_metadata.append({
+                **row,
+                "cuda_runtime_call_count": len(calls),
+                "cuda_runtime_call_sum_ms": sum(
+                    call[1] - call[0] for call in calls
+                ) / 1e6,
+                "correlated_kernel_count": len(correlated_kernels),
+                "correlated_kernel_sum_ms": sum(
+                    kernel[0] for kernel in correlated_kernels
+                ) / 1e6,
+                "correlated_memcpy_count": len(correlated_memcpy),
+                "correlated_memcpy_bytes": sum(
+                    copy[0] or 0 for copy in correlated_memcpy
+                ),
+            })
 
     profile_range_ms = (range_end - range_start) / 1e6
     gpu_kernel_ms = sum(row["gpu_kernel_ms"] for row in names.values())
@@ -154,6 +199,7 @@ def analyze(profile_dir: Path):
         ],
         "nvtx_range_ms": profile_range_ms,
         "nvtx_subranges": nvtx,
+        "tilelang_metadata_ranges": tilelang_metadata,
         "gpu_kernel_count": len(kernel_rows),
         "gpu_kernel_sum_ms": gpu_kernel_ms,
         "gpu_busy_union_ms": _union_ns(intervals) / 1e6,
