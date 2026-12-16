@@ -1,0 +1,28 @@
+{
+  "candidate_tag": "e067-v1.0-v100-dynamic-c32-t8-w16-rework-diagnosis-candidate",
+  "diff_scope": "text source, tests, and reproducibility tools; generated evidence and prior review-diff archives excluded",
+  "diffs": [
+    {
+      "base": "57b8cc9c0f7c84be6536b7215446544ed209b2fc",
+      "patch": "rework-57b8-to-final-candidate-src.patch",
+      "stat": "rework-57b8-to-final-candidate-src.stat",
+      "patch_sha256": "32ee9a2afbf35c828d7e5a1a8b97e07a450bbba37988c0587099517215e2bc92",
+      "stat_sha256": "4286863b691f71555a4d568af20d2558741ff0246ed043e7c168335e0f25161a",
+      "files_changed": 18,
+      "insertions": 2305,
+      "deletions": 12
+    },
+    {
+      "base": "9fd30e577b8eb518fd882f3f605df5dffc056eb4",
+      "patch": "rework-9fd30e-to-final-candidate-src.patch",
+      "stat": "rework-9fd30e-to-final-candidate-src.stat",
+      "patch_sha256": "0130d719991821599a5fbb1229d12e41959a36f89c25f4bc75b31eb9c3d2bd29",
+      "stat_sha256": "d57386b10dc6e59084eab8128ed805c046beb7467aaf93edb5623f35942bb52c",
+      "files_changed": 43,
+      "insertions": 4872,
+      "deletions": 116
+    }
+  ],
+  "evidence_index": "../evidence/e067-sequence-score-rework-index-2026-12-16.json",
+  "existing_candidate_tags_moved": false
+}
