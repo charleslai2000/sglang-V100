@@ -529,6 +529,11 @@ def main():
     parser.add_argument("--run-id", default=None)
     parser.add_argument("--smoke-only", action="store_true")
     parser.add_argument(
+        "--analyze-smoke-dir",
+        type=Path,
+        help="Analyze completed P0/P1 smoke artifacts offline without starting a service.",
+    )
+    parser.add_argument(
         "--smoke-from-eager-dir",
         type=Path,
         help="Reuse a completed P0 diagnostic service directory and run only P1.",
@@ -536,44 +541,50 @@ def main():
     args = parser.parse_args()
     p02.PORT = args.port
     p05.PLAN_DIR = args.plans_dir
-    experiment_id = args.run_id or (
-        dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        + "-"
-        + uuid.uuid4().hex[:10]
-    )
-    root = OUT / experiment_id
-    root.mkdir(parents=True, exist_ok=False)
-    manifest = {
-        "experiment_id": experiment_id,
-        "source_commit": subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-        ).strip(),
-        "baseline_commit": "8527f201bc6b9e3f7730b5cba50cac859ea71679",
-        "orders": [list(order) for order in ORDERS],
-        "fixed_workload": {
-            "requests": 96,
-            "workers": 32,
-            "output_tokens_per_request": 256,
-            "output_tokens": 24576,
-            "operations": 795,
-            "plans_dir": str(p05.PLAN_DIR),
-            "seeds": [6732401, 6732402, 6732403],
-        },
-        "tilelang_environment": p05.TL_ENV,
-        "measurement": "P05 _jobs/_run_jobs; 32 clients drain 96 queued jobs",
-        "conditions": {},
-    }
-    (root / "experiment.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    if args.smoke_only or args.smoke_from_eager_dir:
-        labels = ("P1",) if args.smoke_from_eager_dir else ("P0", "P1")
-        for label in labels:
-            print(f"Starting smoke: {label}", flush=True)
-            manifest["conditions"][f"smoke-{label}"] = _run_condition(
-                root, experiment_id, 0, label
-            )
-            (root / "experiment.json").write_text(
-                json.dumps(manifest, indent=2) + "\n"
-            )
+    if args.analyze_smoke_dir:
+        root = args.analyze_smoke_dir
+        manifest = json.loads((root / "experiment.json").read_text())
+        experiment_id = manifest["experiment_id"]
+    else:
+        experiment_id = args.run_id or (
+            dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            + "-"
+            + uuid.uuid4().hex[:10]
+        )
+        root = OUT / experiment_id
+        root.mkdir(parents=True, exist_ok=False)
+        manifest = {
+            "experiment_id": experiment_id,
+            "source_commit": subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+            ).strip(),
+            "baseline_commit": "8527f201bc6b9e3f7730b5cba50cac859ea71679",
+            "orders": [list(order) for order in ORDERS],
+            "fixed_workload": {
+                "requests": 96,
+                "workers": 32,
+                "output_tokens_per_request": 256,
+                "output_tokens": 24576,
+                "operations": 795,
+                "plans_dir": str(p05.PLAN_DIR),
+                "seeds": [6732401, 6732402, 6732403],
+            },
+            "tilelang_environment": p05.TL_ENV,
+            "measurement": "P05 _jobs/_run_jobs; 32 clients drain 96 queued jobs",
+            "conditions": {},
+        }
+        (root / "experiment.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    if args.analyze_smoke_dir or args.smoke_only or args.smoke_from_eager_dir:
+        if not args.analyze_smoke_dir:
+            labels = ("P1",) if args.smoke_from_eager_dir else ("P0", "P1")
+            for label in labels:
+                print(f"Starting smoke: {label}", flush=True)
+                manifest["conditions"][f"smoke-{label}"] = _run_condition(
+                    root, experiment_id, 0, label
+                )
+                (root / "experiment.json").write_text(
+                    json.dumps(manifest, indent=2) + "\n"
+                )
         p0_service_dir = (
             args.smoke_from_eager_dir
             if args.smoke_from_eager_dir
@@ -640,8 +651,12 @@ def main():
         raw_argmax_equal = True
         for wave_index in range(2):
             aligned = {}
+            row_orders = {}
             for label in ("P0", "P1"):
                 record = raw_records[label][wave_index]
+                row_orders[label] = [
+                    int(rid.rsplit("-", 1)[1]) for rid in record["rids"]
+                ]
                 tensor = torch.load(
                     record["raw_logits_file"], map_location="cpu", weights_only=True
                 )
@@ -655,6 +670,11 @@ def main():
                     key=lambda index: int(record["rids"][index].rsplit("-", 1)[1]),
                 )
                 aligned[label] = tensor[order]
+            if row_orders["P0"] != row_orders["P1"]:
+                raise RuntimeError(
+                    f"P0/P1 actual B8 member row order differs in wave {wave_index}: "
+                    f"{row_orders}"
+                )
             if aligned["P0"].shape != aligned["P1"].shape:
                 raise RuntimeError(f"raw transaction logits shape mismatch in wave {wave_index}")
             wave_diff = float((aligned["P0"] - aligned["P1"]).abs().max().item())
@@ -667,6 +687,7 @@ def main():
                 {
                     "wave": wave_index,
                     "shape": list(aligned["P0"].shape),
+                    "actual_member_row_order_equal": True,
                     "max_abs_diff": wave_diff,
                     "argmax_equal": wave_argmax_equal,
                 }
@@ -731,10 +752,15 @@ def main():
             p1_state = torch.load(p1_state_path, map_location="cpu", weights_only=True)
             if p0_state.keys() != p1_state.keys():
                 raise RuntimeError(f"pre-transaction state keys differ for {logical_id}")
-            tensor_diffs = {
-                name: float((p0_state[name].float() - p1_state[name].float()).abs().max())
-                for name in p0_state
-            }
+            tensor_diffs = {}
+            for name in p0_state:
+                if p0_state[name].shape != p1_state[name].shape:
+                    raise RuntimeError(f"state tensor shape differs for {logical_id}: {name}")
+                tensor_diffs[name] = (
+                    float((p0_state[name].float() - p1_state[name].float()).abs().max())
+                    if p0_state[name].numel()
+                    else 0.0
+                )
             state_comparisons.append(
                 {
                     "logical_request_id": logical_id,
@@ -754,6 +780,8 @@ def main():
             )
         if not all(row["same_formal_history"] and row["same_prefix_length"] for row in state_comparisons):
             raise RuntimeError("P0/P1 formal pre-transaction histories or positions differ")
+        if not all(row["all_state_tensors_bitwise_equal"] for row in state_comparisons):
+            raise RuntimeError("P0/P1 Conv/Mamba/KV state differs before the Probe transaction")
         smoke_report = {
             "experiment_id": experiment_id,
             "source_commit": manifest["source_commit"],
