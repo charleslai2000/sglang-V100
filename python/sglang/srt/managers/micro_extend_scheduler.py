@@ -2854,31 +2854,14 @@ class SchedulerMicroExtendExecutor:
                 raise
             if batch is not None:
                 self._release_sampling_state(batch)
-            for item in items:
-                try:
-                    self._resume(
-                        item["req"],
-                        expected_repetition_state=item["expected_repetition_state"],
-                        pending_token=item["pending_token"],
-                        profile_transaction=item["transaction"],
-                    )
-                    self._record_resume_profile(
-                        forward_id,
-                        item["req"],
-                        item["transaction"].step.operation_id,
-                        {"resume_batch_fallback_count": 1},
-                        attributes={
-                            "resume_route": "per_request_fallback",
-                            "resume_batch_size": len(items),
-                        },
-                    )
-                except BaseException as exc:
-                    _raise_if_fatal_resource_error(exc)
-                    self._abort(
-                        item["req"],
-                        "Probe Resume failed after decision: "
-                        f"{type(exc).__name__}: {exc}",
-                    )
+            fallback_reason = f"{type(exc).__name__}: {exc}"
+            logger.warning(
+                "Batched Probe Resume build failed for forward %s; "
+                "using per-request Resume: %s",
+                forward_id,
+                fallback_reason,
+            )
+            self._resume_probe_fallback(items, fallback_reason)
             return
 
         if profile_on:
