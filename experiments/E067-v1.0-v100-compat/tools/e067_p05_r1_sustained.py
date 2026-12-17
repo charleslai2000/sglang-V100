@@ -13,13 +13,11 @@ import uuid
 from pathlib import Path
 
 import e067_p02_sustained as p02
+from e067_p02_sustained import LOCAL_HTTP
 from e067_dynamic_ab import (
-    LOCAL_HTTP,
     ROOT,
-    SERVER,
     _gpu_is_idle,
     _server_info,
-    _start_server,
     _stop_server,
     _wait_ready,
 )
@@ -188,6 +186,8 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
         "SGLANG_TEST_MICRO_EXTEND_SAME_STEP", "E067_D2_RID_FILE",
         "E067_D2_TRACE_FILE", "E067_BATCH_FORWARD_ARM_FILE",
         "E067_BATCH_FORWARD_CAPTURE_FILE", "E067_BATCH_FORWARD_TARGET_RIDS_FILE",
+        "SGLANG_E067_CUDA_PROFILE_MIN_HISTORY", "SGLANG_E067_TORCH_PROFILE_FILE",
+        "SGLANG_E067_TORCH_PROFILE_MIN_HISTORY",
     ):
         env.pop(key, None)
 
@@ -198,8 +198,8 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
     proc = None
     with log_path.open("w") as log:
         try:
-            proc = _start_server(profile_forward=False, nsys_path=p02.NSYS,
-                                 log=log, env=env)
+            proc = p02._start_server(profile_forward=False, nsys_path=p02.NSYS,
+                                     log=log, env=env)
             print(f"[{run_id}] server pid={proc.pid}", flush=True)
             _wait_ready(proc, p02.PORT, log_path, 600)
             log_text = log_path.read_text(errors="replace")
@@ -215,6 +215,12 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                     f"{label} parsed graph config max/buckets="
                     f"{actual_max}/{graph_config.get('bs')}"
                 )
+            parsed_graph_max = args.get("cuda_graph_max_bs_decode")
+            if parsed_graph_max != expected_max:
+                raise RuntimeError(
+                    f"{label} parsed --cuda-graph-max-bs-decode={parsed_graph_max}, "
+                    f"expected {expected_max}"
+                )
             base_url = f"http://127.0.0.1:{p02.PORT}/v1"
             info = _server_info(base_url)
             server_args = info.get("server_args") or info
@@ -223,9 +229,10 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                     "max_running_requests", "micro_extend_transaction_capacity",
                     "max_micro_extend_batch_size", "micro_extend_max_wait_steps",
                     "max_mamba_cache_size", "page_size", "disable_overlap_schedule",
-                    "disable_radix_cache", "speculative_algorithm", "cuda_graph_max_bs_decode",
+                    "disable_radix_cache", "speculative_algorithm",
                 )
             }
+            config["cuda_graph_max_bs_decode"] = parsed_graph_max
             expected = {
                 "max_running_requests": 32,
                 "micro_extend_transaction_capacity": 8,
@@ -279,6 +286,22 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             result = p02._run_jobs(
                 client, run_id=run_id, condition=mode, jobs=jobs
             )
+            measured_operations = sum(
+                len(row["observed_operations"]) for row in result["results"]
+            )
+            if result["output_tokens"] != 24576 or len(result["results"]) != 96:
+                raise RuntimeError(
+                    f"measured request/token mismatch: requests={len(result['results'])}, "
+                    f"tokens={result['output_tokens']}"
+                )
+            if result["client_workers"] != 32 or result["client_queue_jobs_initial"] != 64:
+                raise RuntimeError(
+                    "sustained client queue contract mismatch: "
+                    f"workers={result['client_workers']}, "
+                    f"queued={result['client_queue_jobs_initial']}"
+                )
+            if label != "A32" and measured_operations != 795:
+                raise RuntimeError(f"{label} observed {measured_operations}/795 operations")
             finished_monotonic = time.monotonic()
             after = _server_info(base_url)
             after_metrics = LOCAL_HTTP.get(metrics_url, timeout=30)
@@ -301,6 +324,7 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                 "gpu_memory_after_warmup": gpu_memory_after_warmup,
                 "graph_stats_armed_monotonic": arm_monotonic,
                 "run_finished_monotonic": finished_monotonic,
+                "measured_operation_count": measured_operations,
                 "server_internal_states_before": before.get("internal_states"),
                 "server_internal_states_after": after.get("internal_states"),
                 "plans": [
