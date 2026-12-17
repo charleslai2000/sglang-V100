@@ -338,15 +338,16 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             )
             (service_dir / "warmup.json").write_text(json.dumps(warm, indent=2))
             gpu_memory_after_warmup = _gpu_memory()
-            before = _server_info(base_url)
             metrics_url = base_url.rsplit("/v1", 1)[0] + "/metrics"
-            before_metrics = LOCAL_HTTP.get(metrics_url, timeout=30)
-            before_metrics.raise_for_status()
-            (service_dir / "metrics-before.prom").write_text(before_metrics.text)
-
             graph_arm_path.touch()
             _trigger_graph_arm(client)
             arm_monotonic = _wait_graph_armed(log_path, proc)
+            # Start counters after the explicit two-token graph-arm request so
+            # warmup-boundary work is excluded from the measured window.
+            before = _server_info(base_url)
+            before_metrics = LOCAL_HTTP.get(metrics_url, timeout=30)
+            before_metrics.raise_for_status()
+            (service_dir / "metrics-before.prom").write_text(before_metrics.text)
             jobs = p02._jobs(PLAN_DIR, run_id, label, repeats=3)
             if len(jobs) != 96:
                 raise RuntimeError(f"_jobs produced {len(jobs)} requests, expected 96")
@@ -397,6 +398,7 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                 "gpu_memory_after_warmup": gpu_memory_after_warmup,
                 "gpu_memory_after_measurement": gpu_memory_after_measurement,
                 "graph_stats_armed_monotonic": arm_monotonic,
+                "metrics_baseline_after_graph_arm": True,
                 "run_finished_monotonic": finished_monotonic,
                 "measured_operation_count": measured_operations,
                 "server_internal_states_before": before.get("internal_states"),
