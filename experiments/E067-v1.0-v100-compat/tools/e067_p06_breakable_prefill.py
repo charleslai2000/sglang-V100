@@ -6,6 +6,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import statistics
 import subprocess
 import uuid
 from pathlib import Path
@@ -67,35 +68,33 @@ def _stats_delta(before, after):
     return result
 
 
-def _score_leaves(value, path=""):
-    found = {}
-    if isinstance(value, dict):
-        for key, item in value.items():
-            child = f"{path}.{key}" if path else key
-            if "score" in key.lower() or "logprob" in key.lower():
-                found.update(_numeric_leaves(item, child))
-            else:
-                found.update(_score_leaves(item, child))
-    elif isinstance(value, list):
-        for index, item in enumerate(value):
-            found.update(_score_leaves(item, f"{path}[{index}]"))
-    return found
-
-
-def _numeric_leaves(value, path):
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return {path: float(value)}
-    if isinstance(value, list):
-        found = {}
-        for index, item in enumerate(value):
-            found.update(_numeric_leaves(item, f"{path}[{index}]"))
-        return found
-    if isinstance(value, dict):
-        found = {}
-        for key, item in value.items():
-            found.update(_numeric_leaves(item, f"{path}.{key}"))
-        return found
-    return {}
+def _run_smoke_jobs(client, *, run_id, condition, jobs):
+    results = []
+    for start in range(0, len(jobs), 8):
+        wave_jobs = jobs[start : start + 8]
+        if start:
+            wave_jobs = list(reversed(wave_jobs))
+        wave = p02._run_jobs(
+            client, run_id=run_id, condition=condition, jobs=wave_jobs
+        )
+        results.extend(wave["results"])
+    starts = [row["started_monotonic"] for row in results]
+    ends = [row["completed_monotonic"] for row in results]
+    wall = max(ends) - min(starts)
+    latencies = [row["elapsed_seconds"] for row in results]
+    return {
+        "condition": condition,
+        "run_id": run_id,
+        "client_workers": 8,
+        "client_queue_jobs_initial": 0,
+        "job_count": len(results),
+        "output_tokens": sum(row["completion_tokens"] for row in results),
+        "client_window_seconds": wall,
+        "effective_output_tps": sum(row["completion_tokens"] for row in results) / wall,
+        "job_elapsed_p50_seconds": statistics.median(latencies),
+        "job_elapsed_p95_seconds": sorted(latencies)[int((len(latencies) - 1) * .95 + .5)],
+        "results": sorted(results, key=lambda row: row["rid"]),
+    }
 
 
 def _run_condition(root: Path, experiment_id: str, group: int, label: str):
@@ -156,11 +155,16 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
     smoke_jobs = None
     if group == 0:
         smoke_jobs = []
-        for index in range(8):
+        for index in range(16):
             rid = f"{run_id}-smoke-{index:02d}"
+            logical_id = (
+                f"p06-smoke/wave-0/logical-{index:02d}"
+                if index < 8
+                else f"p06-smoke/wave-1/{'long-prefix ' * (index - 5)}logical-{index:02d}"
+            )
             smoke_jobs.append(
                 {
-                    "logical_request_id": f"p06-smoke/logical-{index:02d}",
+                    "logical_request_id": logical_id,
                     "rid": rid,
                     "plan": [
                         {
@@ -171,8 +175,8 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                             "operation_id": f"{rid}-probe-0",
                         }
                     ],
-                    "seed": 6820600 + index,
-                    "repeat": 0,
+                    "seed": 6820600 + (index % 8),
+                    "repeat": 0 if index < 8 else 1,
                     "plan_digest": p02._plan_digest(
                         [
                             {
@@ -306,18 +310,20 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             (service_dir / "metrics-before.prom").write_text(before_metrics.text)
 
             jobs = smoke_jobs or p02._jobs(p05.PLAN_DIR, run_id, label, repeats=3)
-            expected_jobs = 8 if smoke_jobs is not None else 96
+            expected_jobs = 16 if smoke_jobs is not None else 96
             if len(jobs) != expected_jobs:
                 raise RuntimeError(f"expected {expected_jobs} jobs, got {len(jobs)}")
-            result = p02._run_jobs(
-                client, run_id=run_id, condition=label, jobs=jobs
+            result = (
+                _run_smoke_jobs(client, run_id=run_id, condition=label, jobs=jobs)
+                if smoke_jobs is not None
+                else p02._run_jobs(client, run_id=run_id, condition=label, jobs=jobs)
             )
             if smoke_jobs is None and (
                 result["output_tokens"] != 24576 or result["client_workers"] != 32
             ):
                 raise RuntimeError(f"workload mismatch: {result}")
             operations = sum(len(row["observed_operations"]) for row in result["results"])
-            expected_operations = 8 if smoke_jobs is not None else 795
+            expected_operations = 16 if smoke_jobs is not None else 795
             if operations != expected_operations:
                 raise RuntimeError(f"{label} observed {operations} operations")
             after = p05._server_info(base_url)
@@ -379,7 +385,7 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                     if row.get("forward_kind") == "transaction"
                     and row.get("batch_size") == 8
                     and row.get("extend_seq_lens") == [2] * 8
-                    and set(row.get("rids", ())) == measured_rids
+                    and len(row.get("rids", ())) == 8
                 ]
                 (service_dir / "batch-forward-measured.jsonl").write_text(
                     "".join(
@@ -387,11 +393,22 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                         for row in observed
                     )
                 )
-                if len(full_b8) != 1:
+                expected_member_sets = [
+                    {job["rid"] for job in jobs[index : index + 8]}
+                    for index in (0, 8)
+                ]
+                observed_member_sets = [set(row.get("rids", ())) for row in full_b8]
+                if len(full_b8) != 2 or sorted(map(sorted, observed_member_sets)) != sorted(map(sorted, expected_member_sets)):
                     raise RuntimeError(
-                        f"{label} smoke expected one B8 x q2 transaction, got {len(full_b8)}"
+                        f"{label} smoke expected two disjoint B8 x q2 transactions, "
+                        f"got {observed_member_sets}"
                     )
-                if label == "P1" and not full_b8[0].get("can_run_graph"):
+                full_b8.sort(
+                    key=lambda row: min(
+                        int(rid.rsplit("-", 1)[1]) for rid in row["rids"]
+                    )
+                )
+                if label == "P1" and not all(row.get("can_run_graph") for row in full_b8):
                     raise RuntimeError(
                         f"{label} smoke graph route mismatch: "
                         f"can_run_graph={full_b8[0].get('can_run_graph')}"
@@ -399,15 +416,35 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                 if label == "P1":
                     stats = result["p06_prefill_bcg_stats_delta"]
                     if (
-                        stats["transaction_forwards"] != 1
-                        or stats["qualified_probe_forwards"] != 1
-                        or stats["replays"] != 1
+                        stats["transaction_forwards"] != 2
+                        or stats["qualified_probe_forwards"] != 2
+                        or stats["replays"] != 2
                         or stats["replayed_graph_segments"] <= 0
-                        or not raw_logits_path.exists()
+                        or len(list(service_dir.glob("raw-logits-*.pt"))) != 2
                     ):
                         raise RuntimeError(
-                            f"P1 smoke did not prove one BCG replay and raw logits: {stats}"
+                            f"P1 smoke did not prove two BCG replays and raw logits: {stats}"
                         )
+                    if (
+                        full_b8[0].get("transaction_req_rows")
+                        == full_b8[1].get("transaction_req_rows")
+                        or full_b8[0].get("full_req_to_token_mapping")
+                        == full_b8[1].get("full_req_to_token_mapping")
+                        or full_b8[0].get("positions")
+                        == full_b8[1].get("positions")
+                    ):
+                        raise RuntimeError(
+                            "second replay did not change temporary row order, positions, "
+                            "and physical KV mapping"
+                        )
+                final_events = {}
+                for row in measured_tx:
+                    if row.get("snapshot_stage") == "after_cleanup":
+                        final_events[row["rid"]] = row.get("decision")
+                if final_events != {rid: "discard" for rid in measured_rids}:
+                    raise RuntimeError(
+                        f"smoke operations did not all complete Discard cleanup: {final_events}"
+                    )
             print(
                 json.dumps(
                     {
@@ -540,43 +577,69 @@ def main():
                 and row.get("batch_size") == 8
                 and row.get("extend_seq_lens") == [2] * 8
             ]
-            if len(matches) != 1:
+            if len(matches) != 2:
                 raise RuntimeError(
                     f"{label} observer captured {len(matches)} full B8 x q2 batches"
                 )
-            raw_records[label] = matches[0]
-        raw_eager = torch.load(
-            p0_service_dir / "raw-logits.pt",
-            map_location="cpu",
-            weights_only=True,
-        )
-        aligned = {}
-        for label, tensor in (("P0", raw_eager), ("P1", raw_bcg)):
-            record = raw_records[label]
-            if len(record["rids"]) != 8 or tensor.shape[0] != 8:
-                raise RuntimeError(
-                    f"{label} raw-logit row mapping is ambiguous: "
-                    f"rids={record['rids']}, logits={tuple(tensor.shape)}"
+            raw_records[label] = sorted(
+                matches,
+                key=lambda record: min(
+                    int(rid.rsplit("-", 1)[1]) for rid in record["rids"]
+                ),
+            )
+        forward_layouts = {
+            label: [
+                {
+                    "rids": record["rids"],
+                    "temporary_req_rows": record["transaction_req_rows"],
+                    "temporary_mamba_slots": record["transaction_mamba_slots"],
+                    "seq_lens_cpu": record["extend_seq_lens_cpu"],
+                    "positions": record["positions"],
+                    "out_cache_loc": record["out_cache_loc"],
+                    "full_req_to_token_mapping": record[
+                        "full_req_to_token_mapping"
+                    ],
+                }
+                for record in raw_records[label]
+            ]
+            for label in ("P0", "P1")
+        }
+        raw_comparisons = []
+        raw_max_abs_diff = 0.0
+        raw_argmax_equal = True
+        for wave_index in range(2):
+            aligned = {}
+            for label in ("P0", "P1"):
+                record = raw_records[label][wave_index]
+                tensor = torch.load(
+                    record["raw_logits_file"], map_location="cpu", weights_only=True
                 )
-            order = sorted(
-                range(8),
-                key=lambda index: int(record["rids"][index].rsplit("-", 1)[1]),
+                if len(record["rids"]) != 8 or tensor.shape[0] != 8:
+                    raise RuntimeError(
+                        f"{label} wave {wave_index} raw-logit rows ambiguous: "
+                        f"rids={record['rids']}, logits={tuple(tensor.shape)}"
+                    )
+                order = sorted(
+                    range(8),
+                    key=lambda index: int(record["rids"][index].rsplit("-", 1)[1]),
+                )
+                aligned[label] = tensor[order]
+            if aligned["P0"].shape != aligned["P1"].shape:
+                raise RuntimeError(f"raw transaction logits shape mismatch in wave {wave_index}")
+            wave_diff = float((aligned["P0"] - aligned["P1"]).abs().max().item())
+            wave_argmax_equal = bool(
+                torch.equal(aligned["P0"].argmax(-1), aligned["P1"].argmax(-1))
             )
-            aligned[label] = tensor[order]
-        raw_eager, raw_bcg = aligned["P0"], aligned["P1"]
-        raw_bcg = torch.load(
-            root / "group-0/service-P1/raw-logits.pt",
-            map_location="cpu",
-            weights_only=True,
-        )
-        if raw_eager.shape != raw_bcg.shape:
-            raise RuntimeError(
-                f"raw transaction logits shape mismatch: {raw_eager.shape}/{raw_bcg.shape}"
+            raw_max_abs_diff = max(raw_max_abs_diff, wave_diff)
+            raw_argmax_equal = raw_argmax_equal and wave_argmax_equal
+            raw_comparisons.append(
+                {
+                    "wave": wave_index,
+                    "shape": list(aligned["P0"].shape),
+                    "max_abs_diff": wave_diff,
+                    "argmax_equal": wave_argmax_equal,
+                }
             )
-        raw_max_abs_diff = float((raw_eager - raw_bcg).abs().max().item())
-        raw_argmax_equal = bool(
-            torch.equal(raw_eager.argmax(dim=-1), raw_bcg.argmax(dim=-1))
-        )
         for logical_id in sorted(by_logical["P0"]):
             left = by_logical["P0"][logical_id]
             right = by_logical["P1"][logical_id]
@@ -588,18 +651,22 @@ def main():
             right_ops = right["observed_operations"]
             if len(left_ops) != 1 or len(right_ops) != 1:
                 raise RuntimeError(f"smoke Probe result missing for {logical_id}")
-            left_scores = _score_leaves(left_ops[0])
-            right_scores = _score_leaves(right_ops[0])
-            score_diffs = {
-                key: abs(left_scores[key] - right_scores[key])
-                for key in left_scores.keys() & right_scores.keys()
-            }
-            if not score_diffs:
+            left_scores = left_ops[0].get("result")
+            right_scores = right_ops[0].get("result")
+            if (
+                not isinstance(left_scores, list)
+                or not isinstance(right_scores, list)
+                or len(left_scores) != len(right_scores)
+            ):
                 raise RuntimeError(
-                    f"SDK Probe result has no comparable score fields for {logical_id}: "
+                    f"SDK Probe result has no comparable score arrays for {logical_id}: "
                     f"{left_ops[0]} / {right_ops[0]}"
                 )
-            if max(score_diffs.values()) > 0.02:
+            score_diffs = [
+                abs(float(left) - float(right))
+                for left, right in zip(left_scores, right_scores)
+            ]
+            if max(score_diffs) > 0.02:
                 raise RuntimeError(
                     f"Eager/BCG SDK score delta exceeds 0.02 for {logical_id}: {score_diffs}"
                 )
@@ -618,9 +685,10 @@ def main():
             "source_commit": manifest["source_commit"],
             "reused_p0_service_dir": str(p0_service_dir),
             "eager_vs_bcg_same_sdk_prompts_and_outputs": True,
-            "raw_logits_shape": list(raw_eager.shape),
+            "raw_logits_per_wave": raw_comparisons,
             "raw_logits_max_abs_diff": raw_max_abs_diff,
             "raw_logits_argmax_equal": raw_argmax_equal,
+            "forward_layouts": forward_layouts,
             "per_request": comparisons,
             "bcg_stats": outputs["P1"]["p06_prefill_bcg_stats_delta"],
             "prefill_cuda_graph_config_equal": (

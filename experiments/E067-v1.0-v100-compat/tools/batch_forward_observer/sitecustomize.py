@@ -83,6 +83,7 @@ if _ARM and _OUT and _TARGETS:
     class _BatchForwardObserver:
         def __init__(self, runner):
             self.runner = runner
+            self.raw_logits_capture_count = 0
 
         def _write_pool_snapshot_once(self, batch=None):
             if not _POOL_SNAPSHOT or Path(_POOL_SNAPSHOT).exists():
@@ -189,7 +190,11 @@ if _ARM and _OUT and _TARGETS:
             )
             raw_logits_file = None
             if _RAW_LOGITS and logits is not None and transaction_batch:
-                raw_logits_path = Path(_RAW_LOGITS)
+                raw_path = Path(_RAW_LOGITS)
+                raw_logits_path = raw_path.with_name(
+                    f"{raw_path.stem}-{self.raw_logits_capture_count:03d}{raw_path.suffix}"
+                )
+                self.raw_logits_capture_count += 1
                 raw_logits_path.parent.mkdir(parents=True, exist_ok=True)
                 torch.save(logits.detach().float().cpu().clone(), raw_logits_path)
                 raw_logits_file = str(raw_logits_path)
@@ -212,6 +217,11 @@ if _ARM and _OUT and _TARGETS:
                     None if req.kv.mamba_pool_idx is None else int(req.kv.mamba_pool_idx.item())
                     for req in reqs
                 ],
+                "full_req_to_token_mapping": self._transaction_req_mapping(
+                    batch, forward_batch, reqs
+                )
+                if transaction_batch
+                else None,
                 "extend_start_loc": starts,
                 "extend_seq_lens": lens,
                 "extend_seq_lens_cpu": _as_plain(
@@ -280,6 +290,20 @@ if _ARM and _OUT and _TARGETS:
                         },
                     )
             return None
+
+        def _transaction_req_mapping(self, batch, forward_batch, reqs):
+            pool = getattr(self.runner, "req_to_token_pool", None)
+            if pool is None:
+                return None
+            row_ids = [int(value) for value in batch.req_pool_indices_cpu.tolist()]
+            seq_lens = _as_plain(getattr(forward_batch, "seq_lens_cpu", None))
+            if seq_lens is None:
+                return None
+            table = pool.req_to_token
+            return [
+                table[row, : int(seq_len)].detach().cpu().tolist()
+                for row, seq_len in zip(row_ids, seq_lens)
+            ]
 
         def _capture_formal_boundary(
             self, batch, forward_batch, logits_output, reqs, can_run_graph
