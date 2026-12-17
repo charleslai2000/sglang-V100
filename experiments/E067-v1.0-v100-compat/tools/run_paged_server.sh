@@ -35,6 +35,16 @@ if [[ -n "${E067_CUDA_GRAPH_MAX_BS_DECODE:-}" ]]; then
   fi
   GRAPH_ARGS+=(--cuda-graph-max-bs-decode "$E067_CUDA_GRAPH_MAX_BS_DECODE")
 fi
+PREFILL_GRAPH_ARGS=()
+if [[ "${E067_TRANSIENT_PROBE_PREFILL_BCG:-0}" == "1" ]]; then
+  export SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG=1
+  PREFILL_GRAPH_ARGS+=(
+    --cuda-graph-backend-prefill breakable
+    --cuda-graph-bs-prefill 16
+  )
+else
+  export SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG=0
+fi
 exec "$M01/tools/run_isolated.sh" -m sglang.launch_server \
   --model-path /var/tmp/lfm3 --trust-remote-code \
   --dtype float16 --attention-backend triton --sampling-backend pytorch \
@@ -48,4 +58,4 @@ exec "$M01/tools/run_isolated.sh" -m sglang.launch_server \
   --micro-extend-max-wait-steps "${E067_MAX_WAIT_STEPS:-16}" \
   --enable-metrics --return-output-ids --return-input-ids \
   --admin-api-key m01-local-profiler \
-  "${GRAPH_ARGS[@]}"
+  "${GRAPH_ARGS[@]}" "${PREFILL_GRAPH_ARGS[@]}"

@@ -1,0 +1,624 @@
+#!/usr/bin/env python3
+"""P06 paired sustained comparison for B8 x q_len=2 transient Probe BCG."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import subprocess
+import uuid
+from pathlib import Path
+
+import e067_p02_sustained as p02
+import e067_p05_r1_sustained as p05
+
+ROOT = p05.ROOT
+SERVER = p05.SERVER
+OUT = ROOT / "experiments/E067-v1.0-v100-compat/evidence/p06-breakable-prefill"
+ORDERS = (("P0", "P1"), ("P1", "P0"))
+
+
+def _internal_states(info):
+    states = info.get("internal_states") or []
+    return states if isinstance(states, list) else [states]
+
+
+def _prefill_bcg_stats(info):
+    rows = []
+    for state in _internal_states(info):
+        rows.extend(state.get("e067_prefill_bcg", []))
+    totals = {
+        "transaction_forwards": 0,
+        "qualified_probe_forwards": 0,
+        "replays": 0,
+        "replayed_graph_segments": 0,
+        "fallbacks": {},
+    }
+    for row in rows:
+        for key in tuple(totals):
+            if key == "fallbacks":
+                for reason, count in row.get(key, {}).items():
+                    totals[key][reason] = totals[key].get(reason, 0) + count
+            else:
+                totals[key] += int(row.get(key, 0))
+    if rows:
+        totals["runner_snapshots"] = rows
+    return totals
+
+
+def _stats_delta(before, after):
+    left = _prefill_bcg_stats(before)
+    right = _prefill_bcg_stats(after)
+    result = {
+        key: right[key] - left[key]
+        for key in (
+            "transaction_forwards",
+            "qualified_probe_forwards",
+            "replays",
+            "replayed_graph_segments",
+        )
+    }
+    reasons = set(left["fallbacks"]) | set(right["fallbacks"])
+    result["fallbacks"] = {
+        key: right["fallbacks"].get(key, 0) - left["fallbacks"].get(key, 0)
+        for key in sorted(reasons)
+    }
+    return result
+
+
+def _score_leaves(value, path=""):
+    found = {}
+    if isinstance(value, dict):
+        for key, item in value.items():
+            child = f"{path}.{key}" if path else key
+            if "score" in key.lower() or "logprob" in key.lower():
+                found.update(_numeric_leaves(item, child))
+            else:
+                found.update(_score_leaves(item, child))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            found.update(_score_leaves(item, f"{path}[{index}]"))
+    return found
+
+
+def _numeric_leaves(value, path):
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return {path: float(value)}
+    if isinstance(value, list):
+        found = {}
+        for index, item in enumerate(value):
+            found.update(_numeric_leaves(item, f"{path}[{index}]"))
+        return found
+    if isinstance(value, dict):
+        found = {}
+        for key, item in value.items():
+            found.update(_numeric_leaves(item, f"{path}.{key}"))
+        return found
+    return {}
+
+
+def _run_condition(root: Path, experiment_id: str, group: int, label: str):
+    run_id = f"{experiment_id}-g{group}-{label}"
+    service_dir = root / f"group-{group}/service-{label}"
+    service_dir.mkdir(parents=True)
+    log_path = service_dir / "server.log"
+    tx_path = service_dir / "transactions.jsonl"
+    stage_path = service_dir / "micro-extend-stages.jsonl"
+    graph_arm_path = service_dir / "graph-stats.arm"
+    observer_arm_path = service_dir / "batch-forward.arm"
+    observer_path = service_dir / "batch-forward.jsonl"
+    observer_targets_path = service_dir / "batch-forward-targets.txt"
+    raw_logits_path = service_dir / "raw-logits.pt"
+    env = dict(os.environ)
+    env.update(p05.TL_ENV)
+    env.update(
+        {
+            "E067_PYTHON": "/data/t011/venv/e067-py312/bin/python",
+            "E067_PORT": str(p02.PORT),
+            "E067_MAX_RUNNING_REQUESTS": "32",
+            "E067_MAX_MAMBA_CACHE_SIZE": "64",
+            "E067_TRANSACTION_CAPACITY": "8",
+            "E067_MAX_BATCH_SIZE": "8",
+            "E067_MAX_WAIT_STEPS": "16",
+            "E067_CUDA_GRAPH_MAX_BS_DECODE": "32",
+            "E067_TRANSIENT_PROBE_PREFILL_BCG": "1" if label == "P1" else "0",
+            "SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG": "1"
+            if label == "P1"
+            else "0",
+            "SGLANG_E066_HOLD_PENDING_MS": "0",
+            "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY": "1",
+            "SGLANG_E067_LIGHTWEIGHT_EVIDENCE": "1",
+            "SGLANG_E067_DISABLE_SCHEDULER_BATCH_TRACE": "1",
+            "SGLANG_E067_DECODE_GRAPH_STATS": "1",
+            "SGLANG_E067_DECODE_GRAPH_STATS_ARM_FILE": str(graph_arm_path),
+            "SGLANG_RECORD_STEP_TIME": "1",
+            "SGLANG_E066_TX_EVIDENCE_FILE": str(tx_path),
+            "SGLANG_E068_SCORE_INPUTS_FILE": "/dev/null",
+            "SGLANG_E067_STAGE_TIMING_FILE": str(stage_path),
+            "E067_RUN_ID": run_id,
+        }
+    )
+    env.pop("SGLANG_E067_SCHEDULER_BATCH_FILE", None)
+    for key in (
+        "SGLANG_TEST_MICRO_EXTEND_SAME_STEP",
+        "E067_D2_RID_FILE",
+        "E067_D2_TRACE_FILE",
+        "E067_BATCH_FORWARD_ARM_FILE",
+        "E067_BATCH_FORWARD_CAPTURE_FILE",
+        "E067_BATCH_FORWARD_TARGET_RIDS_FILE",
+        "SGLANG_E067_CUDA_PROFILE_MIN_HISTORY",
+        "SGLANG_E067_TORCH_PROFILE_FILE",
+        "SGLANG_E067_TORCH_PROFILE_MIN_HISTORY",
+    ):
+        env.pop(key, None)
+
+    smoke_jobs = None
+    if group == 0:
+        smoke_jobs = []
+        for index in range(8):
+            rid = f"{run_id}-smoke-{index:02d}"
+            smoke_jobs.append(
+                {
+                    "logical_request_id": f"p06-smoke/logical-{index:02d}",
+                    "rid": rid,
+                    "plan": [
+                        {
+                            "after_output_tokens": 4,
+                            "mode": "transient_probe",
+                            "token_ids": [101],
+                            "candidate_token_ids": [1001, 1002],
+                            "operation_id": f"{rid}-probe-0",
+                        }
+                    ],
+                    "seed": 6820600 + index,
+                    "repeat": 0,
+                    "plan_digest": p02._plan_digest(
+                        [
+                            {
+                                "after_output_tokens": 4,
+                                "mode": "transient_probe",
+                                "token_ids": [101],
+                                "candidate_token_ids": [1001, 1002],
+                            }
+                        ]
+                    ),
+                }
+            )
+        observer_targets_path.write_text(
+            "".join(job["rid"] + "\n" for job in smoke_jobs)
+        )
+        env.update(
+            {
+                "E067_BATCH_FORWARD_ARM_FILE": str(observer_arm_path),
+                "E067_BATCH_FORWARD_CAPTURE_FILE": str(observer_path),
+                "E067_BATCH_FORWARD_TARGET_RIDS_FILE": str(observer_targets_path),
+                "E067_BATCH_FORWARD_RAW_LOGITS_FILE": str(raw_logits_path),
+            }
+        )
+
+    p05._gpu_is_idle()
+    client = None
+    proc = None
+    jobs = None
+    try:
+        with log_path.open("w") as log:
+            proc = p02._start_server(
+                profile_forward=False, nsys_path=p02.NSYS, log=log, env=env
+            )
+            if list(proc.args) != [str(SERVER)]:
+                raise RuntimeError(f"unexpected server command: {proc.args!r}")
+            p05._wait_ready(proc, p02.PORT, log_path, 600)
+            log_text = log_path.read_text(errors="replace")
+            args = p05._server_args(log_text)
+            decode_buckets = p05._parse_capture_buckets(log_text)
+            expected_decode = [1, 2, 4, 8, 12, 16, 24, 32]
+            if decode_buckets != expected_decode:
+                raise RuntimeError(f"Decode graph buckets {decode_buckets}")
+            if (
+                args.get("dtype") != "float16"
+                or args.get("pp_size") != 1
+                or args.get("model_path") != "/var/tmp/lfm3"
+                or args.get("disable_overlap_schedule") is not True
+                or args.get("disable_radix_cache") is not True
+                or args.get("speculative_algorithm") is not None
+                or args.get("cuda_graph_max_bs_decode") != 32
+            ):
+                raise RuntimeError(f"server fixed config mismatch: {args}")
+            config = args.get("cuda_graph_config", {})
+            prefill = config.get("prefill", {})
+            if label == "P1":
+                if (
+                    prefill.get("backend") != "breakable"
+                    or prefill.get("bs") != [16]
+                    or args.get("cuda_graph_bs_prefill") != [16]
+                ):
+                    raise RuntimeError(
+                        "P1 must resolve exactly one 16-token Breakable bucket; "
+                        f"prefill={prefill}, cli={args.get('cuda_graph_bs_prefill')}"
+                    )
+            elif prefill.get("backend") == "breakable":
+                raise RuntimeError(f"P0 unexpectedly enabled Breakable prefill: {prefill}")
+
+            server_info = p05._server_info(f"http://127.0.0.1:{p02.PORT}/v1")
+            server_args = server_info.get("server_args") or server_info
+            fixed = {
+                "max_running_requests": 32,
+                "micro_extend_transaction_capacity": 8,
+                "max_micro_extend_batch_size": 8,
+                "micro_extend_max_wait_steps": 16,
+                "max_mamba_cache_size": 64,
+                "page_size": 256,
+                "disable_overlap_schedule": True,
+                "disable_radix_cache": True,
+            }
+            mismatch = {
+                key: (server_args.get(key), value)
+                for key, value in fixed.items()
+                if server_args.get(key) != value
+            }
+            if mismatch:
+                raise RuntimeError(f"server config mismatch: {mismatch}")
+
+            root_cmd = Path(f"/proc/{proc.pid}/cmdline").read_bytes().replace(
+                b"\0", b" "
+            ).decode(errors="replace")
+            server_processes = (
+                [(proc.pid, root_cmd)]
+                if "sglang.launch_server" in root_cmd
+                else []
+            ) + [
+                (pid, command)
+                for pid, command in p05._children(proc.pid)
+                if "sglang.launch_server" in command
+            ]
+            if not server_processes:
+                raise RuntimeError("could not identify launch_server process")
+            process_env = p05._process_env(server_processes[-1][0])
+            expected_env = {
+                **p05.TL_ENV,
+                "SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG": "1"
+                if label == "P1"
+                else "0",
+                "SGLANG_E066_HOLD_PENDING_MS": "0",
+                "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY": "1",
+                "SGLANG_E067_DECODE_GRAPH_STATS": "1",
+            }
+            env_mismatch = {
+                key: (process_env.get(key), value)
+                for key, value in expected_env.items()
+                if process_env.get(key) != value
+            }
+            if env_mismatch:
+                raise RuntimeError(f"service env mismatch: {env_mismatch}")
+
+            base_url = f"http://127.0.0.1:{p02.PORT}/v1"
+            client = p02._client(base_url)
+            warm_jobs = p05._warmup_jobs(experiment_id, f"g{group}-{label}")
+            warmup = p02._run_jobs(
+                client, run_id=run_id, condition=label, jobs=warm_jobs
+            )
+            (service_dir / "warmup.json").write_text(
+                json.dumps(warmup, indent=2) + "\n"
+            )
+            if smoke_jobs is not None:
+                observer_arm_path.touch()
+            graph_arm_path.touch()
+            p05._trigger_graph_arm(client)
+            p05._wait_graph_armed(log_path, proc)
+            before = p05._server_info(base_url)
+            metrics_url = base_url.rsplit("/v1", 1)[0] + "/metrics"
+            before_metrics = p05.LOCAL_HTTP.get(metrics_url, timeout=30)
+            before_metrics.raise_for_status()
+            (service_dir / "metrics-before.prom").write_text(before_metrics.text)
+
+            jobs = smoke_jobs or p02._jobs(p05.PLAN_DIR, run_id, label, repeats=3)
+            expected_jobs = 8 if smoke_jobs is not None else 96
+            if len(jobs) != expected_jobs:
+                raise RuntimeError(f"expected {expected_jobs} jobs, got {len(jobs)}")
+            result = p02._run_jobs(
+                client, run_id=run_id, condition=label, jobs=jobs
+            )
+            if smoke_jobs is None and (
+                result["output_tokens"] != 24576 or result["client_workers"] != 32
+            ):
+                raise RuntimeError(f"workload mismatch: {result}")
+            operations = sum(len(row["observed_operations"]) for row in result["results"])
+            expected_operations = 8 if smoke_jobs is not None else 795
+            if operations != expected_operations:
+                raise RuntimeError(f"{label} observed {operations} operations")
+            after = p05._server_info(base_url)
+            after_metrics = p05.LOCAL_HTTP.get(metrics_url, timeout=30)
+            after_metrics.raise_for_status()
+            (service_dir / "metrics-after.prom").write_text(after_metrics.text)
+            result.update(
+                source_commit=subprocess.check_output(
+                    ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+                ).strip(),
+                server_args=args,
+                server_internal_states_before=before.get("internal_states"),
+                server_internal_states_after=after.get("internal_states"),
+                p06_prefill_bcg_stats_delta=_stats_delta(before, after),
+                plans=[
+                    {
+                        key: job[key]
+                        for key in (
+                            "rid",
+                            "logical_request_id",
+                            "seed",
+                            "repeat",
+                            "plan_digest",
+                        )
+                    }
+                    for job in jobs
+                ],
+                decode_graph_buckets=decode_buckets,
+                decode_graph_aggregate=p05._graph_aggregate(
+                    log_path.read_text(errors="replace")
+                ),
+            )
+            measured_rids = {job["rid"] for job in jobs}
+            tx_lines = [
+                json.loads(line)
+                for line in tx_path.read_text().splitlines()
+                if line.strip()
+            ] if tx_path.exists() else []
+            measured_tx = [row for row in tx_lines if row.get("rid") in measured_rids]
+            result["measured_transaction_events"] = len(measured_tx)
+            (service_dir / f"{label}-sustained.json").write_text(
+                json.dumps(result, indent=2) + "\n"
+            )
+            (service_dir / "transaction-measured.jsonl").write_text(
+                "".join(
+                    json.dumps(row, separators=(",", ":")) + "\n"
+                    for row in measured_tx
+                )
+            )
+            (service_dir / "plans.json").write_text(
+                json.dumps(jobs, indent=2) + "\n"
+            )
+            if smoke_jobs is not None:
+                observed = [
+                    json.loads(line)
+                    for line in observer_path.read_text().splitlines()
+                    if line.strip()
+                ] if observer_path.exists() else []
+                full_b8 = [
+                    row
+                    for row in observed
+                    if row.get("forward_kind") == "transaction"
+                    and row.get("batch_size") == 8
+                    and row.get("extend_seq_lens") == [2] * 8
+                    and set(row.get("rids", ())) == measured_rids
+                ]
+                (service_dir / "batch-forward-measured.jsonl").write_text(
+                    "".join(
+                        json.dumps(row, separators=(",", ":")) + "\n"
+                        for row in observed
+                    )
+                )
+                if len(full_b8) != 1:
+                    raise RuntimeError(
+                        f"{label} smoke expected one B8 x q2 transaction, got {len(full_b8)}"
+                    )
+                if label == "P1":
+                    stats = result["p06_prefill_bcg_stats_delta"]
+                    if stats["replays"] != 1 or not raw_logits_path.exists():
+                        raise RuntimeError(
+                            f"P1 smoke did not prove one BCG replay and raw logits: {stats}"
+                        )
+            print(
+                json.dumps(
+                    {
+                        "condition": label,
+                        "run_id": run_id,
+                        "requests": result["job_count"],
+                        "tokens": result["output_tokens"],
+                        "wall": result["client_window_seconds"],
+                        "tps": result["effective_output_tps"],
+                        "p50": result["job_elapsed_p50_seconds"],
+                        "p95": result["job_elapsed_p95_seconds"],
+                        "bcg": result["p06_prefill_bcg_stats_delta"],
+                    },
+                    sort_keys=True,
+                ),
+                flush=True,
+            )
+    finally:
+        if client is not None:
+            client.close()
+        if proc is not None:
+            p02._stop_server(proc)
+        p05._gpu_is_idle()
+
+    return {
+        "condition": label,
+        "run_id": run_id,
+        "effective_output_tps": result["effective_output_tps"],
+        "client_window_seconds": result["client_window_seconds"],
+        "job_elapsed_p50_seconds": result["job_elapsed_p50_seconds"],
+        "job_elapsed_p95_seconds": result["job_elapsed_p95_seconds"],
+        "p06_prefill_bcg_stats_delta": result["p06_prefill_bcg_stats_delta"],
+    }
+
+
+def main():
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=p02.PORT)
+    parser.add_argument("--plans-dir", type=Path, default=p05.PLAN_DIR)
+    parser.add_argument("--run-id", default=None)
+    parser.add_argument("--smoke-only", action="store_true")
+    args = parser.parse_args()
+    p02.PORT = args.port
+    p05.PLAN_DIR = args.plans_dir
+    experiment_id = args.run_id or (
+        dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        + "-"
+        + uuid.uuid4().hex[:10]
+    )
+    root = OUT / experiment_id
+    root.mkdir(parents=True, exist_ok=False)
+    manifest = {
+        "experiment_id": experiment_id,
+        "source_commit": subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+        ).strip(),
+        "baseline_commit": "8527f201bc6b9e3f7730b5cba50cac859ea71679",
+        "orders": [list(order) for order in ORDERS],
+        "fixed_workload": {
+            "requests": 96,
+            "workers": 32,
+            "output_tokens_per_request": 256,
+            "output_tokens": 24576,
+            "operations": 795,
+            "plans_dir": str(p05.PLAN_DIR),
+            "seeds": [6732401, 6732402, 6732403],
+        },
+        "tilelang_environment": p05.TL_ENV,
+        "measurement": "P05 _jobs/_run_jobs; 32 clients drain 96 queued jobs",
+        "conditions": {},
+    }
+    (root / "experiment.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    if args.smoke_only:
+        for label in ("P0", "P1"):
+            print(f"Starting smoke: {label}", flush=True)
+            manifest["conditions"][f"smoke-{label}"] = _run_condition(
+                root, experiment_id, 0, label
+            )
+            (root / "experiment.json").write_text(
+                json.dumps(manifest, indent=2) + "\n"
+            )
+        outputs = {
+            label: json.loads(
+                (root / f"group-0/service-{label}/{label}-sustained.json").read_text()
+            )
+            for label in ("P0", "P1")
+        }
+        by_logical = {
+            label: {row["logical_request_id"]: row for row in data["results"]}
+            for label, data in outputs.items()
+        }
+        comparisons = []
+        import torch
+
+        raw_records = {}
+        for label in ("P0", "P1"):
+            capture_path = root / f"group-0/service-{label}/batch-forward-measured.jsonl"
+            records = [
+                json.loads(line)
+                for line in capture_path.read_text().splitlines()
+                if line.strip()
+            ]
+            matches = [
+                row
+                for row in records
+                if row.get("forward_kind") == "transaction"
+                and row.get("batch_size") == 8
+                and row.get("extend_seq_lens") == [2] * 8
+            ]
+            if len(matches) != 1:
+                raise RuntimeError(
+                    f"{label} observer captured {len(matches)} full B8 x q2 batches"
+                )
+            raw_records[label] = matches[0]
+        raw_eager = torch.load(
+            root / "group-0/service-P0/raw-logits.pt",
+            map_location="cpu",
+            weights_only=True,
+        )
+        aligned = {}
+        for label, tensor in (("P0", raw_eager), ("P1", raw_bcg)):
+            record = raw_records[label]
+            if len(record["rids"]) != 8 or tensor.shape[0] != 8:
+                raise RuntimeError(
+                    f"{label} raw-logit row mapping is ambiguous: "
+                    f"rids={record['rids']}, logits={tuple(tensor.shape)}"
+                )
+            order = sorted(
+                range(8),
+                key=lambda index: int(record["rids"][index].rsplit("-", 1)[1]),
+            )
+            aligned[label] = tensor[order]
+        raw_eager, raw_bcg = aligned["P0"], aligned["P1"]
+        raw_bcg = torch.load(
+            root / "group-0/service-P1/raw-logits.pt",
+            map_location="cpu",
+            weights_only=True,
+        )
+        if raw_eager.shape != raw_bcg.shape:
+            raise RuntimeError(
+                f"raw transaction logits shape mismatch: {raw_eager.shape}/{raw_bcg.shape}"
+            )
+        raw_max_abs_diff = float((raw_eager - raw_bcg).abs().max().item())
+        raw_argmax_equal = bool(
+            torch.equal(raw_eager.argmax(dim=-1), raw_bcg.argmax(dim=-1))
+        )
+        for logical_id in sorted(by_logical["P0"]):
+            left = by_logical["P0"][logical_id]
+            right = by_logical["P1"][logical_id]
+            if left["prompt_token_ids"] != right["prompt_token_ids"]:
+                raise RuntimeError(f"smoke prompt mismatch for {logical_id}")
+            if left["response_token_ids"] != right["response_token_ids"]:
+                raise RuntimeError(f"smoke Decode output mismatch for {logical_id}")
+            left_ops = left["observed_operations"]
+            right_ops = right["observed_operations"]
+            if len(left_ops) != 1 or len(right_ops) != 1:
+                raise RuntimeError(f"smoke Probe result missing for {logical_id}")
+            left_scores = _score_leaves(left_ops[0])
+            right_scores = _score_leaves(right_ops[0])
+            score_diffs = {
+                key: abs(left_scores[key] - right_scores[key])
+                for key in left_scores.keys() & right_scores.keys()
+            }
+            if not score_diffs:
+                raise RuntimeError(
+                    f"SDK Probe result has no comparable score fields for {logical_id}: "
+                    f"{left_ops[0]} / {right_ops[0]}"
+                )
+            if max(score_diffs.values()) > 0.02:
+                raise RuntimeError(
+                    f"Eager/BCG SDK score delta exceeds 0.02 for {logical_id}: {score_diffs}"
+                )
+            comparisons.append(
+                {
+                    "logical_request_id": logical_id,
+                    "prompt_token_count": len(left["prompt_token_ids"]),
+                    "output_tokens_equal": True,
+                    "eager_operation_result": left_ops[0],
+                    "bcg_operation_result": right_ops[0],
+                    "comparable_score_differences": score_diffs,
+                }
+            )
+        smoke_report = {
+            "experiment_id": experiment_id,
+            "source_commit": manifest["source_commit"],
+            "eager_vs_bcg_same_sdk_prompts_and_outputs": True,
+            "raw_logits_shape": list(raw_eager.shape),
+            "raw_logits_max_abs_diff": raw_max_abs_diff,
+            "raw_logits_argmax_equal": raw_argmax_equal,
+            "per_request": comparisons,
+            "bcg_stats": outputs["P1"]["p06_prefill_bcg_stats_delta"],
+        }
+        (root / "smoke-comparison.json").write_text(
+            json.dumps(smoke_report, indent=2) + "\n"
+        )
+        print(json.dumps(smoke_report, indent=2))
+        return
+    for group, order in enumerate(ORDERS, start=1):
+        group_dir = root / f"group-{group}"
+        group_dir.mkdir()
+        for label in order:
+            print(f"Starting group {group}: {label}", flush=True)
+            manifest["conditions"][f"group-{group}-{label}"] = _run_condition(
+                root, experiment_id, group, label
+            )
+            (root / "experiment.json").write_text(
+                json.dumps(manifest, indent=2) + "\n"
+            )
+    print(json.dumps({"experiment_id": experiment_id, "root": str(root)}, indent=2))
+
+
+if __name__ == "__main__":
+    main()

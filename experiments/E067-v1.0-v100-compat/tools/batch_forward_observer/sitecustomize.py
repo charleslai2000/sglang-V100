@@ -16,6 +16,8 @@ _DECODE_OUT = os.environ.get("E067_BATCH_DECODE_CAPTURE_DIR")
 _FORMAL_STATE_DIR = os.environ.get("E067_BATCH_FORMAL_STATE_TRACE_DIR")
 _FORMAL_STATE_BOUNDARIES = os.environ.get("E067_FORMAL_STATE_TRACE_BOUNDARIES_FILE")
 _POOL_SNAPSHOT = os.environ.get("E067_POOL_SNAPSHOT_FILE")
+_RAW_LOGITS = os.environ.get("E067_BATCH_FORWARD_RAW_LOGITS_FILE")
+_TRANSACTION_STATE_DIR = os.environ.get("E067_BATCH_TRANSACTION_STATE_DIR")
 if _ARM and _OUT and _TARGETS:
     from sglang.srt.model_executor.model_runner import ModelRunner
 
@@ -166,6 +168,20 @@ if _ARM and _OUT and _TARGETS:
             cache_locs = batch.out_cache_loc.detach().cpu().tolist()
             logits = logits_output.next_token_logits
             logprobs = logits_output.input_token_logprobs
+            transaction_batch = (
+                len(reqs) == 8
+                and len(batch.input_ids) == 16
+                and all(
+                    getattr(req, "_micro_extend_transaction", False)
+                    for req in reqs
+                )
+            )
+            raw_logits_file = None
+            if _RAW_LOGITS and logits is not None and transaction_batch:
+                raw_logits_path = Path(_RAW_LOGITS)
+                raw_logits_path.parent.mkdir(parents=True, exist_ok=True)
+                torch.save(logits.detach().float().cpu().clone(), raw_logits_path)
+                raw_logits_file = str(raw_logits_path)
             record = {
                 "captured_at_monotonic": time.monotonic(),
                 "forward_mode": str(forward_batch.forward_mode),
@@ -191,6 +207,7 @@ if _ARM and _OUT and _TARGETS:
                 "positions": [int(x) for x in forward_batch.positions.detach().cpu().tolist()],
                 "out_cache_loc": [int(x) for x in cache_locs],
                 "next_token_logits_shape": None if logits is None else list(logits.shape),
+                "raw_logits_file": raw_logits_file,
                 "input_token_logprobs": (
                     None if logprobs is None else [float(x) for x in logprobs.detach().float().cpu().tolist()]
                 ),
@@ -218,6 +235,27 @@ if _ARM and _OUT and _TARGETS:
                     os.write(fd, (encoded + "\n").encode())
                 finally:
                     os.close(fd)
+            if _TRANSACTION_STATE_DIR:
+                for index, req in enumerate(reqs):
+                    if not getattr(req, "_micro_extend_transaction", False):
+                        continue
+                    from e067_logprob_diagnostic import capture_req_mamba_state
+
+                    state_path = Path(_TRANSACTION_STATE_DIR) / (
+                        f"{req.rid}-transaction-{index:02d}.pt"
+                    )
+                    capture_req_mamba_state(
+                        self.runner,
+                        req,
+                        str(state_path),
+                        context={
+                            "phase": "micro_extend_transaction_after_forward",
+                            "batch_rids": rids,
+                            "batch_size": len(reqs),
+                            "batch_row": index,
+                            "forward_mode": str(forward_batch.forward_mode),
+                        },
+                    )
             return None
 
         def _capture_formal_boundary(

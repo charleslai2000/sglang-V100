@@ -287,6 +287,15 @@ class BreakableCudaGraphBackend(DedupedCudaGraphMixin, BaseBreakableGraphBackend
     def can_run(self, forward_batch: ForwardBatch, shape_key: ShapeKey) -> bool:
         return shape_key in self._graphs
 
+    def graph_segment_counts(self) -> dict[str, int]:
+        """Return captured segment counts for low-overhead experiment readback."""
+        return {
+            f"{shape_key.size}/{shape_key.variant_label or 'default'}": len(
+                graph._segments
+            )
+            for shape_key, graph in self._graphs.items()
+        }
+
     @contextmanager
     def replay_session(self):
         with enable_breakable_cuda_graph():

@@ -449,6 +449,12 @@ class ModelRunner:
                 self._e067_decode_graph_stats_arm_file is None
             )
             atexit.register(self._flush_e067_decode_graph_stats)
+        self._e067_prefill_bcg_stats = (
+            self._new_e067_prefill_bcg_stats()
+            if envs.SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG.get()
+            and not is_draft_worker
+            else None
+        )
         self.is_multimodal = model_config.is_multimodal
         self.is_multimodal_chunked_prefill_supported = (
             model_config.is_multimodal_chunked_prefill_supported
@@ -2203,30 +2209,71 @@ class ModelRunner:
             if dwdp_mgr is not None:
                 dwdp_mgr.prefetch_first_layers()
 
-            if (
-                forward_batch.forward_mode.is_extend(include_draft_extend_v2=True)
-                and not isinstance(self.prefill_cuda_graph_runner, EagerRunner)
-                and self.prefill_cuda_graph_runner is not None
-                and self.prefill_cuda_graph_runner.can_run_graph(forward_batch)
-                and (
-                    not envs.SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG.get()
-                    or (
-                        getattr(
-                            self.prefill_cuda_graph_runner,
-                            "prefill_backend_name",
-                            None,
-                        )
-                        == Backend.BREAKABLE
-                        and _e067_transient_probe_prefill_graph_eligible(
-                            forward_batch
-                        )
-                    )
+            prefill_graph_opt_in = (
+                envs.SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG.get()
+            )
+            prefill_probe_eligible = (
+                _e067_transient_probe_prefill_graph_eligible(forward_batch)
+                if prefill_graph_opt_in
+                else False
+            )
+            prefill_backend_is_breakable = (
+                getattr(
+                    self.prefill_cuda_graph_runner,
+                    "prefill_backend_name",
+                    None,
                 )
+                == Backend.BREAKABLE
+            )
+            prefill_graph_opt_in_allows = (
+                not prefill_graph_opt_in
+                or (prefill_backend_is_breakable and prefill_probe_eligible)
+            )
+            prefill_runner_available = (
+                not isinstance(self.prefill_cuda_graph_runner, EagerRunner)
+                and self.prefill_cuda_graph_runner is not None
+            )
+            prefill_graph_shape_eligible = (
+                forward_batch.forward_mode.is_extend(include_draft_extend_v2=True)
+                and prefill_graph_opt_in_allows
+                and prefill_runner_available
+                and self.prefill_cuda_graph_runner.can_run_graph(forward_batch)
+            )
+            prefill_context_parallel_eligible = (
+                prefill_graph_shape_eligible
                 and forward_batch.token_indices_to_pool is None
                 and _prefill_cuda_graph_allows_context_parallel(
                     self.prefill_cuda_graph_runner, forward_batch
                 )
+            )
+            prefill_graph_native_eligible = prefill_context_parallel_eligible
+            if (
+                self._e067_prefill_bcg_stats is not None
+                and getattr(forward_batch, "_e067_micro_extend_transaction", False)
             ):
+                fallback_reason = None
+                if not prefill_probe_eligible:
+                    fallback_reason = "not_full_b8_q2_transient_probe"
+                elif not prefill_backend_is_breakable:
+                    fallback_reason = "prefill_backend_not_breakable"
+                elif not prefill_runner_available:
+                    fallback_reason = "prefill_graph_runner_unavailable"
+                elif not prefill_graph_shape_eligible:
+                    fallback_reason = "native_graph_ineligible"
+                elif forward_batch.token_indices_to_pool is not None:
+                    fallback_reason = "token_indices_to_pool"
+                elif not prefill_context_parallel_eligible:
+                    fallback_reason = "context_parallel_ineligible"
+                elif not prefill_graph_native_eligible:
+                    fallback_reason = "native_graph_ineligible"
+                if fallback_reason is not None:
+                    self._record_e067_prefill_bcg_forward(
+                        forward_batch,
+                        replay=False,
+                        fallback_reason=fallback_reason,
+                    )
+
+            if prefill_graph_native_eligible:
                 # Prefill cuda graph (piecewise).
                 kwargs = self._extend_forward_kwargs(forward_batch, pp_proxy_tensors)
                 category = (
@@ -2240,6 +2287,12 @@ class ModelRunner:
                 with device_timer_ctx(self.device_timer, category):
                     ret = self.prefill_cuda_graph_runner.execute(
                         forward_batch, **kwargs
+                    )
+                if self._e067_prefill_bcg_stats is not None:
+                    self._record_e067_prefill_bcg_forward(
+                        forward_batch,
+                        replay=True,
+                        fallback_reason=None,
                     )
                 can_run_graph = True
             else:
@@ -2271,6 +2324,64 @@ class ModelRunner:
                 forward_batch.post_forward_mlp_sync_batch(ret)
 
             return ModelRunnerOutput(logits_output=ret, can_run_graph=can_run_graph)
+
+    @staticmethod
+    def _new_e067_prefill_bcg_stats():
+        return {
+            "transaction_forwards": 0,
+            "qualified_probe_forwards": 0,
+            "replays": 0,
+            "replayed_graph_segments": 0,
+            "fallbacks": {},
+        }
+
+    def _record_e067_prefill_bcg_forward(
+        self, forward_batch, *, replay: bool, fallback_reason: Optional[str]
+    ) -> None:
+        stats = self._e067_prefill_bcg_stats
+        if stats is None:
+            return
+        stats["transaction_forwards"] += 1
+        qualified = _e067_transient_probe_prefill_graph_eligible(forward_batch)
+        if qualified:
+            stats["qualified_probe_forwards"] += 1
+        if not replay:
+            fallbacks = stats["fallbacks"]
+            key = fallback_reason or "unknown"
+            fallbacks[key] = fallbacks.get(key, 0) + 1
+            return
+        stats["replays"] += 1
+        backend = getattr(self.prefill_cuda_graph_runner, "backend", None)
+        segment_counts = (
+            backend.graph_segment_counts()
+            if backend is not None and hasattr(backend, "graph_segment_counts")
+            else {}
+        )
+        stats["replayed_graph_segments"] += sum(segment_counts.values())
+
+    def get_e067_prefill_bcg_stats(self):
+        """Snapshot opt-in BCG counters without synchronizing or writing files."""
+        if self._e067_prefill_bcg_stats is None:
+            return None
+        stats = {
+            **self._e067_prefill_bcg_stats,
+            "fallbacks": dict(self._e067_prefill_bcg_stats["fallbacks"]),
+        }
+        runner = self.prefill_cuda_graph_runner
+        backend = getattr(runner, "backend", None)
+        stats.update(
+            enabled=True,
+            prefill_backend=getattr(runner, "prefill_backend_name", None),
+            capture_num_tokens=list(getattr(runner, "capture_num_tokens", ()) or ()),
+            captured_graph_segments=(
+                backend.graph_segment_counts()
+                if backend is not None and hasattr(backend, "graph_segment_counts")
+                else {}
+            ),
+            capture_time_seconds=self.graph_time_usage.get("prefill"),
+            memory_gb=self.graph_memory_usage.get("prefill"),
+        )
+        return stats
 
     @staticmethod
     def _new_e067_decode_graph_stats():
