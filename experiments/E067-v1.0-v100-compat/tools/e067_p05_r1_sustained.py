@@ -206,6 +206,7 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
     expected_buckets = [1, 2, 4, 8] if label == "B0" else [1, 2, 4, 8, 12, 16, 24, 32]
     expected_max = 8 if label == "B0" else 32
     _gpu_is_idle()
+    gpu_memory_before_start = _gpu_memory()
     client = None
     proc = None
     with log_path.open("w") as log:
@@ -330,7 +331,10 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                 raise RuntimeError(f"{label} observed {measured_operations}/795 operations")
             if label == "A32" and measured_operations != 0:
                 raise RuntimeError(f"A32 unexpectedly executed {measured_operations} operations")
+            if result["client_queue_jobs_initial"] != len(result["results"]) - 32:
+                raise RuntimeError("the sustained client queue did not start with 64 waiting jobs")
             finished_monotonic = time.monotonic()
+            gpu_memory_after_measurement = _gpu_memory()
             after = _server_info(base_url)
             after_metrics = LOCAL_HTTP.get(metrics_url, timeout=30)
             after_metrics.raise_for_status()
@@ -348,13 +352,18 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                 "server_process_environment": {key: process_env.get(key) for key in TL_ENV},
                 "server_pid": server_processes[-1][0],
                 "server_argv": command,
+                "gpu_memory_before_start": gpu_memory_before_start,
                 "gpu_memory_after_capture": gpu_memory_after_capture,
                 "gpu_memory_after_warmup": gpu_memory_after_warmup,
+                "gpu_memory_after_measurement": gpu_memory_after_measurement,
                 "graph_stats_armed_monotonic": arm_monotonic,
                 "run_finished_monotonic": finished_monotonic,
                 "measured_operation_count": measured_operations,
                 "server_internal_states_before": before.get("internal_states"),
                 "server_internal_states_after": after.get("internal_states"),
+                "server_step_time_delta": p02._step_time_delta(
+                    before.get("internal_states"), after.get("internal_states")
+                ),
                 "plans": [
                     {k: job[k] for k in ("rid", "logical_request_id", "seed", "repeat", "plan_digest")}
                     for job in jobs
