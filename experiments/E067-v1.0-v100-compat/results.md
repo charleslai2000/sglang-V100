@@ -214,3 +214,77 @@ A diagnostic-only A/C1 pair with the same 96 frozen requests completed 24,576 ou
 - The handoff found 2,426 untracked files totaling 1,763,211,045 bytes, all generated under E067 evidence roots; no untracked source or test files were present. The largest items are raw per-token JSONL traces, transaction ledgers, `.pt` tensors, Nsight SQLite/reports, service logs, and per-client outputs. Those source artifacts are preserved locally and were not bulk-added to Git.
 - Added 114 compact run summaries/Oracle reports (about 0.8 MB), an evidence README, and a SHA-256 inventory covering every file in the original untracked set. Generated evidence is ignored by default; only curated summaries are force-added, while detailed records and raw artifacts remain locally available. No evidence was deleted.
 - Inventory canonical digest: `6133a12631f2b133f9ff7b0570110debfc98e7c79c22b72a4548c495c06f772b`; manifest SHA-256: `9d31708ddd3da8a6e3b10278502e31ae470567e1a85341fb18fbdd1bf277b207`.
+
+## P06-R2 native graph-qualification repair and offline closeout
+
+- **Ruling and scope:** frozen R2 base `e9c36a704f87efd7bb840f01b8bd9a250b5155ba`. Owner accepts the P06-R1 fixed-load result (+10.65% aggregate Output TPS) and retains the BCG route. This update is a native qualification repair plus offline reconciliation only; no GPU, server, smoke, or performance workload was restarted. P01/P03 numerical failures, the historical unclassified Strict BUSY record, and production NO-GO remain unchanged.
+- **Native token-pooling guard restored:** removed `_e067_prefill_graph_token_pool_eligible`, which allowed a qualified Probe with non-null `token_indices_to_pool` to bypass native eligibility. `_forward_raw` now uses the native `forward_batch.token_indices_to_pool is None` condition for the final graph dispatch for every route. The P06 target qualification, P0/P1 selection, ordinary Prefill policy, non-target Eager path, default-off experiment gate, Breakable backend, `can_run_graph`, and context-parallel checks remain in place.
+- **Why measured Probe behavior is unchanged:** `_build_temp_req` constructs a transaction `Req` with `return_logprob=True` and does not pass `token_indices_to_pool`; `Req.__init__` defaults this field to `None`. `ForwardBatch.init_new` only materializes pooling indices when every request has a non-None value. Therefore the measured Probe batch has `token_indices_to_pool is None` and never needed the old exception. No timing path was changed by restoring this native guard.
+- **Tests:** existing focused CPU suite: 9 passed, 18 subtests passed. `test_token_pool_readout_never_enters_prefill_graph` varies P06 support, replay opt-in, and transaction mode and proves any non-empty pooling field rejects graph dispatch; the non-pooled full B8×q2 Probe remains eligible. The final dispatch counterexample is covered by `_e067_p06_transaction_graph_allowed` with a qualified Probe and non-empty pooling readout.
+
+### Historical single-bucket P06 smoke and formal-run reconciliation
+
+- `evidence/p06-breakable-prefill/p06-singlebucket-smoke-r2/` is the smoke pair. Both sides produced two actual transaction records, each batch 8, `extend_seq_lens=[2]*8`, all transient-Probe and span length 2; both reported `can_run_graph=true`. The member lists and observer-to-ledger Forward IDs are:
+- P0 `p06-singlebucket-smoke-r2-g0-P0-forward-000036`: `can_run_graph=True`, batch=8, q=[2]*8; members: p06-singlebucket-smoke-r2-g0-P0-smoke-00, p06-singlebucket-smoke-r2-g0-P0-smoke-01, p06-singlebucket-smoke-r2-g0-P0-smoke-02, p06-singlebucket-smoke-r2-g0-P0-smoke-03, p06-singlebucket-smoke-r2-g0-P0-smoke-04, p06-singlebucket-smoke-r2-g0-P0-smoke-05, p06-singlebucket-smoke-r2-g0-P0-smoke-06, p06-singlebucket-smoke-r2-g0-P0-smoke-07.
+- P0 `p06-singlebucket-smoke-r2-g0-P0-forward-000037`: `can_run_graph=True`, batch=8, q=[2]*8; members: p06-singlebucket-smoke-r2-g0-P0-smoke-15, p06-singlebucket-smoke-r2-g0-P0-smoke-14, p06-singlebucket-smoke-r2-g0-P0-smoke-13, p06-singlebucket-smoke-r2-g0-P0-smoke-12, p06-singlebucket-smoke-r2-g0-P0-smoke-11, p06-singlebucket-smoke-r2-g0-P0-smoke-10, p06-singlebucket-smoke-r2-g0-P0-smoke-09, p06-singlebucket-smoke-r2-g0-P0-smoke-08.
+- P1 `p06-singlebucket-smoke-r2-g0-P1-forward-000036`: `can_run_graph=True`, batch=8, q=[2]*8; members: p06-singlebucket-smoke-r2-g0-P1-smoke-00, p06-singlebucket-smoke-r2-g0-P1-smoke-01, p06-singlebucket-smoke-r2-g0-P1-smoke-02, p06-singlebucket-smoke-r2-g0-P1-smoke-03, p06-singlebucket-smoke-r2-g0-P1-smoke-04, p06-singlebucket-smoke-r2-g0-P1-smoke-05, p06-singlebucket-smoke-r2-g0-P1-smoke-06, p06-singlebucket-smoke-r2-g0-P1-smoke-07.
+- P1 `p06-singlebucket-smoke-r2-g0-P1-forward-000037`: `can_run_graph=True`, batch=8, q=[2]*8; members: p06-singlebucket-smoke-r2-g0-P1-smoke-15, p06-singlebucket-smoke-r2-g0-P1-smoke-14, p06-singlebucket-smoke-r2-g0-P1-smoke-13, p06-singlebucket-smoke-r2-g0-P1-smoke-12, p06-singlebucket-smoke-r2-g0-P1-smoke-11, p06-singlebucket-smoke-r2-g0-P1-smoke-10, p06-singlebucket-smoke-r2-g0-P1-smoke-09, p06-singlebucket-smoke-r2-g0-P1-smoke-08.
+- These are smoke observations only; they do not establish formal-run P0 dispatch. In the two formal pairs, P1’s internal counter recorded 98 replays / 2,450 graph segments per group. In source at the frozen base, this counter is incremented only after `prefill_cuda_graph_runner.execute`, so P1 has direct aggregated replay evidence. P0 stats were not enabled (the zero delta means unavailable), and formal runs have no `batch-forward` per-Forward observer: formal P0 BCG replay count is **UNKNOWN**. Do not infer it from the smoke or latency.
+- Reconciliation from `transaction-measured.jsonl`, grouped by `forward_batch_id`, checking `execution_batch_size`, full `forward_batch_members`, unique `(RID, operation_id)`, all three lifecycle snapshots, and cleanup marker:
+
+| Pair | Side | Unique Forward IDs | Actual batch-size histogram | Operation/member/cleanup reconciliation |
+|---:|---|---:|---|---|
+| 1 | P0 | 101 | 2:2, 7:1, 8:98 | 795 unique operations; 2,385 stage records; 795/795 after-cleanup |
+| 1 | P1 | 102 | 1:1, 2:1, 3:1, 5:1, 8:98 | 795 unique operations; 2,385 stage records; 795/795 after-cleanup |
+| 2 | P0 | 101 | 2:2, 7:1, 8:98 | 795 unique operations; 2,385 stage records; 795/795 after-cleanup |
+| 2 | P1 | 102 | 1:1, 2:1, 3:1, 5:1, 8:98 | 795 unique operations; 2,385 stage records; 795/795 after-cleanup |
+
+- The earlier P0 arithmetic omitted one batch-2 Forward: `98×8 + 2 + 2 + 7 = 795` Operations and `98+2+1 = 101` Forwards. Thus each P0 formal side has 101 Forwards with `{8:98, 2:2, 7:1}`; it is not the incomplete `98×8 + 2 + 7 = 793` calculation. Each P1 side has `{8:98, 1:1, 2:1, 3:1, 5:1}` = 795 Operations across 102 Forwards. All four sides contain 2,385 stage rows (795 each at `decision`, `before_cleanup`, `after_cleanup`), 795 distinct Operations, and 795/795 after-cleanup markers with no remaining reservation ownership. Original discrepancy files are left untouched.
+
+### P06-R1 accepted fixed-load result and Decode accounting
+
+- R1 uses `evidence/20261217T-p06-r1-paired-3af3028685/`; all four conditions ran the same source `3af30286852112e7392a15c02d1bd99136aa10f5`. Final candidate `e9c36a704f87efd7bb840f01b8bd9a250b5155ba` differs only in preserving previous routing when the explicit P06 support flag is off; both measured sides enabled P06 support, so their tested dispatch is identical. P0→P1 and reverse order each used 96 requests, 32 clients, 24,576 output tokens and 795 Operations. Original P06-R1 accepted result retained: P1 aggregate Output TPS 1,087.43 vs P0 982.78 (+10.65%), total client wall 45.200 s vs 50.013 s (-9.62%).
+
+| Order | Side | Client wall (s) | Output TPS | Request P50/P95 (s) | Decode Forwards | Effective batch | Padding slots | Transaction Forwards / histogram |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| 1 | P0 | 24.698 | 995.05 | 7.907/8.797 | 932 | 26.27 | 3220 | 102 / `1:1, 2:1, 3:1, 5:1, 8:98` |
+| 1 | P1 | 22.543 | 1090.18 | 7.217/8.442 | 918 | 26.67 | 3141 | 101 / `2:2, 7:1, 8:98` |
+| 2 | P1 | 22.657 | 1084.69 | 7.241/8.100 | 932 | 26.27 | 3220 | 102 / `1:1, 2:1, 3:1, 5:1, 8:98` |
+| 2 | P0 | 25.315 | 970.80 | 8.169/9.338 | 918 | 26.67 | 3141 | 101 / `2:2, 7:1, 8:98` |
+
+All formal Decode counters reconcile to exactly 24,480 replay rows (the 24,576 outputs minus one first token per request); replay coverage is 100%. The `decode_graph_stats_delta` snapshot is the complete per-forward in-memory counter difference over the formal window, not the shorter periodically flushed server-log prefix. Padding is `padded_rows - replay_rows`.
+- Group 1 P0 Decode batch-size distribution: `1:26, 2:9, 3:1, 4:1, 5:6, 6:5, 7:6, 8:2, 10:3, 11:5, 12:2, 13:2, 14:1, 15:6, 16:2, 17:2, 18:1, 19:3, 21:3, 22:3, 23:2, 24:6, 25:113, 26:117, 27:102, 28:122, 29:108, 30:106, 31:81, 32:86`.
+- Group 1 P0 Decode graph bucket distribution: `1->1:26, 2->2:9, 3->4:1, 4->4:1, 5->8:6, 6->8:5, 7->8:6, 8->8:2, 10->12:3, 11->12:5, 12->12:2, 13->16:2, 14->16:1, 15->16:6, 16->16:2, 17->24:2, 18->24:1, 19->24:3, 21->24:3, 22->24:3, 23->24:2, 24->24:6, 25->32:113, 26->32:117, 27->32:102, 28->32:122, 29->32:108, 30->32:106, 31->32:81, 32->32:86`.
+- Group 1 P1 Decode batch-size distribution: `1:7, 2:15, 3:3, 4:13, 5:1, 6:1, 7:1, 8:2, 10:1, 11:2, 12:1, 13:3, 14:4, 15:5, 16:3, 17:2, 18:4, 19:1, 20:2, 21:3, 22:1, 23:2, 24:10, 25:115, 26:107, 27:107, 28:116, 29:111, 30:81, 31:101, 32:93`.
+- Group 1 P1 Decode graph bucket distribution: `1->1:7, 2->2:15, 3->4:3, 4->4:13, 5->8:1, 6->8:1, 7->8:1, 8->8:2, 10->12:1, 11->12:2, 12->12:1, 13->16:3, 14->16:4, 15->16:5, 16->16:3, 17->24:2, 18->24:4, 19->24:1, 20->24:2, 21->24:3, 22->24:1, 23->24:2, 24->24:10, 25->32:115, 26->32:107, 27->32:107, 28->32:116, 29->32:111, 30->32:81, 31->32:101, 32->32:93`.
+- Group 2 P1 Decode batch-size distribution: `1:26, 2:9, 3:1, 4:1, 5:6, 6:5, 7:6, 8:2, 10:3, 11:5, 12:2, 13:2, 14:1, 15:6, 16:2, 17:2, 18:1, 19:3, 21:3, 22:3, 23:2, 24:6, 25:113, 26:117, 27:102, 28:122, 29:108, 30:106, 31:81, 32:86`.
+- Group 2 P1 Decode graph bucket distribution: `1->1:26, 2->2:9, 3->4:1, 4->4:1, 5->8:6, 6->8:5, 7->8:6, 8->8:2, 10->12:3, 11->12:5, 12->12:2, 13->16:2, 14->16:1, 15->16:6, 16->16:2, 17->24:2, 18->24:1, 19->24:3, 21->24:3, 22->24:3, 23->24:2, 24->24:6, 25->32:113, 26->32:117, 27->32:102, 28->32:122, 29->32:108, 30->32:106, 31->32:81, 32->32:86`.
+- Group 2 P0 Decode batch-size distribution: `1:7, 2:15, 3:3, 4:13, 5:1, 6:1, 7:1, 8:2, 10:1, 11:2, 12:1, 13:3, 14:4, 15:5, 16:3, 17:2, 18:4, 19:1, 20:2, 21:3, 22:1, 23:2, 24:10, 25:115, 26:107, 27:107, 28:116, 29:111, 30:81, 31:101, 32:93`.
+- Group 2 P0 Decode graph bucket distribution: `1->1:7, 2->2:15, 3->4:3, 4->4:13, 5->8:1, 6->8:1, 7->8:1, 8->8:2, 10->12:1, 11->12:2, 12->12:1, 13->16:3, 14->16:4, 15->16:5, 16->16:3, 17->24:2, 18->24:4, 19->24:1, 20->24:2, 21->24:3, 22->24:1, 23->24:2, 24->24:10, 25->32:115, 26->32:107, 27->32:107, 28->32:116, 29->32:111, 30->32:81, 31->32:101, 32->32:93`.
+
+### R1 transaction phase cost and unexplained wall delta
+
+- Each transaction phase is counted once per `forward_batch_id`; intervals are unioned across IDs. The measured `snapshot_stage=decision` is `_publish_pending`, not `_decide`. For the decision boundary below, `before_cleanup` is used: it is emitted after `_read_scores` and immediately before `TemporaryKVReservation.release`. `after_cleanup` is recorded after reservation release but before sampling-state release, transaction discard, pending-map removal and `_resume`/`merge_batch`. Thus release-marker timing is a bracket, not a pure allocator duration; the later lifecycle pieces remain **UNKNOWN**. Time across distinct lifecycle phases is reported separately and is not double-added to client wall.
+
+| Group | Side | Dispatch→start union (s) | Start→complete union (s) | Complete→last before_cleanup (s) | Last before_cleanup→release marker union (s) | Dispatch→release union (s) | Client wall (s) |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | P0 | 1.104 | 4.961 | 2.270 | 0.058 | 8.393 | 24.698 |
+| 1 | P1 | 1.146 | 2.059 | 2.425 | 0.059 | 5.689 | 22.543 |
+| 2 | P1 | 1.171 | 2.124 | 2.405 | 0.062 | 5.763 | 22.657 |
+| 2 | P0 | 1.126 | 5.087 | 2.320 | 0.058 | 8.591 | 25.315 |
+
+| Paired difference (P0−P1) | Dispatch→start | Start→complete | Complete→last before_cleanup | Before_cleanup→release marker | Dispatch→release | Client wall Δ | Unexplained wall residual Δ* |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Group 1 | -0.042 | +2.902 | -0.155 | -0.001 | +2.704 | +2.155 | -0.549 |
+| Group 2 | -0.044 | +2.963 | -0.085 | -0.005 | +2.829 | +2.658 | -0.171 |
+
+*Residual Δ is `(P0 client wall − P0 dispatch→release union) − (P1 client wall − P1 dispatch→release union)`. It is negative in both pairs: the portion of client wall not covered by these transaction intervals was 0.549 s slower for P1 in group 1 and 0.171 s slower in group 2. Its causes are **UNKNOWN**; the evidence does not support forcing this difference into Decode, request tail, or an unmeasured lifecycle stage.
+
+| Source evidence | Path |
+|---|---|
+| Single-bucket smoke observer, ledgers and SDK results | `evidence/p06-breakable-prefill/p06-singlebucket-smoke-r2/group-0/service-{P0,P1}/` |
+| Single-bucket formal results and row-level measured transaction ledger | `evidence/p06-breakable-prefill/p06-singlebucket-perf-r2/group-{1,2}/service-{P0,P1}/`; source artifact index: `evidence/p06-breakable-prefill/p06-singlebucket-perf-r2/evidence-index.json` |
+| P06-R1 paired sustained JSON, Decode aggregates and transaction ledgers | `evidence/20261217T-p06-r1-paired-3af3028685/group-{1,2}/service-{P0,P1}/` |
+| P06-R1 experiment manifest and fixed plan identity | `evidence/20261217T-p06-r1-paired-3af3028685/experiment.json` |
+
+P06-R2 does not reopen the numerical oracle, change any tolerance, run P07, or alter the frozen P06-R1 performance ruling.
