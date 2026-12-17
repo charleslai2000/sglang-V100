@@ -346,9 +346,6 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                     for job in jobs
                 ],
                 decode_graph_buckets=decode_buckets,
-                decode_graph_aggregate=p05._graph_aggregate(
-                    log_path.read_text(errors="replace")
-                ),
             )
             measured_rids = {job["rid"] for job in jobs}
             tx_lines = [
@@ -428,6 +425,13 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
         if proc is not None:
             p02._stop_server(proc)
         p05._gpu_is_idle()
+
+    result["decode_graph_aggregate"] = p05._graph_aggregate(
+        log_path.read_text(errors="replace")
+    )
+    (service_dir / f"{label}-sustained.json").write_text(
+        json.dumps(result, indent=2) + "\n"
+    )
 
     return {
         "condition": label,
