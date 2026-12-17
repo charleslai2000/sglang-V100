@@ -2267,7 +2267,10 @@ class ModelRunner:
         if stats is None:
             return
         if not stats["armed"]:
-            if time.monotonic() - stats["last_log"] >= 10:
+            arm_file = self._e067_decode_graph_stats_arm_file
+            if (arm_file and os.path.isfile(arm_file)) or (
+                time.monotonic() - stats["last_log"] >= 10
+            ):
                 self._flush_e067_decode_graph_stats()
             return
         raw_bs = int(forward_batch.batch_size)

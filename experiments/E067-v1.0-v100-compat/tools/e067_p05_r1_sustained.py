@@ -102,6 +102,18 @@ def _wait_graph_armed(log_path: Path, proc, timeout=90):
     raise TimeoutError("timed out waiting for post-warmup Decode graph stats arm")
 
 
+def _trigger_graph_arm(client):
+    response = client.chat.completions.create(
+        model="lfm3",
+        messages=[{"role": "user", "content": "warmup boundary"}],
+        max_tokens=2,
+        temperature=0,
+        stream=False,
+    )
+    if response.usage is None or response.usage.completion_tokens != 2:
+        raise RuntimeError("Decode graph arm tick did not complete two tokens")
+
+
 def _graph_aggregate(log_text: str):
     armed = False
     records = []
@@ -206,6 +218,11 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             gpu_memory_after_capture = _gpu_memory()
             args = _server_args(log_text)
             buckets = _parse_capture_buckets(log_text)
+            if args.get("dtype") != "float16" or args.get("pp_size") != 1:
+                raise RuntimeError(
+                    f"unexpected model precision/PP from parsed args: "
+                    f"dtype={args.get('dtype')}, pp_size={args.get('pp_size')}"
+                )
             if buckets != expected_buckets:
                 raise RuntimeError(f"{label} captured {buckets}, expected {expected_buckets}")
             graph_config = args.get("cuda_graph_config", {}).get("decode", {})
@@ -216,10 +233,11 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                     f"{actual_max}/{graph_config.get('bs')}"
                 )
             parsed_graph_max = args.get("cuda_graph_max_bs_decode")
-            if parsed_graph_max != expected_max:
+            expected_graph_arg = 32 if expected_max == 32 else None
+            if parsed_graph_max != expected_graph_arg:
                 raise RuntimeError(
                     f"{label} parsed --cuda-graph-max-bs-decode={parsed_graph_max}, "
-                    f"expected {expected_max}"
+                    f"expected {expected_graph_arg}; resolved max={actual_max}"
                 )
             base_url = f"http://127.0.0.1:{p02.PORT}/v1"
             info = _server_info(base_url)
@@ -233,6 +251,7 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                 )
             }
             config["cuda_graph_max_bs_decode"] = parsed_graph_max
+            config["resolved_decode_graph_max_bs"] = actual_max
             expected = {
                 "max_running_requests": 32,
                 "micro_extend_transaction_capacity": 8,
@@ -242,7 +261,6 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                 "page_size": 256,
                 "disable_overlap_schedule": True,
                 "disable_radix_cache": True,
-                "cuda_graph_max_bs_decode": (32 if expected_max == 32 else 8),
             }
             mismatch = {k: (config.get(k), v) for k, v in expected.items()
                         if config.get(k) != v}
@@ -279,6 +297,7 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             (service_dir / "metrics-before.prom").write_text(before_metrics.text)
 
             graph_arm_path.touch()
+            _trigger_graph_arm(client)
             arm_monotonic = _wait_graph_armed(log_path, proc)
             jobs = p02._jobs(PLAN_DIR, run_id, label, repeats=3)
             if len(jobs) != 96:
@@ -302,6 +321,8 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                 )
             if label != "A32" and measured_operations != 795:
                 raise RuntimeError(f"{label} observed {measured_operations}/795 operations")
+            if label == "A32" and measured_operations != 0:
+                raise RuntimeError(f"A32 unexpectedly executed {measured_operations} operations")
             finished_monotonic = time.monotonic()
             after = _server_info(base_url)
             after_metrics = LOCAL_HTTP.get(metrics_url, timeout=30)
