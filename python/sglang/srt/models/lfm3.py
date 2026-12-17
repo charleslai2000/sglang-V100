@@ -31,6 +31,7 @@ from sglang.kernels.ops.mamba.mamba_state_scatter_triton import (
 )
 from sglang.srt.layers.attention.mamba.causal_conv1d import causal_conv1d_fn
 from sglang.srt.configs.lfm3 import Lfm3Config
+from sglang.srt.environ import envs
 from sglang.srt.layers.activation import SiluAndMul
 from sglang.srt.models.lfm3_conv import lfm3_short_conv_decode
 from sglang.srt.models.lfm3_conv import lfm3_short_conv_decode
@@ -473,7 +474,9 @@ class Lfm3ShortConv(nn.Module):
     ):
         super().__init__()
         self.layer_idx = layer_idx
-        self.layer_id = layer_idx
+        if envs.SGLANG_E067_P06_HYBRID_PREFILL_GRAPH.get():
+            self.layer_id = layer_idx
+            self.e067_p06_graph_handler = True
         self.linear_layer_idx = config.linear_layer_ids.index(layer_idx)
         self.conv_kernel = int(config.conv_L_cache)
         self.use_bias = bool(config.conv_bias)
@@ -686,7 +689,8 @@ class Lfm3ShortConv(nn.Module):
         if forward_batch.forward_mode.is_idle():
             return hidden_states
         if (
-            is_in_breakable_cuda_graph()
+            envs.SGLANG_E067_P06_HYBRID_PREFILL_GRAPH.get()
+            and is_in_breakable_cuda_graph()
             and forward_batch.forward_mode.is_extend()
         ):
             proj, _ = self.in_proj(hidden_states)
@@ -893,7 +897,9 @@ class Lfm3DecoderLayer(nn.Module):
 
 
 class Lfm3Model(nn.Module):
-    supports_hybrid_prefill_graph = True
+    @property
+    def supports_hybrid_prefill_graph(self) -> bool:
+        return envs.SGLANG_E067_P06_HYBRID_PREFILL_GRAPH.get()
 
     def __init__(
         self,

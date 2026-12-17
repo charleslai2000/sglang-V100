@@ -7,6 +7,7 @@ import torch
 
 from sglang.srt.model_executor.model_runner import (
     ModelRunner,
+    _e067_p06_transaction_graph_allowed,
     _e067_prefill_graph_token_pool_eligible,
     _e067_transient_probe_prefill_graph_eligible,
 )
@@ -62,6 +63,60 @@ class TestE067TransientProbePrefillGraphEligibility(unittest.TestCase):
                     )
                 )
 
+    def test_p06_control_and_replay_dispatch_are_separate(self):
+        self.assertFalse(
+            _e067_p06_transaction_graph_allowed(
+                experiment_support=True,
+                is_transaction=True,
+                replay_enabled=False,
+                eligible_probe=True,
+                breakable_backend=True,
+            )
+        )
+        self.assertTrue(
+            _e067_p06_transaction_graph_allowed(
+                experiment_support=True,
+                is_transaction=True,
+                replay_enabled=True,
+                eligible_probe=True,
+                breakable_backend=True,
+            )
+        )
+        for overrides in (
+            {"eligible_probe": False},
+            {"breakable_backend": False},
+        ):
+            options = {
+                "experiment_support": True,
+                "is_transaction": True,
+                "replay_enabled": True,
+                "eligible_probe": True,
+                "breakable_backend": True,
+            }
+            options.update(overrides)
+            with self.subTest(options=options):
+                self.assertFalse(_e067_p06_transaction_graph_allowed(**options))
+
+    def test_closed_experiment_and_p06_ordinary_prefill_routing(self):
+        self.assertTrue(
+            _e067_p06_transaction_graph_allowed(
+                experiment_support=False,
+                is_transaction=True,
+                replay_enabled=False,
+                eligible_probe=False,
+                breakable_backend=False,
+            )
+        )
+        self.assertFalse(
+            _e067_p06_transaction_graph_allowed(
+                experiment_support=True,
+                is_transaction=False,
+                replay_enabled=False,
+                eligible_probe=False,
+                breakable_backend=True,
+            )
+        )
+
     def test_ordinary_prefill_without_transaction_marker_does_not_qualify(self):
         batch = _probe_batch()
         del batch._e067_micro_extend_transaction
@@ -96,7 +151,9 @@ class TestE067TransientProbePrefillGraphEligibility(unittest.TestCase):
 
 class TestLfm3ShortConvHybridGraphHandler(unittest.TestCase):
     def test_conv_and_attention_handlers_keep_global_layer_slots(self):
-        conv = SimpleNamespace(layer_idx=0, layer_id=0)
+        conv = SimpleNamespace(
+            layer_idx=0, layer_id=0, e067_p06_graph_handler=True
+        )
         attention = SimpleNamespace(layer_id=1)
         layer_model = SimpleNamespace(
             supports_hybrid_prefill_graph=True,
@@ -123,6 +180,38 @@ class TestLfm3ShortConvHybridGraphHandler(unittest.TestCase):
             )
         )
         self.assertEqual(indexed_mha, [None, None])
+
+    def test_conv_handler_is_absent_when_hybrid_support_is_closed(self):
+        conv = SimpleNamespace(layer_idx=0, e067_p06_graph_handler=True)
+        layer_model = SimpleNamespace(
+            supports_hybrid_prefill_graph=False,
+            layers=[SimpleNamespace(conv=conv)],
+        )
+        layers = compute_attention_and_moe_layers(layer_model)
+        self.assertEqual(layers.attention_layers, [None])
+
+
+class TestE067PrefillDispatchStats(unittest.TestCase):
+    def test_control_eager_and_selected_replay_both_count_final_dispatch(self):
+        runner = ModelRunner.__new__(ModelRunner)
+        runner._e067_prefill_bcg_stats = ModelRunner._new_e067_prefill_bcg_stats()
+        runner.prefill_cuda_graph_runner = SimpleNamespace(backend=None)
+        runner.graph_time_usage = {}
+        runner.graph_memory_usage = {}
+        batch = _probe_batch()
+        runner._record_e067_prefill_bcg_forward(
+            batch, replay=False, fallback_reason="p0_control_eager"
+        )
+        runner._record_e067_prefill_bcg_forward(
+            batch, replay=True, fallback_reason=None
+        )
+        stats = runner.get_e067_prefill_bcg_stats()
+        self.assertEqual(stats["transaction_forwards"], 2)
+        self.assertEqual(stats["qualified_probe_forwards"], 2)
+        self.assertEqual(stats["eager_forwards"], 1)
+        self.assertEqual(stats["replays"], 1)
+        self.assertEqual(stats["fallbacks"], {})
+        self.assertEqual(stats["eager_reasons"], {"p0_control_eager": 1})
 
 
 class TestE067DecodeGraphStats(unittest.TestCase):

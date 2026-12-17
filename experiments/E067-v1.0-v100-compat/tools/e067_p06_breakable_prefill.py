@@ -35,13 +35,15 @@ def _prefill_bcg_stats(info):
     totals = {
         "transaction_forwards": 0,
         "qualified_probe_forwards": 0,
+        "eager_forwards": 0,
         "replays": 0,
         "replayed_graph_segments": 0,
         "fallbacks": {},
+        "eager_reasons": {},
     }
     for row in rows:
         for key in tuple(totals):
-            if key == "fallbacks":
+            if key in ("fallbacks", "eager_reasons"):
                 for reason, count in row.get(key, {}).items():
                     totals[key][reason] = totals[key].get(reason, 0) + count
             else:
@@ -85,6 +87,7 @@ def _stats_delta(before, after):
         for key in (
             "transaction_forwards",
             "qualified_probe_forwards",
+            "eager_forwards",
             "replays",
             "replayed_graph_segments",
         )
@@ -94,6 +97,13 @@ def _stats_delta(before, after):
         key: right["fallbacks"].get(key, 0) - left["fallbacks"].get(key, 0)
         for key in sorted(reasons)
     }
+    eager_reasons = set(left["eager_reasons"]) | set(right["eager_reasons"])
+    result["eager_reasons"] = {
+        key: right["eager_reasons"].get(key, 0)
+        - left["eager_reasons"].get(key, 0)
+        for key in sorted(eager_reasons)
+    }
+    result["stats_observed"] = bool(right.get("runner_snapshots"))
     return result
 
 
@@ -186,6 +196,8 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             "E067_MAX_WAIT_STEPS": "16",
             "E067_CUDA_GRAPH_MAX_BS_DECODE": "32",
             "E067_P06_PREFILL_GRAPH_BUCKET": "16",
+            "E067_P06_HYBRID_PREFILL_GRAPH": "1",
+            "E067_P06_PREFILL_DISPATCH_STATS": "1",
             "E067_TRANSIENT_PROBE_PREFILL_BCG": "1" if label == "P1" else "0",
             "SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG": "1"
             if label == "P1"
@@ -363,6 +375,8 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                 "SGLANG_E066_HOLD_PENDING_MS": "0",
                 "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY": "1",
                 "SGLANG_E067_DECODE_GRAPH_STATS": "1",
+                "SGLANG_E067_P06_HYBRID_PREFILL_GRAPH": "1",
+                "SGLANG_E067_P06_PREFILL_DISPATCH_STATS": "1",
             }
             env_mismatch = {
                 key: (process_env.get(key), value)
@@ -449,6 +463,47 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             ] if tx_path.exists() else []
             measured_tx = [row for row in tx_lines if row.get("rid") in measured_rids]
             result["measured_transaction_events"] = len(measured_tx)
+            dispatch_stats = result["p06_prefill_bcg_stats_delta"]
+            if not dispatch_stats.get("stats_observed"):
+                raise RuntimeError(f"{label} has no P06 final-dispatch statistics")
+            transaction_forward_ids = {
+                row.get("forward_batch_id")
+                for row in measured_tx
+                if row.get("forward_batch_id")
+            }
+            if dispatch_stats["transaction_forwards"] != len(
+                transaction_forward_ids
+            ):
+                raise RuntimeError(
+                    f"{label} dispatch counter/ledger mismatch: "
+                    f"stats={dispatch_stats['transaction_forwards']} "
+                    f"ledger={len(transaction_forward_ids)}"
+                )
+            if label == "P0":
+                if (
+                    dispatch_stats["replays"] != 0
+                    or dispatch_stats["eager_forwards"]
+                    != dispatch_stats["transaction_forwards"]
+                ):
+                    raise RuntimeError(
+                        f"P0 must execute every transaction eagerly: {dispatch_stats}"
+                    )
+            else:
+                if (
+                    dispatch_stats["replays"] <= 0
+                    or dispatch_stats["replays"]
+                    > dispatch_stats["qualified_probe_forwards"]
+                    or dispatch_stats["qualified_probe_forwards"]
+                    > dispatch_stats["transaction_forwards"]
+                    or dispatch_stats["eager_forwards"]
+                    + dispatch_stats["replays"]
+                    != dispatch_stats["transaction_forwards"]
+                    or sum(dispatch_stats["fallbacks"].values())
+                    != dispatch_stats["eager_forwards"]
+                ):
+                    raise RuntimeError(
+                        f"P1 dispatch accounting is incomplete: {dispatch_stats}"
+                    )
             (service_dir / f"{label}-sustained.json").write_text(
                 json.dumps(result, indent=2) + "\n"
             )
@@ -496,17 +551,31 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                         int(rid.rsplit("-", 1)[1]) for rid in row["rids"]
                     )
                 )
-                if label == "P1" and not all(row.get("can_run_graph") for row in full_b8):
+                observed_graph_route = [bool(row.get("can_run_graph")) for row in full_b8]
+                expected_graph_route = label == "P1"
+                if observed_graph_route != [expected_graph_route] * 2:
                     raise RuntimeError(
                         f"{label} smoke graph route mismatch: "
-                        f"can_run_graph={full_b8[0].get('can_run_graph')}"
+                        f"can_run_graph={observed_graph_route}, "
+                        f"expected={expected_graph_route}"
                     )
-                if label == "P1":
-                    stats = result["p06_prefill_bcg_stats_delta"]
+                stats = result["p06_prefill_bcg_stats_delta"]
+                if not stats.get("stats_observed"):
+                    raise RuntimeError(f"{label} smoke has no dispatch stats: {stats}")
+                if stats["transaction_forwards"] != 2:
+                    raise RuntimeError(
+                        f"{label} smoke expected two counted transaction forwards: {stats}"
+                    )
+                if label == "P0":
+                    if stats["replays"] != 0 or stats["eager_forwards"] != 2:
+                        raise RuntimeError(
+                            f"P0 smoke must prove two eager transaction forwards: {stats}"
+                        )
+                else:
                     if (
-                        stats["transaction_forwards"] != 2
-                        or stats["qualified_probe_forwards"] != 2
+                        stats["qualified_probe_forwards"] != 2
                         or stats["replays"] != 2
+                        or stats["eager_forwards"] != 0
                         or stats["replayed_graph_segments"] <= 0
                         or len(list(service_dir.glob("raw-logits-*.pt"))) != 2
                     ):

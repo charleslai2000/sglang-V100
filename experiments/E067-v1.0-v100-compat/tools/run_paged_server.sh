@@ -46,6 +46,16 @@ if [[ "${E067_TRANSIENT_PROBE_PREFILL_BCG:-0}" == "1" ]]; then
 else
   export SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG=0
 fi
+if [[ "${E067_P06_HYBRID_PREFILL_GRAPH:-0}" == "1" ]]; then
+  export SGLANG_E067_P06_HYBRID_PREFILL_GRAPH=1
+else
+  export SGLANG_E067_P06_HYBRID_PREFILL_GRAPH=0
+fi
+if [[ "${E067_P06_PREFILL_DISPATCH_STATS:-0}" == "1" ]]; then
+  export SGLANG_E067_P06_PREFILL_DISPATCH_STATS=1
+else
+  export SGLANG_E067_P06_PREFILL_DISPATCH_STATS=0
+fi
 exec "$M01/tools/run_isolated.sh" -m sglang.launch_server \
   --model-path /var/tmp/lfm3 --trust-remote-code \
   --dtype float16 --attention-backend triton --sampling-backend pytorch \

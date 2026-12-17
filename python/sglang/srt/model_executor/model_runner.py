@@ -334,6 +334,24 @@ def _e067_prefill_graph_token_pool_eligible(
     )
 
 
+def _e067_p06_transaction_graph_allowed(
+    *,
+    experiment_support: bool,
+    is_transaction: bool,
+    replay_enabled: bool,
+    eligible_probe: bool,
+    breakable_backend: bool,
+) -> bool:
+    """Select P06's transaction replay while preserving ordinary Prefill."""
+    if not experiment_support:
+        return True
+    if not is_transaction:
+        # Hybrid LFM3 capture support exists only to test the P06 transaction.
+        # Keep ordinary Prefill on its pre-P06 effective route.
+        return False
+    return replay_enabled and eligible_probe and breakable_backend
+
+
 @dataclass
 class ModelRunnerOutput:
     logits_output: Union[LogitsProcessorOutput, PPProxyTensors]
@@ -467,7 +485,7 @@ class ModelRunner:
             atexit.register(self._flush_e067_decode_graph_stats)
         self._e067_prefill_bcg_stats = (
             self._new_e067_prefill_bcg_stats()
-            if envs.SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG.get()
+            if envs.SGLANG_E067_P06_PREFILL_DISPATCH_STATS.get()
             and not is_draft_worker
             else None
         )
@@ -2228,9 +2246,12 @@ class ModelRunner:
             prefill_graph_opt_in = (
                 envs.SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG.get()
             )
+            p06_hybrid_graph_support = (
+                envs.SGLANG_E067_P06_HYBRID_PREFILL_GRAPH.get()
+            )
             prefill_probe_eligible = (
                 _e067_transient_probe_prefill_graph_eligible(forward_batch)
-                if prefill_graph_opt_in
+                if getattr(forward_batch, "_e067_micro_extend_transaction", False)
                 else False
             )
             is_micro_extend_transaction = getattr(
@@ -2244,10 +2265,12 @@ class ModelRunner:
                 )
                 == Backend.BREAKABLE
             )
-            prefill_graph_opt_in_allows = (
-                not prefill_graph_opt_in
-                or not is_micro_extend_transaction
-                or (prefill_backend_is_breakable and prefill_probe_eligible)
+            transaction_graph_allowed = _e067_p06_transaction_graph_allowed(
+                experiment_support=p06_hybrid_graph_support,
+                is_transaction=is_micro_extend_transaction,
+                replay_enabled=prefill_graph_opt_in,
+                eligible_probe=prefill_probe_eligible,
+                breakable_backend=prefill_backend_is_breakable,
             )
             prefill_runner_available = (
                 not isinstance(self.prefill_cuda_graph_runner, EagerRunner)
@@ -2255,7 +2278,7 @@ class ModelRunner:
             )
             prefill_graph_shape_eligible = (
                 forward_batch.forward_mode.is_extend(include_draft_extend_v2=True)
-                and prefill_graph_opt_in_allows
+                and transaction_graph_allowed
                 and prefill_runner_available
                 and self.prefill_cuda_graph_runner.can_run_graph(forward_batch)
             )
@@ -2274,12 +2297,11 @@ class ModelRunner:
                 )
             )
             prefill_graph_native_eligible = prefill_context_parallel_eligible
-            if (
-                self._e067_prefill_bcg_stats is not None
-                and getattr(forward_batch, "_e067_micro_extend_transaction", False)
-            ):
-                fallback_reason = None
-                if not prefill_probe_eligible:
+            fallback_reason = None
+            if is_micro_extend_transaction:
+                if p06_hybrid_graph_support and not prefill_graph_opt_in:
+                    fallback_reason = "p0_control_eager"
+                elif not prefill_probe_eligible:
                     fallback_reason = "not_full_b8_q2_transient_probe"
                 elif not prefill_backend_is_breakable:
                     fallback_reason = "prefill_backend_not_breakable"
@@ -2291,14 +2313,6 @@ class ModelRunner:
                     fallback_reason = "token_indices_to_pool"
                 elif not prefill_context_parallel_eligible:
                     fallback_reason = "context_parallel_ineligible"
-                elif not prefill_graph_native_eligible:
-                    fallback_reason = "native_graph_ineligible"
-                if fallback_reason is not None:
-                    self._record_e067_prefill_bcg_forward(
-                        forward_batch,
-                        replay=False,
-                        fallback_reason=fallback_reason,
-                    )
 
             if prefill_graph_native_eligible:
                 # Prefill cuda graph (piecewise).
@@ -2315,12 +2329,7 @@ class ModelRunner:
                     ret = self.prefill_cuda_graph_runner.execute(
                         forward_batch, **kwargs
                     )
-                if (
-                    self._e067_prefill_bcg_stats is not None
-                    and getattr(
-                        forward_batch, "_e067_micro_extend_transaction", False
-                    )
-                ):
+                if is_micro_extend_transaction:
                     self._record_e067_prefill_bcg_forward(
                         forward_batch,
                         replay=True,
@@ -2332,6 +2341,12 @@ class ModelRunner:
                 ret = self.eager_runner.execute(
                     forward_batch, pp_proxy_tensors=pp_proxy_tensors
                 )
+                if is_micro_extend_transaction:
+                    self._record_e067_prefill_bcg_forward(
+                        forward_batch,
+                        replay=False,
+                        fallback_reason=fallback_reason or "native_graph_ineligible",
+                    )
 
             if forward_batch.forward_mode.is_decode():
                 fallback_reason = "ineligible"
@@ -2362,9 +2377,11 @@ class ModelRunner:
         return {
             "transaction_forwards": 0,
             "qualified_probe_forwards": 0,
+            "eager_forwards": 0,
             "replays": 0,
             "replayed_graph_segments": 0,
             "fallbacks": {},
+            "eager_reasons": {},
         }
 
     def _record_e067_prefill_bcg_forward(
@@ -2378,9 +2395,13 @@ class ModelRunner:
         if qualified:
             stats["qualified_probe_forwards"] += 1
         if not replay:
-            fallbacks = stats["fallbacks"]
+            stats["eager_forwards"] += 1
             key = fallback_reason or "unknown"
-            fallbacks[key] = fallbacks.get(key, 0) + 1
+            eager_reasons = stats["eager_reasons"]
+            eager_reasons[key] = eager_reasons.get(key, 0) + 1
+            if key != "p0_control_eager":
+                fallbacks = stats["fallbacks"]
+                fallbacks[key] = fallbacks.get(key, 0) + 1
             return
         stats["replays"] += 1
         backend = getattr(self.prefill_cuda_graph_runner, "backend", None)

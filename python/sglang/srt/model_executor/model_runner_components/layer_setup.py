@@ -60,10 +60,13 @@ def compute_attention_and_moe_layers(layer_model: Any) -> AttentionAndMoeLayers:
                 attn_layer = layer.linear_attn.attn
             else:
                 attn_layer = layer.linear_attn
-        # LFM3 ShortConv is an eager handler inside its native hybrid prefill
-        # graph. It occupies the same global decoder-layer slot as attention;
-        # its replay callback resolves live state from the current ForwardBatch.
-        elif hasattr(layer, "conv") and hasattr(layer.conv, "layer_idx"):
+        # P06 opts LFM3 ShortConv into the hybrid prefill graph as an eager
+        # handler at its global decoder-layer slot. Keep it out of other models
+        # and the default LFM3 path.
+        elif (
+            getattr(layer_model, "supports_hybrid_prefill_graph", False)
+            and getattr(getattr(layer, "conv", None), "e067_p06_graph_handler", False)
+        ):
             attn_layer = layer.conv
         # For InternVL model
         elif hasattr(layer, "attention"):
