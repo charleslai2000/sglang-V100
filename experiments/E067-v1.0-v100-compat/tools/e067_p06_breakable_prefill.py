@@ -198,14 +198,15 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             "SGLANG_RECORD_STEP_TIME": "1",
             "SGLANG_E066_TX_EVIDENCE_FILE": str(tx_path),
             "SGLANG_E068_SCORE_INPUTS_FILE": "/dev/null",
-            "SGLANG_E067_STAGE_TIMING_FILE": str(stage_path),
             "E067_RUN_ID": run_id,
         }
     )
     if group == 0:
+        env["SGLANG_E067_STAGE_TIMING_FILE"] = str(stage_path)
         env["SGLANG_E067_TL_DISPATCH_FILE"] = str(tl_dispatch_path)
         env["SGLANG_E067_TL_MAPPING_CHECK"] = "1"
     else:
+        env.pop("SGLANG_E067_STAGE_TIMING_FILE", None)
         env.pop("SGLANG_E067_TL_DISPATCH_FILE", None)
         env.pop("SGLANG_E067_TL_MAPPING_CHECK", None)
     env.pop("SGLANG_E067_SCHEDULER_BATCH_FILE", None)
@@ -369,6 +370,10 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             }
             if env_mismatch:
                 raise RuntimeError(f"service env mismatch: {env_mismatch}")
+            if group != 0 and process_env.get("SGLANG_E067_STAGE_TIMING_FILE"):
+                raise RuntimeError(
+                    "formal performance service unexpectedly has per-forward stage logging enabled"
+                )
 
             base_url = f"http://127.0.0.1:{p02.PORT}/v1"
             client = p02._client(base_url)
