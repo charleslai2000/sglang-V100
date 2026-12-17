@@ -168,14 +168,24 @@ def _run_smoke_jobs(client, *, run_id, condition, jobs):
     }
 
 
-def _run_condition(root: Path, experiment_id: str, group: int, label: str):
-    run_id = f"{experiment_id}-g{group}-{label}"
-    service_dir = root / f"group-{group}/service-{label}"
+def _run_condition(
+    root: Path,
+    experiment_id: str,
+    group: int,
+    label: str,
+    *,
+    service_label: str | None = None,
+    batch_resume_enabled: bool = False,
+):
+    service_label = service_label or label
+    run_id = f"{experiment_id}-g{group}-{service_label}"
+    service_dir = root / f"group-{group}/service-{service_label}"
     service_dir.mkdir(parents=True)
     log_path = service_dir / "server.log"
     tx_path = service_dir / "transactions.jsonl"
     stage_path = service_dir / "micro-extend-stages.jsonl"
     graph_arm_path = service_dir / "graph-stats.arm"
+    resume_arm_path = service_dir / "resume-profile.arm"
     observer_arm_path = service_dir / "batch-forward.arm"
     observer_path = service_dir / "batch-forward.jsonl"
     observer_targets_path = service_dir / "batch-forward-targets.txt"
@@ -185,6 +195,11 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
     tl_dispatch_path = service_dir / "tl-dispatch.jsonl"
     env = dict(os.environ)
     env.update(p05.TL_ENV)
+    resume_aggregate_path = env.get("SGLANG_E067_RESUME_AGGREGATE_FILE")
+    if resume_aggregate_path:
+        env["SGLANG_E067_RESUME_AGGREGATE_ARM_FILE"] = str(resume_arm_path)
+    else:
+        env.pop("SGLANG_E067_RESUME_AGGREGATE_ARM_FILE", None)
     env.update(
         {
             "E067_PYTHON": "/data/t011/venv/e067-py312/bin/python",
@@ -198,6 +213,9 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             "E067_P06_PREFILL_GRAPH_BUCKET": "16",
             "E067_P06_HYBRID_PREFILL_GRAPH": "1",
             "E067_P06_PREFILL_DISPATCH_STATS": "1",
+            "SGLANG_E067_BATCHED_PROBE_RESUME": "1"
+            if batch_resume_enabled
+            else "0",
             "E067_TRANSIENT_PROBE_PREFILL_BCG": "1" if label == "P1" else "0",
             "SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG": "1"
             if label == "P1"
@@ -377,6 +395,9 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                 "SGLANG_E067_DECODE_GRAPH_STATS": "1",
                 "SGLANG_E067_P06_HYBRID_PREFILL_GRAPH": "1",
                 "SGLANG_E067_P06_PREFILL_DISPATCH_STATS": "1",
+                "SGLANG_E067_BATCHED_PROBE_RESUME": "1"
+                if batch_resume_enabled
+                else "0",
             }
             env_mismatch = {
                 key: (process_env.get(key), value)
@@ -402,6 +423,8 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             if smoke_jobs is not None:
                 observer_arm_path.touch()
             graph_arm_path.touch()
+            if resume_aggregate_path:
+                resume_arm_path.touch()
             p05._trigger_graph_arm(client)
             p05._wait_graph_armed(log_path, proc)
             before = p05._server_info(base_url)
@@ -428,6 +451,24 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             if operations != expected_operations:
                 raise RuntimeError(f"{label} observed {operations} operations")
             after = p05._server_info(base_url)
+            if resume_aggregate_path:
+                states = after.get("internal_states") or []
+                resume_snapshots = [
+                    state.pop("e067_micro_extend_resume")
+                    for state in states
+                    if state.get("e067_micro_extend_resume") is not None
+                ]
+                if len(resume_snapshots) != 1:
+                    raise RuntimeError(
+                        "expected one active TP resume aggregate, got "
+                        f"{len(resume_snapshots)}"
+                    )
+                aggregate = resume_snapshots[0]
+                aggregate["event"] = "micro_extend_resume_aggregate"
+                aggregate["aggregate_arm_monotonic"] = time.monotonic()
+                Path(resume_aggregate_path).write_text(
+                    json.dumps(aggregate, separators=(",", ":")) + "\n"
+                )
             after_metrics = p05.LOCAL_HTTP.get(metrics_url, timeout=30)
             after_metrics.raise_for_status()
             (service_dir / "metrics-after.prom").write_text(after_metrics.text)
@@ -504,7 +545,7 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                     raise RuntimeError(
                         f"P1 dispatch accounting is incomplete: {dispatch_stats}"
                     )
-            (service_dir / f"{label}-sustained.json").write_text(
+            (service_dir / f"{service_label}-sustained.json").write_text(
                 json.dumps(result, indent=2) + "\n"
             )
             (service_dir / "transaction-measured.jsonl").write_text(
@@ -610,7 +651,8 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             print(
                 json.dumps(
                     {
-                        "condition": label,
+                        "condition": service_label,
+                        "p06_graph_condition": label,
                         "run_id": run_id,
                         "requests": result["job_count"],
                         "tokens": result["output_tokens"],
@@ -636,12 +678,13 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
         if group != 0
         else None
     )
-    (service_dir / f"{label}-sustained.json").write_text(
+    (service_dir / f"{service_label}-sustained.json").write_text(
         json.dumps(result, indent=2) + "\n"
     )
 
     return {
-        "condition": label,
+        "condition": service_label,
+        "p06_graph_condition": label,
         "run_id": run_id,
         "effective_output_tps": result["effective_output_tps"],
         "client_window_seconds": result["client_window_seconds"],

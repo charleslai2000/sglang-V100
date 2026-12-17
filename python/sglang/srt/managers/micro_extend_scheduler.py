@@ -9,6 +9,7 @@ private row built by ``prepare_for_extend``.
 """
 from __future__ import annotations
 
+import atexit
 import copy
 import json
 import logging
@@ -48,6 +49,8 @@ from sglang.srt.speculative.spec_info import SpeculativeAlgorithm
 _EVIDENCE_ENV = "SGLANG_E066_TX_EVIDENCE_FILE"
 _HOLD_ENV = "SGLANG_E066_HOLD_PENDING_MS"
 _STAGE_TIMING_ENV = "SGLANG_E067_STAGE_TIMING_FILE"
+_RESUME_AGGREGATE_ENV = "SGLANG_E067_RESUME_AGGREGATE_FILE"
+_RESUME_AGGREGATE_ARM_ENV = "SGLANG_E067_RESUME_AGGREGATE_ARM_FILE"
 _REPLAY_TRANSIENT_SAMPLER_ENV = "SGLANG_E067_REPLAY_TRANSIENT_SAMPLER_HISTORY"
 _REPLAY_TOKEN_PENALTY_ENV = "SGLANG_E067_REPLAY_TOKEN_PENALTY_HISTORY"
 _CUDA_PROFILE_HISTORY_ENV = "SGLANG_E067_CUDA_PROFILE_MIN_HISTORY"
@@ -107,6 +110,7 @@ class PendingCognitiveTransaction:
     pause_repetition_state: Optional[torch.Tensor] = None
     committed_penalty_history: tuple[int, ...] = ()
     committed_repetition_state: Optional[torch.Tensor] = None
+    resume_published_ns: int = 0
 
 
 @dataclass
@@ -176,6 +180,70 @@ class SchedulerMicroExtendExecutor:
         self._resource_peak = {"formal_requests": 0, "transaction_capacity": 0,
                                "transaction_req_rows": 0, "transaction_state_slots": 0}
         self._resource_peak_written = False
+        self._resume_profile_path = os.environ.get(_RESUME_AGGREGATE_ENV)
+        self._resume_profile_arm_path = os.environ.get(_RESUME_AGGREGATE_ARM_ENV)
+        self._resume_profile = {} if self._resume_profile_path else None
+        self._resume_profile_active = bool(
+            self._resume_profile is not None and not self._resume_profile_arm_path
+        )
+        if self._resume_profile is not None:
+            atexit.register(self._flush_resume_profile)
+
+    def _resume_profile_enabled(self):
+        if self._resume_profile is None:
+            return False
+        if not self._resume_profile_active and self._resume_profile_arm_path:
+            self._resume_profile_active = os.path.exists(
+                self._resume_profile_arm_path
+            )
+        return self._resume_profile_active
+
+    def resume_profile_snapshot(self):
+        if not self._resume_profile_enabled():
+            return None
+        return {
+            "run_id": os.environ.get("E067_RUN_ID"),
+            "forwards": {
+                forward_id: {
+                    **forward,
+                    "members": sorted(
+                        forward["members"].values(),
+                        key=lambda row: (row["rid"], row["operation_id"]),
+                    ),
+                }
+                for forward_id, forward in sorted(self._resume_profile.items())
+            },
+        }
+
+    def _record_resume_profile(self, forward_id, req, operation_id, values):
+        profile = self._resume_profile
+        if not self._resume_profile_enabled():
+            return
+        key = str(forward_id or f"unbatched:{operation_id}")
+        forward = profile.setdefault(key, {"members": {}})
+        member = forward["members"].setdefault(
+            str(operation_id),
+            {"rid": req.rid, "operation_id": operation_id, "stages_ms": {}},
+        )
+        for name, elapsed_ns in values.items():
+            scale = 1 if name.endswith("_count") else 1e6
+            member["stages_ms"][name] = member["stages_ms"].get(name, 0.0) + (
+                elapsed_ns / scale
+            )
+
+    def _flush_resume_profile(self):
+        profile = self._resume_profile
+        if profile is None:
+            return
+        try:
+            path = os.path.abspath(self._resume_profile_path)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            record = {"event": "micro_extend_resume_aggregate", **self.resume_profile_snapshot()}
+            with open(path, "w", encoding="utf-8") as stream:
+                json.dump(record, stream, separators=(",", ":"))
+                stream.write("\n")
+        except Exception:
+            logger.warning("Failed to flush Micro-Extend resume aggregate", exc_info=True)
 
     # -- request admission --
 
@@ -624,6 +692,18 @@ class SchedulerMicroExtendExecutor:
         for transaction in list(self.pending.values()):
             req = transaction.req
             runtime = req.cognitive_runtime
+            resolve_entered_ns = time.monotonic_ns() if self._resume_profile_enabled() else 0
+            if resolve_entered_ns and transaction.resume_published_ns:
+                self._record_resume_profile(
+                    transaction.operation.get("_execution_batch_id"),
+                    req,
+                    transaction.step.operation_id,
+                    {
+                        "publish_to_resolve_entry": (
+                            resolve_entered_ns - transaction.resume_published_ns
+                        )
+                    },
+                )
             try:
                 if req.finished() or not req.kv.holds_kv:
                     self._discard(transaction, "aborted")
@@ -640,6 +720,17 @@ class SchedulerMicroExtendExecutor:
                 if time.monotonic() < transaction.decision_not_before:
                     continue
                 self._decide(transaction)
+                if resolve_entered_ns:
+                    self._record_resume_profile(
+                        transaction.operation.get("_execution_batch_id"),
+                        req,
+                        transaction.step.operation_id,
+                        {
+                            "resolve_entry_to_decision_and_resume_complete": (
+                                time.monotonic_ns() - resolve_entered_ns
+                            )
+                        },
+                    )
             except BaseException as exc:
                 import traceback
 
@@ -723,6 +814,14 @@ class SchedulerMicroExtendExecutor:
         transaction.decision_not_before = (
             time.monotonic() + hold_ms / 1000.0 if hold_ms else 0.0
         )
+        if self._resume_profile_enabled():
+            transaction.resume_published_ns = time.monotonic_ns()
+            self._record_resume_profile(
+                transaction.operation.get("_execution_batch_id"),
+                req,
+                transaction.step.operation_id,
+                {"publish_pending": 0},
+            )
         runtime.phase = CognitiveReqPhase.PAUSED_FOR_MICRO_EXTEND
         runtime.record(req, f"micro_extend_forward_complete:{transaction.step.operation_id}")
         self._pause(req, source_batch)
@@ -1277,10 +1376,28 @@ class SchedulerMicroExtendExecutor:
             outputs = []
             for index, row in enumerate(prepared_rows):
                 try:
+                    profile_on = self._resume_profile_enabled()
+                    slice_started_ns = time.monotonic_ns() if profile_on else 0
                     row_result = self._slice_batch_result(result, geometry, index)
                     row_forward_batch = self._slice_forward_batch(
                         forward_batch, batch, row, index, geometry
                     )
+                    slice_done_ns = time.monotonic_ns() if profile_on else 0
+                    span_started_ns = slice_done_ns
+                    span_logprobs = self._span_logprobs(row_result)
+                    if profile_on:
+                        span_done_ns = time.monotonic_ns()
+                        self._record_resume_profile(
+                            prepared_rows[0].operation.get("_execution_batch_id"),
+                            row.req,
+                            row.operation.get("operation_id"),
+                            {
+                                "forward_result_and_forward_batch_slice": (
+                                    slice_done_ns - slice_started_ns
+                                ),
+                                "span_logprobs": span_done_ns - span_started_ns,
+                            },
+                        )
                     outputs.append({
                         "tx": row.tx,
                         "reservation": row.reservation,
@@ -1291,7 +1408,7 @@ class SchedulerMicroExtendExecutor:
                         "prefix": row.prefix,
                         "created_at": started,
                         "forward_completed_at": completed,
-                        "input_logprobs": self._span_logprobs(row_result),
+                        "input_logprobs": span_logprobs,
                     })
                 except BaseException as exc:
                     outputs.append(exc)
@@ -2156,6 +2273,7 @@ class SchedulerMicroExtendExecutor:
             req,
             expected_repetition_state=expected_repetition_state,
             pending_token=pending_token,
+            profile_transaction=transaction,
         )
         if not self.pending and not self.ready:
             # Append Commit does not pass through _discard, the other terminal
@@ -2169,25 +2287,52 @@ class SchedulerMicroExtendExecutor:
         output = transaction.result.logits_output
         candidate_ids = tuple(transaction.operation.get("candidate_token_ids", ()))
         score_positions = tuple(transaction.operation.get("score_positions", ()))
+        profile_on = self._resume_profile_enabled()
         if candidate_ids:
             if output.next_token_logits is None:
                 raise RuntimeError(
                     "candidate scoring requires final-position logits"
                 )
+            log_softmax_started_ns = time.monotonic_ns() if profile_on else 0
             log_probs = torch.log_softmax(output.next_token_logits[-1].float(), dim=-1)
-            return [float(log_probs[token_id].item()) for token_id in candidate_ids]
+            log_softmax_done_ns = time.monotonic_ns() if profile_on else 0
+            scores = [float(log_probs[token_id].item()) for token_id in candidate_ids]
+            if profile_on:
+                self._record_resume_profile(
+                    transaction.operation.get("_execution_batch_id"),
+                    transaction.req,
+                    transaction.step.operation_id,
+                    {
+                        "read_scores_log_softmax": (
+                            log_softmax_done_ns - log_softmax_started_ns
+                        ),
+                        "read_scores_candidate_gather_and_item": (
+                            time.monotonic_ns() - log_softmax_done_ns
+                        ),
+                    },
+                )
+            return scores
         if score_positions:
             if output.input_token_logprobs is None:
                 raise RuntimeError(
                     "SequenceScore requested but input logprobs are missing"
                 )
+            read_started_ns = time.monotonic_ns() if profile_on else 0
             scores = output.input_token_logprobs.detach().float().cpu().tolist()
-            return [
+            selected = [
                 float(scores[row])
                 for row in sequence_score_rows(
                     transaction.prefix, transaction.span.stop, score_positions
                 )
             ]
+            if profile_on:
+                self._record_resume_profile(
+                    transaction.operation.get("_execution_batch_id"),
+                    transaction.req,
+                    transaction.step.operation_id,
+                    {"read_scores_input_logprobs_and_select": time.monotonic_ns() - read_started_ns},
+                )
+            return selected
         raise RuntimeError("no scoring position was requested")
 
     def _publish_result(self, transaction, result: dict, decision: str) -> None:
@@ -2202,29 +2347,54 @@ class SchedulerMicroExtendExecutor:
             self._capture(transaction, decision, snapshot_stage="before_cleanup")
         except BaseException as exc:
             errors.append(exc)
+        profile_on = self._resume_profile_enabled()
+        release_started_ns = time.monotonic_ns() if profile_on else 0
         try:
             if transaction.reservation is not None:
                 transaction.reservation.release()
         except BaseException as exc:
             errors.append(exc)
+        if profile_on:
+            self._record_resume_profile(
+                transaction.operation.get("_execution_batch_id"),
+                transaction.req,
+                transaction.step.operation_id,
+                {"discard_reservation_release": time.monotonic_ns() - release_started_ns},
+            )
         try:
             self._capture(transaction, decision, snapshot_stage="after_cleanup")
         except BaseException as exc:
             errors.append(exc)
+        sampling_release_started_ns = time.monotonic_ns() if profile_on else 0
         try:
             self._release_sampling_state(transaction.sampling_state_batch)
         except BaseException as exc:
             errors.append(exc)
+        if profile_on:
+            self._record_resume_profile(
+                transaction.operation.get("_execution_batch_id"),
+                transaction.req,
+                transaction.step.operation_id,
+                {"discard_sampling_state_release": time.monotonic_ns() - sampling_release_started_ns},
+            )
         if (
             transaction.forward_batch is not None
             and transaction.forward_batch.sampling_info is not None
         ):
             transaction.forward_batch.sampling_info.penalizer_orchestrator = None
+        tx_discard_started_ns = time.monotonic_ns() if profile_on else 0
         try:
             if transaction.tx.state.name == "OPEN":
                 transaction.tx.discard()
         except BaseException as exc:
             errors.append(exc)
+        if profile_on:
+            self._record_resume_profile(
+                transaction.operation.get("_execution_batch_id"),
+                transaction.req,
+                transaction.step.operation_id,
+                {"discard_transaction": time.monotonic_ns() - tx_discard_started_ns},
+            )
         self.pending.pop(transaction.req.rid, None)
         runtime = transaction.req.cognitive_runtime
         runtime.pending_operation = None
@@ -2336,9 +2506,22 @@ class SchedulerMicroExtendExecutor:
         if req.owner_list is not self.paused:
             move([req], self.paused)
 
-    def _resume(self, req, expected_repetition_state=None, pending_token=None) -> None:
+    def _resume(
+        self,
+        req,
+        expected_repetition_state=None,
+        pending_token=None,
+        profile_transaction=None,
+    ) -> None:
         scheduler = self.scheduler
-        batch = self._build_resume_batch(req, pending_token=pending_token)
+        profile_on = self._resume_profile_enabled()
+        build_started_ns = time.monotonic_ns() if profile_on else 0
+        batch = self._build_resume_batch(
+            req,
+            pending_token=pending_token,
+            profile_transaction=profile_transaction,
+        )
+        build_done_ns = time.monotonic_ns() if profile_on else 0
         if expected_repetition_state is not None:
             actual = self._repetition_state(batch.sampling_info)
             # The just-produced Decode token is pending and is not yet part of
@@ -2348,9 +2531,13 @@ class SchedulerMicroExtendExecutor:
                 raise RuntimeError(
                     "native repetition-penalty state changed across Micro-Extend discard/resume"
                 )
+        move_started_ns = time.monotonic_ns() if profile_on else 0
         move([req], scheduler.running_reqs)
+        move_done_ns = time.monotonic_ns() if profile_on else 0
         if scheduler.running_batch.is_empty():
             scheduler.running_batch = batch
+            merge_calls = 0
+            merge_done_ns = time.monotonic_ns() if profile_on else 0
         else:
             # merge_batch concatenates multimodal_inputs without a None check;
             # an extend-built batch carries one entry per request while a fresh
@@ -2358,14 +2545,38 @@ class SchedulerMicroExtendExecutor:
             # (None for a text-only request).
             batch.multimodal_inputs = [req.multimodal_inputs]
             scheduler.running_batch.merge_batch(batch)
+            merge_calls = 1
+            merge_done_ns = time.monotonic_ns() if profile_on else 0
+        if profile_on:
+            self._record_resume_profile(
+                profile_transaction.operation.get("_execution_batch_id"),
+                req,
+                profile_transaction.step.operation_id,
+                {
+                    "resume_batch_build_total": build_done_ns - build_started_ns,
+                    "resume_move_to_running_reqs": move_done_ns - move_started_ns,
+                    "resume_merge_or_adopt": merge_done_ns - move_done_ns,
+                    "resume_merge_batch_calls_count": merge_calls * 1_000_000,
+                    "resume_complete_from_build_entry": merge_done_ns - build_started_ns,
+                },
+            )
 
-    def _build_resume_batch(self, req, *, stash_pending=True, pending_token=None):
+    def _build_resume_batch(
+        self,
+        req,
+        *,
+        stash_pending=True,
+        pending_token=None,
+        profile_transaction=None,
+    ):
         from sglang.srt.managers.schedule_batch import ScheduleBatch
         from sglang.srt.managers.overlap_utils import RelayPayload
         from sglang.srt.sampling.sampling_batch_info import SamplingBatchInfo
 
         scheduler = self.scheduler
         device = scheduler.device
+        profile_on = self._resume_profile_enabled()
+        init_started_ns = time.monotonic_ns() if profile_on else 0
         batch = ScheduleBatch.init_new(
             reqs=[req],
             req_to_token_pool=scheduler.req_to_token_pool,
@@ -2375,6 +2586,7 @@ class SchedulerMicroExtendExecutor:
             enable_overlap=scheduler.enable_overlap,
             spec_algorithm=scheduler.spec_algorithm,
         )
+        init_done_ns = time.monotonic_ns() if profile_on else 0
         batch.forward_mode = ForwardMode.DECODE
         row = torch.tensor([req.kv.req_pool_idx], dtype=torch.int64, device=device)
         seq = int(req.kv.kv_committed_len)
@@ -2390,9 +2602,12 @@ class SchedulerMicroExtendExecutor:
         if batch.return_logprob:
             batch.top_logprobs_nums = [req.logprob.top_logprobs_num]
             batch.token_ids_logprobs = [req.logprob.token_ids_logprob]
+        metadata_done_ns = time.monotonic_ns() if profile_on else 0
+        sampling_started_ns = metadata_done_ns
         batch.sampling_info = SamplingBatchInfo.from_schedule_batch(
             batch, scheduler.model_config.vocab_size
         )
+        sampling_done_ns = time.monotonic_ns() if profile_on else 0
         # Native Decode has cumulated every formal output except its trailing
         # pending token. Rebuild that exact history through the native
         # orchestrator; prepare_for_decode will add the pending token once.
@@ -2402,10 +2617,25 @@ class SchedulerMicroExtendExecutor:
             consumed_history,
             float(req.sampling_params.repetition_penalty),
         )
+        penalty_done_ns = time.monotonic_ns() if profile_on else 0
         if stash_pending:
             token = req.output_ids[-1] if pending_token is None else pending_token
             last_token = torch.tensor([int(token)], dtype=torch.int64, device=device)
             scheduler.future_map.stash(row, RelayPayload(bonus_tokens=last_token))
+        stash_done_ns = time.monotonic_ns() if profile_on else 0
+        if profile_on and profile_transaction is not None:
+            self._record_resume_profile(
+                profile_transaction.operation.get("_execution_batch_id"),
+                req,
+                profile_transaction.step.operation_id,
+                {
+                    "resume_schedule_batch_init": init_done_ns - init_started_ns,
+                    "resume_tensor_and_metadata_build": metadata_done_ns - init_done_ns,
+                    "resume_sampling_info_build": sampling_done_ns - sampling_started_ns,
+                    "resume_penalty_history_rebuild": penalty_done_ns - sampling_done_ns,
+                    "resume_future_map_stash": stash_done_ns - penalty_done_ns,
+                },
+            )
         return batch
 
     @staticmethod

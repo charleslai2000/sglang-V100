@@ -52,6 +52,7 @@ class SchedulerInternalStateController:
             self._add_memory_usage,
             self._add_e067_prefill_bcg,
             self._add_e067_decode_graph_stats,
+            self._add_e067_micro_extend_resume,
             self._add_disaggregation,
             self._add_elastic_ep,
             self._add_speculative,
@@ -115,6 +116,14 @@ class SchedulerInternalStateController:
         ]
         if snapshots:
             state["e067_decode_graph"] = snapshots
+
+    def _add_e067_micro_extend_resume(self, state: Dict[str, Any]) -> None:
+        executor = getattr(self.scheduler, "micro_extend_executor", None)
+        if executor is None:
+            return
+        snapshot = executor.resume_profile_snapshot()
+        if snapshot is not None:
+            state["e067_micro_extend_resume"] = snapshot
 
     def _add_disaggregation(self, state: Dict[str, Any]) -> None:
         # PD role switch: report this instance's role and the decode CUDA graph
