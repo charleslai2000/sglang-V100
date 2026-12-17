@@ -121,6 +121,7 @@ def _analyze_pair(root: Path, group: int):
     first_output_divergence = []
     operation_score_elements = 0
     score_differences = []
+    score_incomparable_rows = 0
     paired_operation_rows = 0
     for logical_id in common_logical:
         a = left["results_by_logical"][logical_id]
@@ -142,10 +143,23 @@ def _analyze_pair(root: Path, group: int):
         ops_b = right["operations_by_logical"][logical_id]
         if len(ops_a) != len(ops_b):
             raise RuntimeError(f"group {group}: operation count differs for {logical_id}")
-        for op_a, op_b in zip(ops_a, ops_b):
-            if (op_a["mode"], op_a.get("score_positions")) != (
+        planned_a = a["planned_operations"]
+        planned_b = b["planned_operations"]
+        for index, (op_a, op_b) in enumerate(zip(ops_a, ops_b)):
+            plan_a = planned_a[index]
+            plan_b = planned_b[index]
+            if (
+                op_a["mode"],
+                op_a.get("score_positions"),
+                plan_a.get("after_output_tokens"),
+                plan_a.get("token_ids"),
+                plan_a.get("candidate_token_ids"),
+            ) != (
                 op_b["mode"],
                 op_b.get("score_positions"),
+                plan_b.get("after_output_tokens"),
+                plan_b.get("token_ids"),
+                plan_b.get("candidate_token_ids"),
             ):
                 raise RuntimeError(f"group {group}: operation plan differs for {logical_id}")
             scores_a = op_a.get("result")
@@ -153,10 +167,20 @@ def _analyze_pair(root: Path, group: int):
             if isinstance(scores_a, list) and isinstance(scores_b, list):
                 if len(scores_a) != len(scores_b):
                     raise RuntimeError(f"group {group}: score vector length differs")
-                operation_score_elements += len(scores_a)
-                score_differences.extend(
-                    abs(float(x) - float(y)) for x, y in zip(scores_a, scores_b)
+                boundary = int(plan_a["after_output_tokens"])
+                common_history = (
+                    a["prompt_token_ids"] == b["prompt_token_ids"]
+                    and a["response_token_ids"][:boundary]
+                    == b["response_token_ids"][:boundary]
                 )
+                if common_history:
+                    operation_score_elements += len(scores_a)
+                    score_differences.extend(
+                        abs(float(x) - float(y))
+                        for x, y in zip(scores_a, scores_b)
+                    )
+                else:
+                    score_incomparable_rows += 1
             paired_operation_rows += 1
 
     def side_summary(side):
@@ -209,6 +233,7 @@ def _analyze_pair(root: Path, group: int):
         "first_output_divergence": first_output_divergence,
         "paired_operation_rows": paired_operation_rows,
         "operation_score_elements": operation_score_elements,
+        "operation_score_incomparable_rows_due_to_prior_history_divergence": score_incomparable_rows,
         "operation_score_max_abs_difference": score_max,
         "operation_score_elements_over_0_02": sum(
             delta > 0.02 for delta in score_differences
