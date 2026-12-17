@@ -27,6 +27,14 @@ export SGLANG_ENABLE_RUNNING_REQS_CHECK=1
 export SGLANG_ENABLE_TREE_CACHE_SANITY_CHECK=1
 export SGLANG_CHECK_KV_PAGE_INVARIANTS=1
 export SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY="${SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY:-1}"
+GRAPH_ARGS=()
+if [[ -n "${E067_CUDA_GRAPH_MAX_BS_DECODE:-}" ]]; then
+  if [[ ! "$E067_CUDA_GRAPH_MAX_BS_DECODE" =~ ^[1-9][0-9]*$ ]]; then
+    echo "E067_CUDA_GRAPH_MAX_BS_DECODE must be a positive integer" >&2
+    exit 2
+  fi
+  GRAPH_ARGS+=(--cuda-graph-max-bs-decode "$E067_CUDA_GRAPH_MAX_BS_DECODE")
+fi
 exec "$M01/tools/run_isolated.sh" -m sglang.launch_server \
   --model-path /var/tmp/lfm3 --trust-remote-code \
   --dtype float16 --attention-backend triton --sampling-backend pytorch \
@@ -39,4 +47,5 @@ exec "$M01/tools/run_isolated.sh" -m sglang.launch_server \
   --max-micro-extend-batch-size "${E067_MAX_BATCH_SIZE:-8}" \
   --micro-extend-max-wait-steps "${E067_MAX_WAIT_STEPS:-16}" \
   --enable-metrics --return-output-ids --return-input-ids \
-  --admin-api-key m01-local-profiler
+  --admin-api-key m01-local-profiler \
+  "${GRAPH_ARGS[@]}"

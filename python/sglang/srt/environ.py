@@ -740,6 +740,8 @@ class Envs:
     SGLANG_TEST_MICRO_EXTEND_MAX_BATCH_SIZE = EnvInt(0)
     SGLANG_TEST_MICRO_EXTEND_MAX_WAIT_STEPS = EnvInt(-1)
     SGLANG_TEST_MICRO_EXTEND_SAME_STEP = EnvBool(False)
+    # Opt-in in-memory aggregate for E067 Decode CUDA graph coverage.
+    SGLANG_E067_DECODE_GRAPH_STATS = EnvBool(False)
     # in seconds. Set if you observe high memory accumulation over a long serving period.
     SGLANG_EMPTY_CACHE_INTERVAL = EnvFloat(-1)
     SGLANG_SCHEDULER_MAX_RECV_PER_POLL = EnvInt(-1)

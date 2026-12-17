@@ -15,8 +15,10 @@
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import inspect
+import json
 import logging
 import time
 from dataclasses import dataclass
@@ -422,6 +424,10 @@ class ModelRunner:
         self.draft_load_format = self._resolve_draft_load_format()
         self.is_generation = model_config.is_generation
         self.device_timer = None
+        self._e067_decode_graph_stats = None
+        if envs.SGLANG_E067_DECODE_GRAPH_STATS.get() and not is_draft_worker:
+            self._e067_decode_graph_stats = self._new_e067_decode_graph_stats()
+            atexit.register(self._flush_e067_decode_graph_stats)
         self.is_multimodal = model_config.is_multimodal
         self.is_multimodal_chunked_prefill_supported = (
             model_config.is_multimodal_chunked_prefill_supported
@@ -2125,8 +2131,9 @@ class ModelRunner:
                 if self.device == "cpu"
                 else forward_batch.forward_mode.is_cuda_graph
             )
+            graph_mode = mode_check()
             can_run_graph = bool(
-                mode_check()
+                graph_mode
                 and self.decode_cuda_graph_runner
                 and self.decode_cuda_graph_runner.can_run_graph(forward_batch)
             )
@@ -2152,6 +2159,13 @@ class ModelRunner:
                     forward_batch,
                     pp_proxy_tensors=pp_proxy_tensors,
                 )
+                if self._e067_decode_graph_stats is not None:
+                    self._record_e067_decode_graph_forward(
+                        forward_batch,
+                        replay=True,
+                        padded_bs=self.decode_cuda_graph_runner.bs,
+                        fallback_reason=None,
+                    )
                 return ModelRunnerOutput(logits_output=ret, can_run_graph=can_run_graph)
 
             # DP / MLP-sync padding + attn-tp normalization. Only the decode
@@ -2201,6 +2215,22 @@ class ModelRunner:
                     forward_batch, pp_proxy_tensors=pp_proxy_tensors
                 )
 
+            if forward_batch.forward_mode.is_decode():
+                fallback_reason = "ineligible"
+                if not graph_mode or self.decode_cuda_graph_runner is None:
+                    fallback_reason = "disabled_or_mode"
+                elif (
+                    forward_batch.batch_size > self.decode_cuda_graph_runner.max_bs
+                ):
+                    fallback_reason = "above_capture_max"
+                if self._e067_decode_graph_stats is not None:
+                    self._record_e067_decode_graph_forward(
+                        forward_batch,
+                        replay=False,
+                        padded_bs=0,
+                        fallback_reason=fallback_reason,
+                    )
+
             if (
                 forward_batch.global_num_tokens_cpu is not None
                 and self.pp_group.is_last_rank
@@ -2208,6 +2238,57 @@ class ModelRunner:
                 forward_batch.post_forward_mlp_sync_batch(ret)
 
             return ModelRunnerOutput(logits_output=ret, can_run_graph=can_run_graph)
+
+    @staticmethod
+    def _new_e067_decode_graph_stats():
+        return {
+            "last_log": time.monotonic(),
+            "forwards": 0,
+            "replays": 0,
+            "rows": 0,
+            "replay_rows": 0,
+            "padded_rows": 0,
+            "batch_sizes": {},
+            "replay_buckets": {},
+            "fallbacks": {},
+        }
+
+    def _record_e067_decode_graph_forward(
+        self, forward_batch, *, replay: bool, padded_bs: int, fallback_reason
+    ) -> None:
+        stats = self._e067_decode_graph_stats
+        if stats is None:
+            return
+        raw_bs = int(forward_batch.batch_size)
+        stats["forwards"] += 1
+        stats["rows"] += raw_bs
+        sizes = stats["batch_sizes"]
+        sizes[str(raw_bs)] = sizes.get(str(raw_bs), 0) + 1
+        if replay:
+            stats["replays"] += 1
+            stats["replay_rows"] += raw_bs
+            stats["padded_rows"] += padded_bs
+            key = f"{raw_bs}->{padded_bs}"
+            buckets = stats["replay_buckets"]
+            buckets[key] = buckets.get(key, 0) + 1
+        else:
+            fallbacks = stats["fallbacks"]
+            fallbacks[fallback_reason] = fallbacks.get(fallback_reason, 0) + 1
+        if time.monotonic() - stats["last_log"] >= 10:
+            self._flush_e067_decode_graph_stats()
+
+    def _flush_e067_decode_graph_stats(self) -> None:
+        stats = self._e067_decode_graph_stats
+        if stats is None or not stats["forwards"]:
+            return
+        snapshot = {key: value for key, value in stats.items() if key != "last_log"}
+        snapshot["row_coverage"] = stats["replay_rows"] / max(1, stats["rows"])
+        logger.info(
+            "E067 Decode CUDA graph aggregate: %s",
+            json.dumps(snapshot, sort_keys=True),
+        )
+        stats.clear()
+        stats.update(self._new_e067_decode_graph_stats())
 
     def _preprocess_logits(
         self,
