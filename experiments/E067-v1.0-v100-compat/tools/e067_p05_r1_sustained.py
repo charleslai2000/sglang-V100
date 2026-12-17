@@ -16,6 +16,7 @@ import e067_p02_sustained as p02
 from e067_p02_sustained import LOCAL_HTTP
 from e067_dynamic_ab import (
     ROOT,
+    SERVER,
     _gpu_is_idle,
     _server_info,
     _stop_server,
@@ -174,6 +175,7 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
     env = dict(os.environ)
     env.update(TL_ENV)
     env.update({
+        "E067_PYTHON": "/data/t011/venv/e067-py312/bin/python",
         "E067_PORT": str(p02.PORT),
         "E067_MAX_RUNNING_REQUESTS": "32",
         "E067_MAX_MAMBA_CACHE_SIZE": "64",
@@ -213,16 +215,29 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
         try:
             proc = p02._start_server(profile_forward=False, nsys_path=p02.NSYS,
                                      log=log, env=env)
+            if list(proc.args) != [str(SERVER)]:
+                raise RuntimeError(f"formal service must start directly, got argv={proc.args!r}")
             print(f"[{run_id}] server pid={proc.pid}", flush=True)
             _wait_ready(proc, p02.PORT, log_path, 600)
             log_text = log_path.read_text(errors="replace")
             gpu_memory_after_capture = _gpu_memory()
             args = _server_args(log_text)
             buckets = _parse_capture_buckets(log_text)
-            if args.get("dtype") != "float16" or args.get("pp_size") != 1:
+            if (
+                args.get("dtype") != "float16"
+                or args.get("pp_size") != 1
+                or args.get("model_path") != "/var/tmp/lfm3"
+                or args.get("disable_overlap_schedule") is not True
+                or args.get("disable_radix_cache") is not True
+                or args.get("speculative_algorithm") is not None
+            ):
                 raise RuntimeError(
-                    f"unexpected model precision/PP from parsed args: "
-                    f"dtype={args.get('dtype')}, pp_size={args.get('pp_size')}"
+                    "server startup args differ from the fixed P05-R1 contract: "
+                    f"model={args.get('model_path')}, dtype={args.get('dtype')}, "
+                    f"pp_size={args.get('pp_size')}, overlap="
+                    f"{args.get('disable_overlap_schedule')}, radix="
+                    f"{args.get('disable_radix_cache')}, spec="
+                    f"{args.get('speculative_algorithm')}"
                 )
             if buckets != expected_buckets:
                 raise RuntimeError(f"{label} captured {buckets}, expected {expected_buckets}")
@@ -281,10 +296,34 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             if not server_processes:
                 raise RuntimeError("could not identify actual sglang.launch_server process")
             process_env = _process_env(server_processes[-1][0])
-            env_mismatch = {k: (process_env.get(k), v) for k, v in TL_ENV.items()
-                            if process_env.get(k) != v}
+            expected_process_env = {
+                **TL_ENV,
+                "SGLANG_E066_HOLD_PENDING_MS": "0",
+                "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY": "1",
+                "SGLANG_E067_DECODE_GRAPH_STATS": "1",
+                "SGLANG_E067_DECODE_GRAPH_STATS_ARM_FILE": str(graph_arm_path),
+                "SGLANG_E067_LIGHTWEIGHT_EVIDENCE": "1",
+                "E067_PYTHON": "/data/t011/venv/e067-py312/bin/python",
+            }
+            env_mismatch = {
+                key: (process_env.get(key), value)
+                for key, value in expected_process_env.items()
+                if process_env.get(key) != value
+            }
             if env_mismatch:
                 raise RuntimeError(f"TL environment did not reach server process: {env_mismatch}")
+            forbidden_runtime_env = (
+                "SGLANG_E067_CUDA_PROFILE_MIN_HISTORY",
+                "SGLANG_E067_TORCH_PROFILE_FILE",
+                "SGLANG_E067_TORCH_PROFILE_MIN_HISTORY",
+                "E067_D2_TRACE_FILE",
+                "E067_BATCH_FORWARD_CAPTURE_FILE",
+            )
+            enabled_forbidden = {
+                key: process_env[key] for key in forbidden_runtime_env if key in process_env
+            }
+            if enabled_forbidden:
+                raise RuntimeError(f"formal service unexpectedly has heavy observers: {enabled_forbidden}")
             command = server_processes[-1][1]
             if expected_max == 32 and "--cuda-graph-max-bs-decode 32" not in command:
                 raise RuntimeError(f"actual server argv missing graph max32: {command}")
