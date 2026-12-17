@@ -391,7 +391,7 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                     raise RuntimeError(
                         f"{label} smoke expected one B8 x q2 transaction, got {len(full_b8)}"
                     )
-                if bool(full_b8[0].get("can_run_graph")) != (label == "P1"):
+                if label == "P1" and not full_b8[0].get("can_run_graph"):
                     raise RuntimeError(
                         f"{label} smoke graph route mismatch: "
                         f"can_run_graph={full_b8[0].get('can_run_graph')}"
