@@ -19,6 +19,7 @@ from e067_dynamic_ab import (
     SERVER,
     _gpu_is_idle,
     _server_info,
+    _step_time_delta,
     _stop_server,
     _wait_ready,
 )
@@ -400,7 +401,7 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                 "measured_operation_count": measured_operations,
                 "server_internal_states_before": before.get("internal_states"),
                 "server_internal_states_after": after.get("internal_states"),
-                "server_step_time_delta": p02._step_time_delta(
+                "server_step_time_delta": _step_time_delta(
                     before.get("internal_states"), after.get("internal_states")
                 ),
                 "plans": [
