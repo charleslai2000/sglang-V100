@@ -128,7 +128,7 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             else "0",
             "SGLANG_E066_HOLD_PENDING_MS": "0",
             "SGLANG_ENABLE_STRICT_MEM_CHECK_DURING_BUSY": "1",
-            "SGLANG_E067_LIGHTWEIGHT_EVIDENCE": "1",
+            "SGLANG_E067_LIGHTWEIGHT_EVIDENCE": "0" if group == 0 else "1",
             "SGLANG_E067_DISABLE_SCHEDULER_BATCH_TRACE": "1",
             "SGLANG_E067_DECODE_GRAPH_STATS": "1",
             "SGLANG_E067_DECODE_GRAPH_STATS_ARM_FILE": str(graph_arm_path),
