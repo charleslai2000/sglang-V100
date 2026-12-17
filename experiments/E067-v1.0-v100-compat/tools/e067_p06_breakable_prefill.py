@@ -426,8 +426,10 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             p02._stop_server(proc)
         p05._gpu_is_idle()
 
-    result["decode_graph_aggregate"] = p05._graph_aggregate(
-        log_path.read_text(errors="replace")
+    result["decode_graph_aggregate"] = (
+        p05._graph_aggregate(log_path.read_text(errors="replace"))
+        if group != 0
+        else None
     )
     (service_dir / f"{label}-sustained.json").write_text(
         json.dumps(result, indent=2) + "\n"
