@@ -3,8 +3,9 @@
 
 from __future__ import annotations
 
-import datetime as dt
+import collections
 import concurrent.futures
+import datetime as dt
 import json
 import os
 import statistics
@@ -171,6 +172,7 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
     raw_logits_path = service_dir / "raw-logits.pt"
     formal_state_dir = service_dir / "formal-state"
     formal_state_boundaries_path = service_dir / "formal-state-boundaries.json"
+    tl_dispatch_path = service_dir / "tl-dispatch.jsonl"
     env = dict(os.environ)
     env.update(p05.TL_ENV)
     env.update(
@@ -200,6 +202,12 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             "E067_RUN_ID": run_id,
         }
     )
+    if group == 0:
+        env["SGLANG_E067_TL_DISPATCH_FILE"] = str(tl_dispatch_path)
+        env["SGLANG_E067_TL_MAPPING_CHECK"] = "1"
+    else:
+        env.pop("SGLANG_E067_TL_DISPATCH_FILE", None)
+        env.pop("SGLANG_E067_TL_MAPPING_CHECK", None)
     env.pop("SGLANG_E067_SCHEDULER_BATCH_FILE", None)
     for key in (
         "SGLANG_TEST_MICRO_EXTEND_SAME_STEP",
@@ -677,6 +685,94 @@ def main():
                     int(rid.rsplit("-", 1)[1]) for rid in record["rids"]
                 ),
             )
+        tl_dispatch_summary = {}
+        expected_layers = tuple(range(2, 23, 2))
+        expected_paths = {
+            layer_id: "tilelang_full" if layer_id % 4 == 2 else "tilelang_swa"
+            for layer_id in expected_layers
+        }
+        for label in ("P0", "P1"):
+            service_dir = (
+                p0_service_dir
+                if label == "P0"
+                else root / "group-0/service-P1"
+            )
+            dispatch_path = service_dir / "tl-dispatch.jsonl"
+            if not dispatch_path.exists():
+                raise RuntimeError(f"{label} smoke has no TileLang dispatch trace")
+            dispatch_rows = [
+                json.loads(line)
+                for line in dispatch_path.read_text().splitlines()
+                if line.strip()
+            ]
+            transaction_rows = [
+                row for row in dispatch_rows if row.get("transaction_marker")
+            ]
+            expected_forward_ids = {
+                row["forward_batch_id"] for row in raw_records[label]
+            }
+            actual_forward_ids = {
+                row["forward_batch_id"] for row in transaction_rows
+            }
+            if actual_forward_ids != expected_forward_ids:
+                raise RuntimeError(
+                    f"{label} TileLang trace does not match B8 transaction forwards: "
+                    f"expected={expected_forward_ids}, actual={actual_forward_ids}"
+                )
+            for forward_id in expected_forward_ids:
+                rows = [
+                    row
+                    for row in transaction_rows
+                    if row.get("forward_batch_id") == forward_id
+                ]
+                counts = collections.Counter(row.get("layer_id") for row in rows)
+                actual_paths = {row["layer_id"]: row.get("path") for row in rows}
+                if counts != collections.Counter({layer_id: 1 for layer_id in expected_layers}):
+                    raise RuntimeError(
+                        f"{label}/{forward_id} did not dispatch every attention layer once: "
+                        f"{counts}"
+                    )
+                if actual_paths != expected_paths:
+                    raise RuntimeError(
+                        f"{label}/{forward_id} FULL/SWA TileLang paths differ: "
+                        f"{actual_paths}"
+                    )
+                for row in rows:
+                    if (
+                        row.get("batch_size") != 8
+                        or row.get("extend_lens") != [2] * 8
+                        or row.get("mapping_check_enabled") is not True
+                        or row.get("mapping_matches_expected") is not True
+                        or len(row.get("physical_mapping") or []) != 8
+                    ):
+                        raise RuntimeError(
+                            f"{label}/{forward_id}/layer {row.get('layer_id')} "
+                            f"has invalid TileLang dispatch or live mapping: {row}"
+                        )
+            if any(row.get("path") == "triton_fallback" for row in transaction_rows):
+                raise RuntimeError(f"{label} B8 transaction used a Triton fallback")
+            if any(
+                row.get("path") == "unmarked_extend_entry"
+                for row in dispatch_rows
+            ):
+                raise RuntimeError(
+                    f"{label} transaction marker missing at TileLang backend entry"
+                )
+            tl_dispatch_summary[label] = {
+                "forward_ids": sorted(actual_forward_ids),
+                "attention_layers_per_forward": len(expected_layers),
+                "layer_paths": expected_paths,
+                "tilelang_full_records": sum(
+                    row.get("path") == "tilelang_full" for row in transaction_rows
+                ),
+                "tilelang_swa_records": sum(
+                    row.get("path") == "tilelang_swa" for row in transaction_rows
+                ),
+                "mapping_checks_passed": len(transaction_rows),
+                "fallback_records": sum(
+                    row.get("path") == "triton_fallback" for row in transaction_rows
+                ),
+            }
         forward_layouts = {
             label: [
                 {
@@ -842,6 +938,7 @@ def main():
             "per_request": comparisons,
             "pre_transaction_state_comparisons": state_comparisons,
             "bcg_stats": outputs["P1"]["p06_prefill_bcg_stats_delta"],
+            "tilelang_dispatch": tl_dispatch_summary,
             "prefill_cuda_graph_config_equal": (
                 outputs["P0"]["server_args"].get("cuda_graph_config", {}).get("prefill")
                 == outputs["P1"]["server_args"].get("cuda_graph_config", {}).get("prefill")
