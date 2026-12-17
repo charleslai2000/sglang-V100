@@ -11,6 +11,7 @@ import torch
 _TRACE = os.environ["E067_D2_TRACE_FILE"]
 _RIDS = os.environ["E067_BATCH_FORWARD_TARGET_RIDS_FILE"]
 _REFERENCE = os.environ.get("E067_D2_REFERENCE_OUTPUTS")
+_CAPTURE_POINTS = os.environ.get("E067_D2_CAPTURE_POINTS_FILE")
 _LOCK = threading.Lock()
 
 
@@ -19,6 +20,19 @@ def _target_rids():
     if not path.exists():
         return set()
     return {rid for rid in path.read_text().splitlines() if rid}
+
+
+def _capture_points():
+    if not _CAPTURE_POINTS:
+        return set()
+    path = Path(_CAPTURE_POINTS)
+    if not path.exists():
+        return set()
+    data = json.loads(path.read_text())
+    return {
+        (int(item["logical_request_index"]), int(item["output_index"]))
+        for item in data
+    }
 
 
 def _top2(row):
@@ -78,6 +92,7 @@ class DecodeTrace:
         self.current = None
         self.previous = getattr(runner, "forward_observer", None)
         self.reference = {}
+        self.capture_points = _capture_points()
         self.diverged_rids = set()
         if _REFERENCE and Path(_REFERENCE).exists():
             self.reference = json.loads(Path(_REFERENCE).read_text())
@@ -157,7 +172,11 @@ class DecodeTrace:
             item["first_divergence"] = bool(diverged)
             item["reference_comparable"] = bool(comparable)
             item["differs_from_c0"] = bool(differs) if comparable else None
-            if diverged or (logical == 11 and item["output_index"] in (112, 113, 114)):
+            if (
+                diverged
+                or (logical, item["output_index"]) in self.capture_points
+                or (logical == 11 and item["output_index"] in (112, 113, 114))
+            ):
                 stem = f"{item['rid']}-out{item['output_index']:03d}"
                 tensor_path = Path(_TRACE).with_name(stem + ".pt")
                 torch.save({"raw_logits": self.current["logits"][i].cpu(), "penalty_logits": state["logits"][i].detach().float().cpu()}, tensor_path)

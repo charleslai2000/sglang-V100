@@ -399,8 +399,8 @@ def main():
     d2_mode = args.d2_pair or args.d2_preflight
     if args.requests != 32 or args.tokens != 256 or args.repeats != (1 if d2_mode else 3):
         parser.error("expected 32 × 256 × 3 acceptance, or D2 pair with one repeat")
-    if args.d2_pair and tuple(args.conditions) != ("C0", "C1"):
-        parser.error("D2 pair requires exactly C0 C1")
+    if args.d2_pair and tuple(args.conditions) not in (("C0", "C1"), ("B0", "B1")):
+        parser.error("D2 pair requires exactly C0 C1 or B0 B1")
     if args.d2_preflight and (
         not args.conditions
         or any(c not in ("C0", "C1", "B0", "B1") for c in args.conditions)
@@ -655,7 +655,7 @@ def main():
                     )
                     result_path = service_dir / f"{condition}-r{repeat}.json"
                     result_path.write_text(json.dumps(result, indent=2))
-                    if args.d2_pair and condition == "C0":
+                    if args.d2_pair and condition in ("C0", "B0"):
                         reference = {
                             str(index): row["response_token_ids"]
                             for index, row in enumerate(result["results"])
