@@ -18,7 +18,14 @@ OUT = P06_OUT.parent / "p07-batch-resume"
 RESUME_AGGREGATE_ENV = "SGLANG_E067_RESUME_AGGREGATE_FILE"
 
 
-def _run(root: Path, experiment_id: str, group: int, resume_label: str, *, diagnostic=False):
+def _run(
+    root: Path,
+    experiment_id: str,
+    group: int,
+    resume_label: str,
+    *,
+    diagnostic=False,
+):
     env_path = root / f"group-{group}/service-{resume_label}/resume-aggregate.json"
     if diagnostic:
         os.environ[RESUME_AGGREGATE_ENV] = str(env_path)
@@ -38,7 +45,7 @@ def _run(root: Path, experiment_id: str, group: int, resume_label: str, *, diagn
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=("diagnostic", "formal"), required=True)
+    parser.add_argument("--mode", choices=("diagnostic", "smoke", "formal"), required=True)
     parser.add_argument("--run-id", default=None)
     parser.add_argument("--root", type=Path, default=None)
     parser.add_argument("--order", choices=("P0-P1", "P1-P0"), default="P0-P1")
@@ -67,6 +74,22 @@ def main():
         manifest["conditions"]["baseline-resume-P0"] = _run(
             root, experiment_id, 1, "P0", diagnostic=True
         )
+    elif args.mode == "smoke":
+        for resume_label in ("P0", "P1"):
+            env_path = root / f"group-0/service-{resume_label}/resume-aggregate.json"
+            os.environ[RESUME_AGGREGATE_ENV] = str(env_path)
+            result = p06._run_condition(
+                root,
+                experiment_id,
+                0,
+                "P1",
+                service_label=resume_label,
+                batch_resume_enabled=(resume_label == "P1"),
+            )
+            manifest["conditions"][f"smoke-{resume_label}"] = result
+            (root / "experiment.json").write_text(
+                json.dumps(manifest, indent=2) + "\n"
+            )
     else:
         labels = args.order.split("-")
         for label in labels:
