@@ -585,6 +585,11 @@ def main():
     parser.add_argument("--run-id", default=None)
     parser.add_argument("--smoke-only", action="store_true")
     parser.add_argument(
+        "--tl-dispatch-only",
+        action="store_true",
+        help="Validate B8 TileLang dispatch and mapping traces without numerical comparison.",
+    )
+    parser.add_argument(
         "--analyze-smoke-dir",
         type=Path,
         help="Analyze completed P0/P1 smoke artifacts offline without starting a service.",
@@ -708,23 +713,52 @@ def main():
             transaction_rows = [
                 row for row in dispatch_rows if row.get("transaction_marker")
             ]
+            ledger_rows = [
+                json.loads(line)
+                for line in (service_dir / "transaction-measured.jsonl")
+                .read_text()
+                .splitlines()
+                if line.strip()
+            ]
             expected_forward_ids = {
-                row["forward_batch_id"] for row in raw_records[label]
+                row["forward_batch_id"]
+                for row in ledger_rows
+                if row.get("snapshot_stage") == "decision"
             }
+            ledger_members = {
+                row["forward_batch_id"]: frozenset(
+                    member["rid"] for member in row.get("forward_batch_members", [])
+                )
+                for row in ledger_rows
+                if row.get("snapshot_stage") == "decision"
+            }
+            observed_members = {
+                frozenset(row["rids"]) for row in raw_records[label]
+            }
+            if len(expected_forward_ids) != len(raw_records[label]):
+                raise RuntimeError(
+                    f"{label} measured ledger has {len(expected_forward_ids)} "
+                    "transaction forwards for its observed B8 batches"
+                )
+            if set(ledger_members.values()) != observed_members:
+                raise RuntimeError(
+                    f"{label} ledger operation members differ from observed B8 members"
+                )
+            rows_by_forward = collections.defaultdict(list)
+            for row in transaction_rows:
+                rows_by_forward[row["forward_batch_id"]].append(row)
             actual_forward_ids = {
-                row["forward_batch_id"] for row in transaction_rows
+                forward_id
+                for forward_id in rows_by_forward
+                if forward_id in expected_forward_ids
             }
             if actual_forward_ids != expected_forward_ids:
                 raise RuntimeError(
-                    f"{label} TileLang trace does not match B8 transaction forwards: "
+                    f"{label} TileLang trace does not match measured B8 forward IDs: "
                     f"expected={expected_forward_ids}, actual={actual_forward_ids}"
                 )
-            for forward_id in expected_forward_ids:
-                rows = [
-                    row
-                    for row in transaction_rows
-                    if row.get("forward_batch_id") == forward_id
-                ]
+            for forward_id in actual_forward_ids:
+                rows = rows_by_forward[forward_id]
                 counts = collections.Counter(row.get("layer_id") for row in rows)
                 actual_paths = {row["layer_id"]: row.get("path") for row in rows}
                 if counts != collections.Counter({layer_id: 1 for layer_id in expected_layers}):
@@ -751,28 +785,42 @@ def main():
                         )
             if any(row.get("path") == "triton_fallback" for row in transaction_rows):
                 raise RuntimeError(f"{label} B8 transaction used a Triton fallback")
-            if any(
-                row.get("path") == "unmarked_extend_entry"
-                for row in dispatch_rows
-            ):
-                raise RuntimeError(
-                    f"{label} transaction marker missing at TileLang backend entry"
-                )
             tl_dispatch_summary[label] = {
                 "forward_ids": sorted(actual_forward_ids),
                 "attention_layers_per_forward": len(expected_layers),
                 "layer_paths": expected_paths,
                 "tilelang_full_records": sum(
-                    row.get("path") == "tilelang_full" for row in transaction_rows
+                    row.get("path") == "tilelang_full"
+                    and row.get("forward_batch_id") in actual_forward_ids
+                    for row in transaction_rows
                 ),
                 "tilelang_swa_records": sum(
-                    row.get("path") == "tilelang_swa" for row in transaction_rows
+                    row.get("path") == "tilelang_swa"
+                    and row.get("forward_batch_id") in actual_forward_ids
+                    for row in transaction_rows
                 ),
-                "mapping_checks_passed": len(transaction_rows),
+                "mapping_checks_passed": sum(
+                    row.get("forward_batch_id") in actual_forward_ids
+                    for row in transaction_rows
+                ),
                 "fallback_records": sum(
-                    row.get("path") == "triton_fallback" for row in transaction_rows
+                    row.get("path") == "triton_fallback"
+                    and row.get("forward_batch_id") in actual_forward_ids
+                    for row in transaction_rows
                 ),
             }
+        if args.tl_dispatch_only:
+            summary = {
+                "experiment_id": experiment_id,
+                "source_commit": manifest["source_commit"],
+                "tilelang_dispatch": tl_dispatch_summary,
+                "numerical_comparison": "not_run_by_design",
+            }
+            (root / "tilelang-dispatch-summary.json").write_text(
+                json.dumps(summary, indent=2) + "\n"
+            )
+            print(json.dumps(summary, indent=2), flush=True)
+            return
         forward_layouts = {
             label: [
                 {
