@@ -116,6 +116,24 @@ class TestE067TransientProbePrefillGraphEligibility(unittest.TestCase):
                 breakable_backend=True,
             )
         )
+        self.assertFalse(
+            _e067_p06_transaction_graph_allowed(
+                experiment_support=False,
+                is_transaction=True,
+                replay_enabled=True,
+                eligible_probe=False,
+                breakable_backend=True,
+            )
+        )
+        self.assertTrue(
+            _e067_p06_transaction_graph_allowed(
+                experiment_support=False,
+                is_transaction=False,
+                replay_enabled=True,
+                eligible_probe=False,
+                breakable_backend=False,
+            )
+        )
 
     def test_ordinary_prefill_without_transaction_marker_does_not_qualify(self):
         batch = _probe_batch()

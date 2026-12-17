@@ -344,7 +344,13 @@ def _e067_p06_transaction_graph_allowed(
 ) -> bool:
     """Select P06's transaction replay while preserving ordinary Prefill."""
     if not experiment_support:
-        return True
+        # Keep the pre-P06 opt-in contract intact when the experiment-specific
+        # LFM3 support flag is closed.
+        return (
+            not replay_enabled
+            or not is_transaction
+            or (eligible_probe and breakable_backend)
+        )
     if not is_transaction:
         # Hybrid LFM3 capture support exists only to test the P06 transaction.
         # Keep ordinary Prefill on its pre-P06 effective route.
