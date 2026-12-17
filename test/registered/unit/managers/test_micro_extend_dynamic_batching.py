@@ -477,6 +477,106 @@ def test_batched_probe_resume_stashes_rows_and_merges_once(monkeypatch):
     assert tokens.tolist() == [40, 41]
 
 
+def test_batched_probe_resume_cancelled_member_does_not_block_peer(monkeypatch):
+    import torch
+    from sglang.srt.managers import micro_extend_scheduler as module
+    from sglang.srt.managers.schedule_batch import ScheduleBatch
+    from sglang.srt.sampling.sampling_batch_info import SamplingBatchInfo
+
+    class Batch:
+        def __init__(self, reqs):
+            self.reqs = reqs
+            self.sampling_info = None
+            self.multimodal_inputs = None
+
+    reqs, items = [], []
+    for index in range(2):
+        req, step = _request(f"cancel-peer-{index}", f"cancel-peer-op-{index}")
+        req.kv.req_pool_idx = 6 + index * 5
+        req.multimodal_inputs = None
+        req.sampling_params = SimpleNamespace(repetition_penalty=1.1)
+        req.cognitive_runtime.cancel_reason = "cancelled member"
+        if index == 0:
+            req.cognitive_runtime.cancel_requested.set()
+        reqs.append(req)
+        tx = SimpleNamespace(
+            req=req,
+            step=step,
+            operation={
+                "_execution_batch_id": "cancel-peer-forward",
+                "mode": "transient_probe",
+            },
+            forward_batch=object(),
+        )
+        items.append(
+            {
+                "transaction": tx,
+                "req": req,
+                "pending_token": 40 + index,
+                "expected_repetition_state": None,
+            }
+        )
+
+    monkeypatch.setattr(
+        ScheduleBatch,
+        "init_new",
+        classmethod(lambda cls, **kwargs: Batch(kwargs["reqs"])),
+    )
+    monkeypatch.setattr(
+        SamplingBatchInfo,
+        "from_schedule_batch",
+        staticmethod(
+            lambda _batch, _vocab: SimpleNamespace(
+                penalizer_orchestrator=SimpleNamespace(penalizers={})
+            )
+        ),
+    )
+
+    class FutureMap:
+        def __init__(self):
+            self.calls = []
+
+        def stash(self, indices, payload):
+            self.calls.append((indices.clone(), payload.bonus_tokens.clone()))
+
+    class EmptyRunningBatch:
+        def is_empty(self):
+            return True
+
+        def merge_batch(self, _batch):
+            raise AssertionError("empty running batch must adopt the Resume batch")
+
+    future_map = FutureMap()
+    scheduler = SimpleNamespace(
+        req_to_token_pool=object(),
+        token_to_kv_pool_allocator=object(),
+        tree_cache=object(),
+        model_config=SimpleNamespace(vocab_size=64),
+        enable_overlap=False,
+        spec_algorithm=object(),
+        device="cpu",
+        running_batch=EmptyRunningBatch(),
+        running_reqs=[],
+        future_map=future_map,
+    )
+    executor = object.__new__(SchedulerMicroExtendExecutor)
+    executor.scheduler = scheduler
+    executor._resume_profile = None
+    aborted, moved = [], []
+    executor._abort = lambda req, reason: aborted.append((req, reason))
+    monkeypatch.setattr(module, "move", lambda values, _dst: moved.extend(values))
+
+    executor._resume_probe_group(items)
+
+    assert aborted == [(reqs[0], "cancelled member")]
+    assert moved == [reqs[1]]
+    assert scheduler.running_batch.reqs == [reqs[1]]
+    assert len(future_map.calls) == 1
+    indices, tokens = future_map.calls[0]
+    assert indices.tolist() == [11]
+    assert tokens.tolist() == [41]
+
+
 def test_dynamic_queue_dispatches_partial_group_when_decode_is_blocked():
     ready = [_request(f"rid{i}", f"op{i}") + (2,) for i in range(1, 4)]
     executor, schedule = _executor(ready, has_decode=False)
