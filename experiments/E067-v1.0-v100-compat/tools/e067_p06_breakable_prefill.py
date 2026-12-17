@@ -185,6 +185,7 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
             "E067_MAX_BATCH_SIZE": "8",
             "E067_MAX_WAIT_STEPS": "16",
             "E067_CUDA_GRAPH_MAX_BS_DECODE": "32",
+            "E067_P06_PREFILL_GRAPH_BUCKET": "16",
             "E067_TRANSIENT_PROBE_PREFILL_BCG": "1" if label == "P1" else "0",
             "SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG": "1"
             if label == "P1"
@@ -313,10 +314,10 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                 raise RuntimeError(f"server fixed config mismatch: {args}")
             config = args.get("cuda_graph_config", {})
             prefill = config.get("prefill", {})
-            if prefill.get("backend") != "breakable" or 16 not in prefill.get("bs", []):
+            if prefill.get("backend") != "breakable" or prefill.get("bs") != [16]:
                 raise RuntimeError(
-                    "the existing prefill graph configuration must include its native "
-                    f"16-token bucket on both sides; resolved={prefill}"
+                    "P06 requires exactly one native prefill capture bucket (16): "
+                    f"resolved={prefill}"
                 )
 
             server_info = p05._server_info(f"http://127.0.0.1:{p02.PORT}/v1")

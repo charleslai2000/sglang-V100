@@ -35,6 +35,12 @@ if [[ -n "${E067_CUDA_GRAPH_MAX_BS_DECODE:-}" ]]; then
   fi
   GRAPH_ARGS+=(--cuda-graph-max-bs-decode "$E067_CUDA_GRAPH_MAX_BS_DECODE")
 fi
+if [[ "${E067_P06_PREFILL_GRAPH_BUCKET:-}" == "16" ]]; then
+  GRAPH_ARGS+=(--cuda-graph-config '{"prefill":{"bs":[16]}}')
+elif [[ -n "${E067_P06_PREFILL_GRAPH_BUCKET:-}" ]]; then
+  echo "E067_P06_PREFILL_GRAPH_BUCKET must be 16" >&2
+  exit 2
+fi
 if [[ "${E067_TRANSIENT_PROBE_PREFILL_BCG:-0}" == "1" ]]; then
   export SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG=1
 else
