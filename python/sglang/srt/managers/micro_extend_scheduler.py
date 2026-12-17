@@ -3124,8 +3124,13 @@ class SchedulerMicroExtendExecutor:
             repetition.cumulated_repetition_penalties[
                 row_indices, token_indices
             ] = repetition.repetition_penalties[row_indices, 0]
+        if all(state is None for state in expected_states):
+            # Probe's batched extend intentionally has no sampler-state
+            # consumer. In that case, the exact formal history above is the
+            # source of truth; the native single-row snapshot is unavailable.
+            return
         if any(state is None for state in expected_states):
-            raise RuntimeError("repetition state was not captured for a prepared row")
+            raise RuntimeError("repetition state was not captured for every prepared row")
         expected_state = torch.stack(
             [state.reshape(-1) for state in expected_states], dim=0
         )
