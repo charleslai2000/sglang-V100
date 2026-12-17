@@ -382,7 +382,7 @@ def main():
     parser.add_argument(
         "--conditions",
         nargs="+",
-        choices=("A", "B", "C", "C0", "C1"),
+        choices=("A", "B", "C", "C0", "C1", "B0", "B1"),
         default=("A", "B", "C0", "C1"),
     )
     parser.add_argument("--repeats", type=int, default=3)
@@ -396,8 +396,11 @@ def main():
         parser.error("expected 32 × 256 × 3 acceptance, or D2 pair with one repeat")
     if args.d2_pair and tuple(args.conditions) != ("C0", "C1"):
         parser.error("D2 pair requires exactly C0 C1")
-    if args.d2_preflight and (not args.conditions or any(c not in ("C0", "C1") for c in args.conditions)):
-        parser.error("D2 preflight accepts C0 and/or C1")
+    if args.d2_preflight and (
+        not args.conditions
+        or any(c not in ("C0", "C1", "B0", "B1") for c in args.conditions)
+    ):
+        parser.error("D2 preflight accepts C0/C1 or B0/B1")
     experiment_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:10]
     root = Path(args.output_root) / experiment_id
     root.mkdir(parents=True, exist_ok=False)
@@ -465,6 +468,10 @@ def main():
                 env["SGLANG_TEST_MICRO_EXTEND_SAME_STEP"] = "1"
             else:
                 env.pop("SGLANG_TEST_MICRO_EXTEND_SAME_STEP", None)
+            if condition == "B1":
+                env["E067_CUDA_GRAPH_MAX_BS_DECODE"] = "32"
+            elif condition == "B0":
+                env.pop("E067_CUDA_GRAPH_MAX_BS_DECODE", None)
             if condition == "C0":
                 env["SGLANG_E067_REPLAY_TRANSIENT_SAMPLER_HISTORY"] = "1"
                 env["SGLANG_E067_REPLAY_TOKEN_PENALTY_HISTORY"] = "1"
@@ -520,8 +527,27 @@ def main():
                         "max_micro_extend_batch_size", "micro_extend_max_wait_steps",
                         "max_mamba_cache_size", "page_size", "disable_overlap_schedule",
                         "disable_radix_cache", "speculative_algorithm",
+                        "cuda_graph_config", "cuda_graph_max_bs_decode",
                     )
                 }
+                capture_match = re.search(
+                    r"Capture target decode CUDA graph end\. bs=\[([^\]]+)\], elapsed=([\d.]+) s, mem usage=([\d.]+) GB, avail mem=([\d.]+) GB",
+                    log_path.read_text(errors="replace"),
+                )
+                if capture_match:
+                    config_actual["decode_graph_capture_bs"] = [
+                        int(value.strip())
+                        for value in capture_match.group(1).split(",")
+                    ]
+                    config_actual["decode_graph_capture_seconds"] = float(
+                        capture_match.group(2)
+                    )
+                    config_actual["decode_graph_capture_memory_gb"] = float(
+                        capture_match.group(3)
+                    )
+                    config_actual["decode_graph_capture_free_memory_gb"] = float(
+                        capture_match.group(4)
+                    )
                 expected = {
                     "max_running_requests": 32,
                     "micro_extend_transaction_capacity": 8,
