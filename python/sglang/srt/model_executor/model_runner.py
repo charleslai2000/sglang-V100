@@ -425,8 +425,14 @@ class ModelRunner:
         self.is_generation = model_config.is_generation
         self.device_timer = None
         self._e067_decode_graph_stats = None
+        self._e067_decode_graph_stats_arm_file = os.environ.get(
+            "SGLANG_E067_DECODE_GRAPH_STATS_ARM_FILE"
+        )
         if envs.SGLANG_E067_DECODE_GRAPH_STATS.get() and not is_draft_worker:
             self._e067_decode_graph_stats = self._new_e067_decode_graph_stats()
+            self._e067_decode_graph_stats["armed"] = (
+                self._e067_decode_graph_stats_arm_file is None
+            )
             atexit.register(self._flush_e067_decode_graph_stats)
         self.is_multimodal = model_config.is_multimodal
         self.is_multimodal_chunked_prefill_supported = (
@@ -2243,6 +2249,7 @@ class ModelRunner:
     def _new_e067_decode_graph_stats():
         return {
             "last_log": time.monotonic(),
+            "armed": True,
             "forwards": 0,
             "replays": 0,
             "rows": 0,
@@ -2258,6 +2265,10 @@ class ModelRunner:
     ) -> None:
         stats = self._e067_decode_graph_stats
         if stats is None:
+            return
+        if not stats["armed"]:
+            if time.monotonic() - stats["last_log"] >= 10:
+                self._flush_e067_decode_graph_stats()
             return
         raw_bs = int(forward_batch.batch_size)
         stats["forwards"] += 1
@@ -2279,9 +2290,23 @@ class ModelRunner:
 
     def _flush_e067_decode_graph_stats(self) -> None:
         stats = self._e067_decode_graph_stats
-        if stats is None or not stats["forwards"]:
+        if stats is None:
+            return
+        if not stats["armed"]:
+            now = time.monotonic()
+            arm_file = self._e067_decode_graph_stats_arm_file
+            if arm_file and os.path.isfile(arm_file):
+                stats.clear()
+                stats.update(self._new_e067_decode_graph_stats())
+                stats["armed"] = True
+                logger.info("E067 Decode CUDA graph aggregate armed after warmup")
+            else:
+                stats["last_log"] = now
+            return
+        if not stats["forwards"]:
             return
         snapshot = {key: value for key, value in stats.items() if key != "last_log"}
+        snapshot.pop("armed", None)
         snapshot["row_coverage"] = stats["replay_rows"] / max(1, stats["rows"])
         logger.info(
             "E067 Decode CUDA graph aggregate: %s",
