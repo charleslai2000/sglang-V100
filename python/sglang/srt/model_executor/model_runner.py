@@ -20,6 +20,7 @@ import contextlib
 import inspect
 import json
 import logging
+import os
 import time
 from dataclasses import dataclass
 from typing import List, Optional, Union
@@ -499,8 +500,6 @@ class ModelRunner:
             if not is_mps_device:
                 torch.get_device_module(self.device).set_device(get_device().gpu_id)
         except Exception:
-            import os
-
             logger.warning(
                 f"Context: {self.device=} {get_device().gpu_id=} {os.environ.get('CUDA_VISIBLE_DEVICES')=} {get_parallel().tp_rank=} {get_parallel().tp_size=}"
             )
