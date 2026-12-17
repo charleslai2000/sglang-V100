@@ -344,7 +344,17 @@ if _ARM and _OUT and _TARGETS:
                     if not 1 <= decode_step < int(plans[rid][0]["after_output_tokens"]):
                         continue
                     phase = "decode"
+                    selected_step = os.environ.get(
+                        "E067_FORMAL_STATE_TRACE_DECODE_STEP"
+                    )
                 if prefix_len > target_prefix:
+                    continue
+                selected_step = os.environ.get(
+                    "E067_FORMAL_STATE_TRACE_DECODE_STEP"
+                )
+                if selected_step and (
+                    phase != "decode" or decode_step != int(selected_step)
+                ):
                     continue
                 suffix = "prefill" if phase == "prefill" else f"decode-{decode_step:03d}"
                 output_path = Path(_FORMAL_STATE_DIR) / f"{rid}-{suffix}.pt"

@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import concurrent.futures
 import json
 import os
 import statistics
 import subprocess
+import time
 import uuid
 from pathlib import Path
 
@@ -74,10 +76,21 @@ def _run_smoke_jobs(client, *, run_id, condition, jobs):
         wave_jobs = jobs[start : start + 8]
         if start:
             wave_jobs = list(reversed(wave_jobs))
-        wave = p02._run_jobs(
-            client, run_id=run_id, condition=condition, jobs=wave_jobs
-        )
-        results.extend(wave["results"])
+        def one(index, job):
+            time.sleep(index * 0.01)
+            return p02._request_payload(
+                client,
+                rid=job["rid"],
+                logical_id=job["logical_request_id"],
+                plan=job["plan"],
+                tokens=p02.TOKENS,
+                mode=condition,
+                sampling_seed=job["seed"],
+            )
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            futures = [pool.submit(one, index, job) for index, job in enumerate(wave_jobs)]
+            results.extend(future.result(timeout=900) for future in futures)
     starts = [row["started_monotonic"] for row in results]
     ends = [row["completed_monotonic"] for row in results]
     wall = max(ends) - min(starts)
@@ -109,6 +122,8 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
     observer_path = service_dir / "batch-forward.jsonl"
     observer_targets_path = service_dir / "batch-forward-targets.txt"
     raw_logits_path = service_dir / "raw-logits.pt"
+    formal_state_dir = service_dir / "formal-state"
+    formal_state_boundaries_path = service_dir / "formal-state-boundaries.json"
     env = dict(os.environ)
     env.update(p05.TL_ENV)
     env.update(
@@ -192,12 +207,23 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
         observer_targets_path.write_text(
             "".join(job["rid"] + "\n" for job in smoke_jobs)
         )
+        formal_state_boundaries_path.write_text(
+            json.dumps({job["rid"]: job["plan"] for job in smoke_jobs}, indent=2)
+            + "\n"
+        )
         env.update(
             {
                 "E067_BATCH_FORWARD_ARM_FILE": str(observer_arm_path),
                 "E067_BATCH_FORWARD_CAPTURE_FILE": str(observer_path),
                 "E067_BATCH_FORWARD_TARGET_RIDS_FILE": str(observer_targets_path),
                 "E067_BATCH_FORWARD_RAW_LOGITS_FILE": str(raw_logits_path),
+                "E067_BATCH_FORMAL_STATE_TRACE_DIR": str(formal_state_dir),
+                "E067_FORMAL_STATE_TRACE_BOUNDARIES_FILE": str(
+                    formal_state_boundaries_path
+                ),
+                "E067_FORMAL_STATE_TRACE_DECODE_STEP": "3",
+                "E067_CAPTURE_KV_LAYER_IDS": "2,4,6,8,10,12,14,16,18,20,22",
+                "E067_CAPTURE_KV_SWA_LAYER_IDS": "4,8,12,16,20",
             }
         )
 
@@ -437,6 +463,11 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                             "second replay did not change temporary row order, positions, "
                             "and physical KV mapping"
                         )
+                state_files = list(formal_state_dir.glob("*-decode-003.pt"))
+                if len(state_files) != 16:
+                    raise RuntimeError(
+                        f"{label} smoke captured {len(state_files)}/16 pre-transaction states"
+                    )
                 final_events = {}
                 for row in measured_tx:
                     if row.get("snapshot_stage") == "after_cleanup":
@@ -680,6 +711,49 @@ def main():
                     "comparable_score_differences": score_diffs,
                 }
             )
+        state_comparisons = []
+        for logical_id in sorted(by_logical["P0"]):
+            p0_result = by_logical["P0"][logical_id]
+            p1_result = by_logical["P1"][logical_id]
+            p0_state_path = (
+                p0_service_dir
+                / "formal-state"
+                / f"{p0_result['rid']}-decode-003.pt"
+            )
+            p1_state_path = (
+                root
+                / "group-0/service-P1/formal-state"
+                / f"{p1_result['rid']}-decode-003.pt"
+            )
+            p0_meta = json.loads(p0_state_path.with_suffix(".pt.json").read_text())
+            p1_meta = json.loads(p1_state_path.with_suffix(".pt.json").read_text())
+            p0_state = torch.load(p0_state_path, map_location="cpu", weights_only=True)
+            p1_state = torch.load(p1_state_path, map_location="cpu", weights_only=True)
+            if p0_state.keys() != p1_state.keys():
+                raise RuntimeError(f"pre-transaction state keys differ for {logical_id}")
+            tensor_diffs = {
+                name: float((p0_state[name].float() - p1_state[name].float()).abs().max())
+                for name in p0_state
+            }
+            state_comparisons.append(
+                {
+                    "logical_request_id": logical_id,
+                    "same_formal_history": (
+                        p0_meta["request_history_token_ids"]
+                        == p1_meta["request_history_token_ids"]
+                    ),
+                    "same_prefix_length": p0_meta["prefix_len"] == p1_meta["prefix_len"],
+                    "same_state_shapes": p0_meta["state_shapes"] == p1_meta["state_shapes"],
+                    "physical_prefix_mapping_equal": (
+                        p0_meta["prefix_cache_indices"]
+                        == p1_meta["prefix_cache_indices"]
+                    ),
+                    "max_abs_difference_by_tensor": tensor_diffs,
+                    "all_state_tensors_bitwise_equal": all(value == 0 for value in tensor_diffs.values()),
+                }
+            )
+        if not all(row["same_formal_history"] and row["same_prefix_length"] for row in state_comparisons):
+            raise RuntimeError("P0/P1 formal pre-transaction histories or positions differ")
         smoke_report = {
             "experiment_id": experiment_id,
             "source_commit": manifest["source_commit"],
@@ -690,6 +764,7 @@ def main():
             "raw_logits_argmax_equal": raw_argmax_equal,
             "forward_layouts": forward_layouts,
             "per_request": comparisons,
+            "pre_transaction_state_comparisons": state_comparisons,
             "bcg_stats": outputs["P1"]["p06_prefill_bcg_stats_delta"],
             "prefill_cuda_graph_config_equal": (
                 outputs["P0"]["server_args"].get("cuda_graph_config", {}).get("prefill")
