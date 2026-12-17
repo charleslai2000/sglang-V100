@@ -51,6 +51,7 @@ _HOLD_ENV = "SGLANG_E066_HOLD_PENDING_MS"
 _STAGE_TIMING_ENV = "SGLANG_E067_STAGE_TIMING_FILE"
 _RESUME_AGGREGATE_ENV = "SGLANG_E067_RESUME_AGGREGATE_FILE"
 _RESUME_AGGREGATE_ARM_ENV = "SGLANG_E067_RESUME_AGGREGATE_ARM_FILE"
+_BATCHED_PROBE_RESUME_ENV = "SGLANG_E067_BATCHED_PROBE_RESUME"
 _REPLAY_TRANSIENT_SAMPLER_ENV = "SGLANG_E067_REPLAY_TRANSIENT_SAMPLER_HISTORY"
 _REPLAY_TOKEN_PENALTY_ENV = "SGLANG_E067_REPLAY_TOKEN_PENALTY_HISTORY"
 _CUDA_PROFILE_HISTORY_ENV = "SGLANG_E067_CUDA_PROFILE_MIN_HISTORY"
@@ -190,13 +191,13 @@ class SchedulerMicroExtendExecutor:
             atexit.register(self._flush_resume_profile)
 
     def _resume_profile_enabled(self):
-        if self._resume_profile is None:
+        if getattr(self, "_resume_profile", None) is None:
             return False
-        if not self._resume_profile_active and self._resume_profile_arm_path:
-            self._resume_profile_active = os.path.exists(
-                self._resume_profile_arm_path
-            )
-        return self._resume_profile_active
+        if not getattr(self, "_resume_profile_active", False):
+            arm_path = getattr(self, "_resume_profile_arm_path", None)
+            if arm_path:
+                self._resume_profile_active = os.path.exists(arm_path)
+        return getattr(self, "_resume_profile_active", False)
 
     def resume_profile_snapshot(self):
         if not self._resume_profile_enabled():
@@ -215,7 +216,9 @@ class SchedulerMicroExtendExecutor:
             },
         }
 
-    def _record_resume_profile(self, forward_id, req, operation_id, values):
+    def _record_resume_profile(
+        self, forward_id, req, operation_id, values, attributes=None
+    ):
         profile = self._resume_profile
         if not self._resume_profile_enabled():
             return
@@ -225,6 +228,8 @@ class SchedulerMicroExtendExecutor:
             str(operation_id),
             {"rid": req.rid, "operation_id": operation_id, "stages_ms": {}},
         )
+        if attributes:
+            member.update(attributes)
         for name, elapsed_ns in values.items():
             scale = 1 if name.endswith("_count") else 1e6
             member["stages_ms"][name] = member["stages_ms"].get(name, 0.0) + (
@@ -689,9 +694,29 @@ class SchedulerMicroExtendExecutor:
 
     def resolve_pending(self) -> None:
         """Decide every pending transaction after AbortReq intake."""
+        resume_group = []
+        resume_group_forward_id = None
+
+        def flush_resume_group():
+            nonlocal resume_group, resume_group_forward_id
+            if resume_group:
+                self._resume_probe_group(resume_group)
+            resume_group = []
+            resume_group_forward_id = None
+
         for transaction in list(self.pending.values()):
             req = transaction.req
             runtime = req.cognitive_runtime
+            fallback_reason = self._batch_probe_resume_fallback_reason(transaction)
+            batch_resume_eligible = fallback_reason is None
+            forward_id = getattr(transaction, "operation", {}).get(
+                "_execution_batch_id"
+            )
+            if resume_group and (
+                not batch_resume_eligible
+                or forward_id != resume_group_forward_id
+            ):
+                flush_resume_group()
             resolve_entered_ns = time.monotonic_ns() if self._resume_profile_enabled() else 0
             if resolve_entered_ns and transaction.resume_published_ns:
                 self._record_resume_profile(
@@ -719,16 +744,43 @@ class SchedulerMicroExtendExecutor:
                     continue
                 if time.monotonic() < transaction.decision_not_before:
                     continue
-                self._decide(transaction)
-                if resolve_entered_ns:
+                deferred_resume = (
+                    self._decide(transaction, defer_resume=True)
+                    if batch_resume_eligible
+                    else self._decide(transaction)
+                )
+                if deferred_resume is not None:
+                    if not resume_group:
+                        resume_group_forward_id = forward_id
+                    resume_group.append(deferred_resume)
+                    if resolve_entered_ns:
+                        self._record_resume_profile(
+                            forward_id,
+                            req,
+                            transaction.step.operation_id,
+                            {
+                                "resolve_entry_to_decision_before_group_resume": (
+                                    time.monotonic_ns() - resolve_entered_ns
+                                )
+                            },
+                            attributes={
+                                "resume_route": "batched_probe",
+                                "resume_batch_size": None,
+                            },
+                        )
+                elif resolve_entered_ns:
                     self._record_resume_profile(
-                        transaction.operation.get("_execution_batch_id"),
+                        forward_id,
                         req,
                         transaction.step.operation_id,
                         {
                             "resolve_entry_to_decision_and_resume_complete": (
                                 time.monotonic_ns() - resolve_entered_ns
                             )
+                        },
+                        attributes={
+                            "resume_route": "per_request",
+                            "resume_fallback_reason": fallback_reason,
                         },
                     )
             except BaseException as exc:
@@ -747,11 +799,43 @@ class SchedulerMicroExtendExecutor:
                 except BaseException as abort_error:
                     _raise_if_fatal_resource_error(abort_error)
                     logger.exception("Cognitive abort failed")
+        flush_resume_group()
         # A resolved transaction may have returned T while compatible Ready
         # work was queued. Give already-eligible work its synchronous scheduler
         # turn before get_next_batch_to_run can launch another Decode. The
         # caller ingests AbortReqs before entering this method.
         self._dispatch_ready(source_batch=None)
+
+    @staticmethod
+    def _can_batch_probe_resume(transaction) -> bool:
+        return SchedulerMicroExtendExecutor._batch_probe_resume_fallback_reason(
+            transaction
+        ) is None
+
+    @staticmethod
+    def _batch_probe_resume_fallback_reason(transaction) -> Optional[str]:
+        if os.environ.get(_BATCHED_PROBE_RESUME_ENV) != "1":
+            return "feature_disabled"
+        operation = getattr(transaction, "operation", {})
+        req = transaction.req
+        params = req.sampling_params
+        checks = (
+            (operation.get("mode") == MicroExtendMode.TRANSIENT_PROBE.value, "non_probe"),
+            (operation.get("_execution_batch_id") is not None, "missing_forward_id"),
+            (transaction.forward_batch is not None, "missing_forward_batch"),
+            (not req.return_logprob, "return_logprob"),
+            (not req.logprob.top_logprobs_num, "top_logprobs"),
+            (req.grammar is None, "grammar"),
+            (req.custom_logit_processor is None, "custom_logit_processor"),
+            (not req.return_sampling_mask, "sampling_mask"),
+            (req.multimodal_inputs is None, "multimodal"),
+            (getattr(params, "frequency_penalty", 0.0) == 0.0, "frequency_penalty"),
+            (getattr(params, "presence_penalty", 0.0) == 0.0, "presence_penalty"),
+            (getattr(params, "min_new_tokens", 0) == 0, "min_new_tokens"),
+            (getattr(params, "no_repeat_ngram_size", 0) == 0, "no_repeat_ngram"),
+            (getattr(params, "logit_bias", None) is None, "logit_bias"),
+        )
+        return next((reason for valid, reason in checks if not valid), None)
 
     # -- step execution --
 
@@ -2140,7 +2224,12 @@ class SchedulerMicroExtendExecutor:
 
     # -- decisions --
 
-    def _decide(self, transaction: PendingCognitiveTransaction) -> None:
+    def _decide(
+        self,
+        transaction: PendingCognitiveTransaction,
+        *,
+        defer_resume: bool = False,
+    ):
         req = transaction.req
         runtime = req.cognitive_runtime
         step = transaction.step
@@ -2269,6 +2358,13 @@ class SchedulerMicroExtendExecutor:
         if step.failure_point == "decode_resume":
             raise RuntimeError("injected failure at decode_resume")
         runtime.phase = CognitiveReqPhase.DECODE
+        if defer_resume:
+            return {
+                "transaction": transaction,
+                "req": req,
+                "pending_token": pending_token,
+                "expected_repetition_state": expected_repetition_state,
+            }
         self._resume(
             req,
             expected_repetition_state=expected_repetition_state,
@@ -2279,6 +2375,7 @@ class SchedulerMicroExtendExecutor:
             # Append Commit does not pass through _discard, the other terminal
             # path that publishes the same-instant resource high-water record.
             self._write_resource_peak()
+        return None
 
     def _promote(self, req, transaction, candidate, span) -> None:
         transaction.reservation.commit(req=req, span=span)
@@ -2556,10 +2653,266 @@ class SchedulerMicroExtendExecutor:
                     "resume_batch_build_total": build_done_ns - build_started_ns,
                     "resume_move_to_running_reqs": move_done_ns - move_started_ns,
                     "resume_merge_or_adopt": merge_done_ns - move_done_ns,
-                    "resume_merge_batch_calls_count": merge_calls * 1_000_000,
+                    "resume_merge_batch_calls_count": merge_calls,
                     "resume_complete_from_build_entry": merge_done_ns - build_started_ns,
                 },
+                attributes={"resume_route": "per_request", "resume_batch_size": 1},
             )
+
+    def _resume_probe_fallback(self, items, reason):
+        for item in items:
+            transaction = item["transaction"]
+            req = item["req"]
+            runtime = req.cognitive_runtime
+            cancel_event = getattr(runtime, "cancel_requested", None)
+            cancelled = cancel_event is not None and cancel_event.is_set()
+            if req.finished():
+                continue
+            if cancelled or not req.kv.holds_kv:
+                self._abort(
+                    req,
+                    runtime.cancel_reason
+                    or "request cancelled before Probe Resume publication",
+                )
+                continue
+            try:
+                self._resume(
+                    req,
+                    expected_repetition_state=item["expected_repetition_state"],
+                    pending_token=item["pending_token"],
+                    profile_transaction=transaction,
+                )
+                self._record_resume_profile(
+                    transaction.operation.get("_execution_batch_id"),
+                    req,
+                    transaction.step.operation_id,
+                    {"resume_batch_fallback_count": 1},
+                    attributes={
+                        "resume_route": "per_request_fallback",
+                        "resume_batch_size": len(items),
+                        "resume_fallback_reason": reason,
+                    },
+                )
+            except BaseException as exc:
+                _raise_if_fatal_resource_error(exc)
+                self._abort(
+                    req,
+                    "Probe Resume failed after decision: "
+                    f"{type(exc).__name__}: {exc}",
+                )
+
+    def _resume_probe_group(self, items):
+        """Restore one compatible transient-Probe Forward as one Decode batch."""
+        from sglang.srt.managers.overlap_utils import RelayPayload
+        from sglang.srt.managers.schedule_batch import ScheduleBatch
+        from sglang.srt.sampling.sampling_batch_info import SamplingBatchInfo
+
+        if not items:
+            return
+        first = items[0]["transaction"]
+        forward_id = first.operation.get("_execution_batch_id")
+        live_items = []
+        for item in items:
+            req = item["req"]
+            runtime = req.cognitive_runtime
+            cancel_event = getattr(runtime, "cancel_requested", None)
+            cancelled = cancel_event is not None and cancel_event.is_set()
+            if req.finished():
+                continue
+            if cancelled or not req.kv.holds_kv:
+                self._abort(
+                    req,
+                    runtime.cancel_reason
+                    or "request cancelled before Probe Resume construction",
+                )
+                continue
+            live_items.append(item)
+        items = live_items
+        if not items:
+            return
+        reqs = [item["req"] for item in items]
+        operation_ids = [item["transaction"].step.operation_id for item in items]
+        if any(
+            item["transaction"].operation.get("_execution_batch_id") != forward_id
+            or item["transaction"].operation.get("mode")
+            != MicroExtendMode.TRANSIENT_PROBE.value
+            for item in items
+        ):
+            raise RuntimeError("incompatible member entered batched Probe Resume")
+
+        scheduler = self.scheduler
+        profile_on = self._resume_profile_enabled()
+        build_started_ns = time.monotonic_ns() if profile_on else 0
+        batch = None
+        resume_published = False
+        try:
+            init_started_ns = time.monotonic_ns() if profile_on else 0
+            batch = ScheduleBatch.init_new(
+                reqs=reqs,
+                req_to_token_pool=scheduler.req_to_token_pool,
+                token_to_kv_pool_allocator=scheduler.token_to_kv_pool_allocator,
+                tree_cache=scheduler.tree_cache,
+                model_config=scheduler.model_config,
+                enable_overlap=scheduler.enable_overlap,
+                spec_algorithm=scheduler.spec_algorithm,
+            )
+            init_done_ns = time.monotonic_ns() if profile_on else 0
+            batch.forward_mode = ForwardMode.DECODE
+            device = scheduler.device
+            req_pool_indices_cpu = [int(req.kv.req_pool_idx) for req in reqs]
+            seq_lens_cpu = [int(req.kv.kv_committed_len) for req in reqs]
+            batch.req_pool_indices = torch.tensor(
+                req_pool_indices_cpu, dtype=torch.int64, device=device
+            )
+            batch.req_pool_indices_cpu = torch.tensor(
+                req_pool_indices_cpu, dtype=torch.int64
+            )
+            batch.seq_lens = torch.tensor(seq_lens_cpu, dtype=torch.int64, device=device)
+            batch.seq_lens_cpu = torch.tensor(seq_lens_cpu, dtype=torch.int64)
+            batch.orig_seq_lens = torch.tensor(
+                seq_lens_cpu, dtype=torch.int32, device=device
+            )
+            batch.seq_lens_sum = sum(seq_lens_cpu)
+            batch.input_ids = None
+            metadata_done_ns = time.monotonic_ns() if profile_on else 0
+
+            sampling_started_ns = metadata_done_ns
+            batch.sampling_info = SamplingBatchInfo.from_schedule_batch(
+                batch, scheduler.model_config.vocab_size
+            )
+            sampling_done_ns = time.monotonic_ns() if profile_on else 0
+            orchestrator = batch.sampling_info.penalizer_orchestrator
+            penalty_started_ns = sampling_done_ns
+            self._restore_batched_repetition_history(
+                orchestrator,
+                reqs,
+                [item["expected_repetition_state"] for item in items],
+                device=device,
+            )
+            penalty_done_ns = time.monotonic_ns() if profile_on else 0
+
+            # Every request in this fast path is text-only. Match the native
+            # per-request merge convention when extending an existing batch.
+            running_batch = scheduler.running_batch
+            merge_existing = not running_batch.is_empty()
+            if merge_existing:
+                batch.multimodal_inputs = [req.multimodal_inputs for req in reqs]
+
+            # All metadata and penalty checks are complete before staging the
+            # pending tokens, moving ownership, or mutating running_batch.
+            cancellation_arrived = any(
+                item["req"].finished()
+                or not item["req"].kv.holds_kv
+                or item["req"].cognitive_runtime.cancel_requested.is_set()
+                for item in items
+            )
+            if cancellation_arrived:
+                self._release_sampling_state(batch)
+                self._resume_probe_fallback(
+                    items, "cancelled_or_retired_before_batch_publication"
+                )
+                return
+            stash_started_ns = time.monotonic_ns() if profile_on else 0
+            pending_tokens = [int(item["pending_token"]) for item in items]
+            # FutureMap can write some row values before reporting an error;
+            # after entering the native stash call, individual fallback would
+            # risk publishing a duplicate token.
+            resume_published = True
+            scheduler.future_map.stash(
+                batch.req_pool_indices,
+                RelayPayload(
+                    bonus_tokens=torch.tensor(
+                        pending_tokens, dtype=torch.int64, device=device
+                    )
+                ),
+            )
+            stash_done_ns = time.monotonic_ns() if profile_on else 0
+
+            merge_started_ns = time.monotonic_ns() if profile_on else 0
+            if merge_existing:
+                running_batch.merge_batch(batch)
+                merge_calls = 1
+            else:
+                scheduler.running_batch = batch
+                merge_calls = 0
+            merge_done_ns = time.monotonic_ns() if profile_on else 0
+            move_started_ns = time.monotonic_ns() if profile_on else 0
+            move(reqs, scheduler.running_reqs)
+            move_done_ns = time.monotonic_ns() if profile_on else 0
+            build_done_ns = move_done_ns
+        except BaseException as exc:
+            # A build/qualification failure occurs before request publication.
+            # Release any just-created sampler state, then resume each already
+            # decided Probe through the established native path.
+            if resume_published:
+                for req in reqs:
+                    self._abort(
+                        req,
+                        "Batched Probe Resume failed after publication: "
+                        f"{type(exc).__name__}: {exc}",
+                    )
+                raise
+            if batch is not None:
+                self._release_sampling_state(batch)
+            for item in items:
+                try:
+                    self._resume(
+                        item["req"],
+                        expected_repetition_state=item["expected_repetition_state"],
+                        pending_token=item["pending_token"],
+                        profile_transaction=item["transaction"],
+                    )
+                    self._record_resume_profile(
+                        forward_id,
+                        item["req"],
+                        item["transaction"].step.operation_id,
+                        {"resume_batch_fallback_count": 1},
+                        attributes={
+                            "resume_route": "per_request_fallback",
+                            "resume_batch_size": len(items),
+                        },
+                    )
+                except BaseException as exc:
+                    _raise_if_fatal_resource_error(exc)
+                    self._abort(
+                        item["req"],
+                        "Probe Resume failed after decision: "
+                        f"{type(exc).__name__}: {exc}",
+                    )
+            return
+
+        if profile_on:
+            for index, item in enumerate(items):
+                req = item["req"]
+                operation_id = item["transaction"].step.operation_id
+                timings = {
+                    "resume_restored_members_count": 1,
+                }
+                if index == 0:
+                    timings["resume_merge_batch_calls_count"] = merge_calls
+                if index == len(items) - 1:
+                    timings.update(
+                        {
+                            "resume_batch_schedule_batch_init": init_done_ns - init_started_ns,
+                            "resume_batch_tensor_and_metadata_build": metadata_done_ns - init_done_ns,
+                            "resume_batch_sampling_info_build": sampling_done_ns - sampling_started_ns,
+                            "resume_batch_penalty_history_restore": penalty_done_ns - penalty_started_ns,
+                            "resume_batch_future_map_stash": stash_done_ns - stash_started_ns,
+                            "resume_batch_move_to_running_reqs": move_done_ns - move_started_ns,
+                            "resume_batch_merge_or_adopt": merge_done_ns - merge_started_ns,
+                            "resume_batch_total_to_last_member": build_done_ns - build_started_ns,
+                        }
+                    )
+                self._record_resume_profile(
+                    forward_id,
+                    req,
+                    operation_id,
+                    timings,
+                    attributes={
+                        "resume_route": "batched_probe",
+                        "resume_batch_size": len(items),
+                    },
+                )
 
     def _build_resume_batch(
         self,
@@ -2737,6 +3090,68 @@ class SchedulerMicroExtendExecutor:
                     )
         if repetition_prepared:
             repetition._micro_extend_history_tokens = history
+
+    @staticmethod
+    def _restore_batched_repetition_history(
+        orchestrator, reqs, expected_states, *, device
+    ) -> None:
+        """Rebuild per-row output-only repetition history with one scatter."""
+        prepared_penalizers = {
+            penalizer_type
+            for penalizer_type, penalizer in orchestrator.penalizers.items()
+            if penalizer.is_prepared()
+        }
+        repetition = next(
+            (
+                penalizer
+                for penalizer_type, penalizer in orchestrator.penalizers.items()
+                if penalizer_type.__name__ == "BatchedRepetitionPenalizer"
+            ),
+            None,
+        )
+        if any(
+            penalizer_type.__name__ != "BatchedRepetitionPenalizer"
+            for penalizer_type in prepared_penalizers
+        ):
+            raise RuntimeError(
+                "batched Probe Resume prepared a non-repetition penalizer"
+            )
+        if repetition is None or not repetition.is_prepared():
+            if any(state is not None for state in expected_states):
+                raise RuntimeError("repetition state disappeared during batched Resume")
+            return
+        if (
+            repetition.cumulated_repetition_penalties.dtype != torch.float32
+            or repetition.repetition_penalties.dtype != torch.float32
+            or repetition.repetition_penalties.shape[0] != len(reqs)
+        ):
+            raise RuntimeError("unexpected repetition-penalty tensor layout")
+        rows, token_ids = [], []
+        for row_index, req in enumerate(reqs):
+            for token_id in sorted({int(token) for token in req.output_ids[:-1]}):
+                if token_id < 0 or token_id >= orchestrator.vocab_size:
+                    raise RuntimeError(
+                        f"formal history token {token_id} is outside vocabulary"
+                    )
+                rows.append(row_index)
+                token_ids.append(token_id)
+        if rows:
+            row_indices = torch.tensor(rows, dtype=torch.int64, device=device)
+            token_indices = torch.tensor(token_ids, dtype=torch.int64, device=device)
+            repetition.cumulated_repetition_penalties[
+                row_indices, token_indices
+            ] = repetition.repetition_penalties[row_indices, 0]
+        if any(state is None for state in expected_states):
+            raise RuntimeError("repetition state was not captured for a prepared row")
+        expected_state = torch.stack(
+            [state.reshape(-1) for state in expected_states], dim=0
+        )
+        if not torch.equal(
+            repetition.cumulated_repetition_penalties, expected_state
+        ):
+            raise RuntimeError(
+                "batched repetition state differs from per-request paused state"
+            )
 
     @classmethod
     def _assert_repetition_state(cls, sampling_info, token_ids, penalty) -> None:

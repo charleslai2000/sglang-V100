@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+import math
 import threading
 from unittest.mock import patch
 
@@ -265,6 +266,215 @@ def test_resolve_pending_dispatches_due_ready_before_next_decode():
     with patch("sglang.srt.runtime_context.get_schedule", return_value=schedule):
         executor.resolve_pending()
     assert [len(group) for group, _ in executor.dispatched] == [1]
+
+
+def test_resolve_pending_batches_only_contiguous_same_forward_resumes():
+    executor, _ = _executor([])
+    transactions = []
+    for index, forward_id in enumerate(("fwd-a", "fwd-a", "fwd-b", "fwd-a")):
+        req, step = _request(f"rid-{index}", f"op-{index}")
+        req.sampling_params = SimpleNamespace(repetition_penalty=1.1)
+        req.finished = lambda: False
+        transaction = SimpleNamespace(
+            req=req,
+            step=step,
+            operation={
+                "_execution_batch_id": forward_id,
+                "mode": "transient_probe",
+            },
+            decision_not_before=0.0,
+        )
+        transactions.append(transaction)
+    executor.pending = {str(index): item for index, item in enumerate(transactions)}
+    executor.ready = {}
+    executor._resume_profile = None
+    executor._batch_probe_resume_fallback_reason = lambda _transaction: None
+    executor._decide = lambda transaction, *, defer_resume: {
+        "transaction": transaction,
+        "req": transaction.req,
+        "pending_token": 5,
+        "expected_repetition_state": None,
+    }
+    resume_groups = []
+    executor._resume_probe_group = lambda items: resume_groups.append(
+        [item["transaction"].step.operation_id for item in items]
+    )
+    executor._dispatch_ready = lambda source_batch: None
+
+    executor.resolve_pending()
+
+    assert resume_groups == [["op-0", "op-1"], ["op-2"], ["op-3"]]
+
+
+def test_batched_repetition_restore_matches_per_token_reference_with_duplicates():
+    import torch
+    from sglang.srt.sampling.penaltylib.repetition_penalty import (
+        BatchedRepetitionPenalizer,
+    )
+
+    penalizer = object.__new__(BatchedRepetitionPenalizer)
+    penalizer._is_prepared = True
+    penalizer.repetition_penalties = torch.tensor([[1.1], [1.25]], dtype=torch.float32)
+    penalizer.cumulated_repetition_penalties = torch.ones((2, 32), dtype=torch.float32)
+    orchestrator = SimpleNamespace(
+        vocab_size=32,
+        penalizers={BatchedRepetitionPenalizer: penalizer},
+    )
+    reqs = [
+        SimpleNamespace(output_ids=[4, 9, 4, 5]),
+        SimpleNamespace(output_ids=[7, 7, 11]),
+    ]
+    expected = torch.ones((2, 32), dtype=torch.float32)
+    for row, req in enumerate(reqs):
+        for token_id in req.output_ids[:-1]:
+            expected[row, token_id] = penalizer.repetition_penalties[row, 0]
+    expected_rows = [expected[0].clone(), expected[1].clone()]
+
+    SchedulerMicroExtendExecutor._restore_batched_repetition_history(
+        orchestrator, reqs, expected_rows, device="cpu"
+    )
+
+    assert torch.equal(penalizer.cumulated_repetition_penalties, expected)
+    assert math.isclose(
+        penalizer.cumulated_repetition_penalties[0, 4].item(), 1.1, abs_tol=1e-7
+    )
+    assert math.isclose(
+        penalizer.cumulated_repetition_penalties[1, 7].item(), 1.25, abs_tol=1e-7
+    )
+
+
+def test_batched_repetition_restore_rejects_other_prepared_penalizers():
+    import pytest
+    import torch
+    from sglang.srt.sampling.penaltylib.repetition_penalty import (
+        BatchedRepetitionPenalizer,
+    )
+
+    class BatchedPresencePenalizer:
+        def is_prepared(self):
+            return True
+
+    penalizer = object.__new__(BatchedRepetitionPenalizer)
+    penalizer._is_prepared = True
+    penalizer.repetition_penalties = torch.ones((1, 1), dtype=torch.float32)
+    penalizer.cumulated_repetition_penalties = torch.ones((1, 16), dtype=torch.float32)
+    orchestrator = SimpleNamespace(
+        vocab_size=16,
+        penalizers={
+            BatchedRepetitionPenalizer: penalizer,
+            BatchedPresencePenalizer: BatchedPresencePenalizer(),
+        },
+    )
+    with pytest.raises(RuntimeError, match="non-repetition penalizer"):
+        SchedulerMicroExtendExecutor._restore_batched_repetition_history(
+            orchestrator,
+            [SimpleNamespace(output_ids=[1, 2])],
+            [torch.ones((16,), dtype=torch.float32)],
+            device="cpu",
+        )
+
+
+def test_batched_probe_resume_stashes_rows_and_merges_once(monkeypatch):
+    from sglang.srt.managers import micro_extend_scheduler as module
+    from sglang.srt.managers.schedule_batch import ScheduleBatch
+    from sglang.srt.sampling.sampling_batch_info import SamplingBatchInfo
+
+    class Batch:
+        def __init__(self, reqs):
+            self.reqs = reqs
+            self.sampling_info = None
+            self.multimodal_inputs = None
+
+    class RunningBatch:
+        def __init__(self):
+            self.reqs = [SimpleNamespace(rid="already-running")]
+            self.merge_calls = 0
+
+        def is_empty(self):
+            return not self.reqs
+
+        def merge_batch(self, other):
+            self.merge_calls += 1
+            self.reqs.extend(other.reqs)
+
+    reqs = []
+    items = []
+    for index in range(2):
+        req, step = _request(f"batch-rid-{index}", f"batch-op-{index}")
+        req.kv.req_pool_idx = 9 + index * 3
+        req.kv.kv_committed_len = 12 + index
+        req.kv.holds_kv = True
+        req.multimodal_inputs = None
+        req.finished = lambda: False
+        req.cognitive_runtime.cancel_requested.clear()
+        reqs.append(req)
+        tx = SimpleNamespace(
+            req=req,
+            step=step,
+            operation={
+                "_execution_batch_id": "batch-forward",
+                "mode": "transient_probe",
+            },
+            forward_batch=object(),
+        )
+        items.append(
+            {
+                "transaction": tx,
+                "req": req,
+                "pending_token": 40 + index,
+                "expected_repetition_state": None,
+            }
+        )
+
+    monkeypatch.setattr(
+        ScheduleBatch,
+        "init_new",
+        classmethod(lambda cls, **kwargs: Batch(kwargs["reqs"])),
+    )
+    monkeypatch.setattr(
+        SamplingBatchInfo,
+        "from_schedule_batch",
+        staticmethod(
+            lambda batch, _vocab: SimpleNamespace(
+                penalizer_orchestrator=SimpleNamespace(penalizers={}, vocab_size=64)
+            )
+        ),
+    )
+    moved = []
+    monkeypatch.setattr(module, "move", lambda items, _dst: moved.extend(items))
+
+    stashed = []
+
+    class FutureMap:
+        def stash(self, indices, payload):
+            stashed.append((indices.clone(), payload.bonus_tokens.clone()))
+
+    running_batch = RunningBatch()
+    scheduler = SimpleNamespace(
+        req_to_token_pool=object(),
+        token_to_kv_pool_allocator=object(),
+        tree_cache=object(),
+        model_config=SimpleNamespace(vocab_size=64),
+        enable_overlap=False,
+        spec_algorithm=object(),
+        device="cpu",
+        running_batch=running_batch,
+        running_reqs=[],
+        future_map=FutureMap(),
+    )
+    executor = object.__new__(SchedulerMicroExtendExecutor)
+    executor.scheduler = scheduler
+    executor._resume_profile = None
+
+    executor._resume_probe_group(items)
+
+    assert running_batch.merge_calls == 1
+    assert [req.rid for req in running_batch.reqs[1:]] == [req.rid for req in reqs]
+    assert moved == reqs
+    assert len(stashed) == 1
+    indices, tokens = stashed[0]
+    assert indices.tolist() == [9, 12]
+    assert tokens.tolist() == [40, 41]
 
 
 def test_dynamic_queue_dispatches_partial_group_when_decode_is_blocked():
