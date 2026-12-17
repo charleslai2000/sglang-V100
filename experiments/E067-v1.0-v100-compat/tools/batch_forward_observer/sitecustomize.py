@@ -33,6 +33,17 @@ if _ARM and _OUT and _TARGETS:
     _decode_captured = set()
     _original_init = ModelRunner.__init__
 
+    def _as_plain(value):
+        if value is None:
+            return None
+        if hasattr(value, "detach"):
+            return value.detach().cpu().tolist()
+        if hasattr(value, "tolist"):
+            return value.tolist()
+        if isinstance(value, (tuple, list)):
+            return [_as_plain(item) for item in value]
+        return value
+
     def _pool_snapshot(runner, batch=None):
         pool = getattr(runner, "req_to_token_pool", None)
         if pool is None and batch is not None:
@@ -203,6 +214,18 @@ if _ARM and _OUT and _TARGETS:
                 ],
                 "extend_start_loc": starts,
                 "extend_seq_lens": lens,
+                "extend_seq_lens_cpu": _as_plain(
+                    getattr(forward_batch, "extend_seq_lens_cpu", None)
+                ),
+                "e067_transaction_marker": getattr(
+                    forward_batch, "_e067_micro_extend_transaction", None
+                ),
+                "e067_micro_extend_modes": _as_plain(
+                    getattr(forward_batch, "_e067_micro_extend_modes", None)
+                ),
+                "e067_micro_extend_span_lengths": _as_plain(
+                    getattr(forward_batch, "_e067_micro_extend_span_lengths", None)
+                ),
                 "input_token_ids": [int(x) for x in batch.input_ids.detach().cpu().tolist()],
                 "positions": [int(x) for x in forward_batch.positions.detach().cpu().tolist()],
                 "out_cache_loc": [int(x) for x in cache_locs],

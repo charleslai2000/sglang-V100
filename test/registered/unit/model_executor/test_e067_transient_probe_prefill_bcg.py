@@ -3,6 +3,8 @@
 import unittest
 from types import SimpleNamespace
 
+import torch
+
 from sglang.srt.model_executor.model_runner import (
     _e067_prefill_graph_token_pool_eligible,
     _e067_transient_probe_prefill_graph_eligible,
@@ -36,6 +38,11 @@ def _probe_batch(**overrides):
 class TestE067TransientProbePrefillGraphEligibility(unittest.TestCase):
     def test_only_full_b8_q_len_two_probe_transactions_qualify(self):
         self.assertTrue(_e067_transient_probe_prefill_graph_eligible(_probe_batch()))
+        self.assertTrue(
+            _e067_transient_probe_prefill_graph_eligible(
+                _probe_batch(extend_seq_lens_cpu=torch.tensor([2] * 8))
+            )
+        )
         cases = (
             {"_e067_micro_extend_transaction": False},
             {"_e067_micro_extend_modes": ("append",) * 8},

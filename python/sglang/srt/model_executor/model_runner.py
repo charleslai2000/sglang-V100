@@ -306,6 +306,9 @@ def _prefill_cuda_graph_allows_context_parallel(
 
 def _e067_transient_probe_prefill_graph_eligible(forward_batch: ForwardBatch) -> bool:
     """Restrict the opt-in E067 BCG route to a full B8 x q_len=2 Probe."""
+    extend_seq_lens = forward_batch.extend_seq_lens_cpu
+    if hasattr(extend_seq_lens, "tolist"):
+        extend_seq_lens = extend_seq_lens.tolist()
     return (
         getattr(forward_batch, "_e067_micro_extend_transaction", False) is True
         and getattr(forward_batch, "_e067_micro_extend_modes", ())
@@ -314,7 +317,7 @@ def _e067_transient_probe_prefill_graph_eligible(forward_batch: ForwardBatch) ->
         and forward_batch.batch_size == 8
         and len(forward_batch.input_ids) == 16
         and forward_batch.forward_mode.is_extend()
-        and forward_batch.extend_seq_lens_cpu == [2] * 8
+        and extend_seq_lens == [2] * 8
     )
 
 
@@ -2312,7 +2315,12 @@ class ModelRunner:
                     ret = self.prefill_cuda_graph_runner.execute(
                         forward_batch, **kwargs
                     )
-                if self._e067_prefill_bcg_stats is not None:
+                if (
+                    self._e067_prefill_bcg_stats is not None
+                    and getattr(
+                        forward_batch, "_e067_micro_extend_transaction", False
+                    )
+                ):
                     self._record_e067_prefill_bcg_forward(
                         forward_batch,
                         replay=True,
@@ -2381,7 +2389,13 @@ class ModelRunner:
             if backend is not None and hasattr(backend, "graph_segment_counts")
             else {}
         )
-        stats["replayed_graph_segments"] += sum(segment_counts.values())
+        if backend is not None and hasattr(runner := self.prefill_cuda_graph_runner, "_shape_key"):
+            padded_tokens = runner._pad_to_bucket(
+                len(forward_batch.input_ids), runner.capture_num_tokens
+            )
+            shape_key = runner._shape_key(padded_tokens, forward_batch)
+            key = f"{shape_key.size}/{shape_key.variant_label or 'default'}"
+            stats["replayed_graph_segments"] += segment_counts.get(key, 0)
 
     def get_e067_prefill_bcg_stats(self):
         """Snapshot opt-in BCG counters without synchronizing or writing files."""
