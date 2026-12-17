@@ -742,6 +742,9 @@ class Envs:
     SGLANG_TEST_MICRO_EXTEND_SAME_STEP = EnvBool(False)
     # Opt-in in-memory aggregate for E067 Decode CUDA graph coverage.
     SGLANG_E067_DECODE_GRAPH_STATS = EnvBool(False)
+    # Experimental E067-only route for full B8 x q_len=2 transient Probe
+    # forwards through the native Breakable Prefill CUDA graph.
+    SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG = EnvBool(False)
     # in seconds. Set if you observe high memory accumulation over a long serving period.
     SGLANG_EMPTY_CACHE_INTERVAL = EnvFloat(-1)
     SGLANG_SCHEDULER_MAX_RECV_PER_POLL = EnvInt(-1)

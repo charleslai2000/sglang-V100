@@ -60,6 +60,11 @@ def compute_attention_and_moe_layers(layer_model: Any) -> AttentionAndMoeLayers:
                 attn_layer = layer.linear_attn.attn
             else:
                 attn_layer = layer.linear_attn
+        # LFM3 ShortConv is an eager handler inside its native hybrid prefill
+        # graph. It occupies the same global decoder-layer slot as attention;
+        # its replay callback resolves live state from the current ForwardBatch.
+        elif hasattr(layer, "conv") and hasattr(layer.conv, "layer_idx"):
+            attn_layer = layer.conv
         # For InternVL model
         elif hasattr(layer, "attention"):
             if hasattr(layer.attention, "attn"):

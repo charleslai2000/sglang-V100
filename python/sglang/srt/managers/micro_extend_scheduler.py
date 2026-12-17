@@ -1186,6 +1186,12 @@ class SchedulerMicroExtendExecutor:
             forward_batch._e067_micro_extend_forward_id = prepared_rows[
                 0
             ].operation.get("_execution_batch_id")
+            forward_batch._e067_micro_extend_modes = tuple(
+                row.operation.get("mode") for row in prepared_rows
+            )
+            forward_batch._e067_micro_extend_span_lengths = tuple(
+                row.span.length for row in prepared_rows
+            )
             batch._e067_micro_extend_transaction = True
             batch._e067_micro_extend_forward_id = (
                 forward_batch._e067_micro_extend_forward_id

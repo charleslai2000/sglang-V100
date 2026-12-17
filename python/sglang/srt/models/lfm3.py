@@ -63,7 +63,12 @@ from sglang.srt.model_executor.forward_batch_info import ForwardBatch
 from sglang.srt.model_executor.forward_context import (
     get_attn_backend,
 )
+from sglang.srt.model_executor.runner_backend_utils.breakable_cuda_graph import (
+    eager_on_graph,
+    is_in_breakable_cuda_graph,
+)
 from sglang.srt.model_executor.runner_utils.capture_mode import get_is_capture_mode
+from sglang.srt.model_executor.runner_utils.forward_batch import get_forward_batch
 from sglang.srt.model_loader.weight_utils import (
     default_weight_loader,
     sharded_weight_loader,
@@ -86,6 +91,34 @@ if _use_cute_conv:
         gated_causal_conv1d_decode,
         gated_causal_conv1d_prefill,
     )
+
+
+@eager_on_graph(
+    True,
+    output_factory=lambda self, proj: proj.new_empty(
+        (proj.shape[0], self.hidden_size_per_partition)
+    ),
+)
+def _lfm3_breakable_conv_prefill(self, proj: torch.Tensor) -> torch.Tensor:
+    """Run the stateful Conv core with replay-time transaction metadata."""
+    forward_batch = get_forward_batch()
+    metadata = get_attn_backend().conv_state_metadata(self.layer_idx, forward_batch)
+    conv_state = metadata.layer_cache.conv[0]
+    mamba_indices = metadata.cache_indices
+    self._maybe_track_conv_prefill(proj, conv_state, metadata)
+    return self._conv_prefill(
+        proj,
+        conv_state,
+        mamba_indices,
+        metadata.query_start_loc,
+        seq_lens_cpu=forward_batch.extend_seq_lens_cpu,
+        max_seq_len=(
+            max(forward_batch.extend_seq_lens_cpu)
+            if forward_batch.extend_seq_lens_cpu
+            else None
+        ),
+    )
+
 
 # Layer types that run attention (consume KV cache + RoPE); the conv layer type does
 # neither. Used to flag attention layers and to count KV-cache layers.
@@ -440,6 +473,7 @@ class Lfm3ShortConv(nn.Module):
     ):
         super().__init__()
         self.layer_idx = layer_idx
+        self.layer_id = layer_idx
         self.linear_layer_idx = config.linear_layer_ids.index(layer_idx)
         self.conv_kernel = int(config.conv_L_cache)
         self.use_bias = bool(config.conv_bias)
@@ -651,13 +685,20 @@ class Lfm3ShortConv(nn.Module):
     ) -> torch.Tensor:
         if forward_batch.forward_mode.is_idle():
             return hidden_states
+        if (
+            is_in_breakable_cuda_graph()
+            and forward_batch.forward_mode.is_extend()
+        ):
+            proj, _ = self.in_proj(hidden_states)
+            conv_out = _lfm3_breakable_conv_prefill(self, proj)
+            output, _ = self.out_proj(conv_out)
+            return output
 
         metadata = get_attn_backend().conv_state_metadata(
             self.layer_idx, forward_batch
         )
         conv_state = metadata.layer_cache.conv[0]
         mamba_indices = metadata.cache_indices
-
         proj, _ = self.in_proj(hidden_states)
         # proj cols are [0:D)=B_gate, [D:2D)=C_gate, [2D:3D)=x (native in_proj order). The
         # gated conv reads these slices directly and fuses Bx=B*x and the C gate.
@@ -852,6 +893,8 @@ class Lfm3DecoderLayer(nn.Module):
 
 
 class Lfm3Model(nn.Module):
+    supports_hybrid_prefill_graph = True
+
     def __init__(
         self,
         config: Lfm3Config,

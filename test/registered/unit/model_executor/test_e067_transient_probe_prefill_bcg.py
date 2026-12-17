@@ -1,0 +1,94 @@
+"""CPU contracts for the opt-in E067 Breakable Prefill Graph route."""
+
+import unittest
+from types import SimpleNamespace
+
+from sglang.srt.model_executor.model_runner import (
+    _e067_transient_probe_prefill_graph_eligible,
+)
+from sglang.srt.model_executor.model_runner_components.cuda_graph_setup import (
+    has_hybrid_graph_handlers,
+    index_attention_layers_by_global_id,
+)
+from sglang.srt.model_executor.model_runner_components.layer_setup import (
+    compute_attention_and_moe_layers,
+)
+from sglang.test.ci.ci_register import register_cpu_ci
+
+register_cpu_ci(est_time=5, suite="base-a-test-cpu")
+
+
+def _probe_batch(**overrides):
+    values = {
+        "_e067_micro_extend_transaction": True,
+        "_e067_micro_extend_modes": ("transient_probe",) * 8,
+        "_e067_micro_extend_span_lengths": (2,) * 8,
+        "batch_size": 8,
+        "input_ids": list(range(16)),
+        "forward_mode": SimpleNamespace(is_extend=lambda: True),
+        "extend_seq_lens_cpu": [2] * 8,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+class TestE067TransientProbePrefillGraphEligibility(unittest.TestCase):
+    def test_only_full_b8_q_len_two_probe_transactions_qualify(self):
+        self.assertTrue(_e067_transient_probe_prefill_graph_eligible(_probe_batch()))
+        cases = (
+            {"_e067_micro_extend_transaction": False},
+            {"_e067_micro_extend_modes": ("append",) * 8},
+            {"_e067_micro_extend_modes": ("transient_probe",) * 7 + ("append",)},
+            {"_e067_micro_extend_span_lengths": (2,) * 7 + (1,)},
+            {"batch_size": 7},
+            {"input_ids": list(range(15))},
+            {"extend_seq_lens_cpu": [2] * 7 + [1]},
+            {"forward_mode": SimpleNamespace(is_extend=lambda: False)},
+        )
+        for overrides in cases:
+            with self.subTest(overrides=overrides):
+                self.assertFalse(
+                    _e067_transient_probe_prefill_graph_eligible(
+                        _probe_batch(**overrides)
+                    )
+                )
+
+    def test_ordinary_prefill_without_transaction_marker_does_not_qualify(self):
+        batch = _probe_batch()
+        del batch._e067_micro_extend_transaction
+        self.assertFalse(_e067_transient_probe_prefill_graph_eligible(batch))
+
+
+class TestLfm3ShortConvHybridGraphHandler(unittest.TestCase):
+    def test_conv_and_attention_handlers_keep_global_layer_slots(self):
+        conv = SimpleNamespace(layer_idx=0, layer_id=0)
+        attention = SimpleNamespace(layer_id=1)
+        layer_model = SimpleNamespace(
+            supports_hybrid_prefill_graph=True,
+            layers=[
+                SimpleNamespace(conv=conv),
+                SimpleNamespace(self_attn=SimpleNamespace(attn=attention)),
+            ],
+        )
+        layers = compute_attention_and_moe_layers(layer_model)
+        indexed_attention, indexed_mha = index_attention_layers_by_global_id(
+            layers.attention_layers,
+            layers.mha_companion_layers,
+            layer_model,
+        )
+
+        self.assertIs(indexed_attention[0], conv)
+        self.assertIs(indexed_attention[1], attention)
+        self.assertTrue(
+            has_hybrid_graph_handlers(
+                attention_layers=indexed_attention,
+                moe_layers=layers.moe_layers,
+                start_layer=0,
+                end_layer=2,
+            )
+        )
+        self.assertEqual(indexed_mha, [None, None])
+
+
+if __name__ == "__main__":
+    unittest.main()

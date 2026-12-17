@@ -304,6 +304,20 @@ def _prefill_cuda_graph_allows_context_parallel(
     )
 
 
+def _e067_transient_probe_prefill_graph_eligible(forward_batch: ForwardBatch) -> bool:
+    """Restrict the opt-in E067 BCG route to a full B8 x q_len=2 Probe."""
+    return (
+        getattr(forward_batch, "_e067_micro_extend_transaction", False) is True
+        and getattr(forward_batch, "_e067_micro_extend_modes", ())
+        == ("transient_probe",) * 8
+        and getattr(forward_batch, "_e067_micro_extend_span_lengths", ()) == (2,) * 8
+        and forward_batch.batch_size == 8
+        and len(forward_batch.input_ids) == 16
+        and forward_batch.forward_mode.is_extend()
+        and forward_batch.extend_seq_lens_cpu == [2] * 8
+    )
+
+
 @dataclass
 class ModelRunnerOutput:
     logits_output: Union[LogitsProcessorOutput, PPProxyTensors]
@@ -2194,6 +2208,20 @@ class ModelRunner:
                 and not isinstance(self.prefill_cuda_graph_runner, EagerRunner)
                 and self.prefill_cuda_graph_runner is not None
                 and self.prefill_cuda_graph_runner.can_run_graph(forward_batch)
+                and (
+                    not envs.SGLANG_E067_TRANSIENT_PROBE_PREFILL_BCG.get()
+                    or (
+                        getattr(
+                            self.prefill_cuda_graph_runner,
+                            "prefill_backend_name",
+                            None,
+                        )
+                        == Backend.BREAKABLE
+                        and _e067_transient_probe_prefill_graph_eligible(
+                            forward_batch
+                        )
+                    )
+                )
                 and forward_batch.token_indices_to_pool is None
                 and _prefill_cuda_graph_allows_context_parallel(
                     self.prefill_cuda_graph_runner, forward_batch
