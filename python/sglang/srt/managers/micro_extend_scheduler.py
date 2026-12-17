@@ -2654,6 +2654,7 @@ class SchedulerMicroExtendExecutor:
                     "resume_move_to_running_reqs": move_done_ns - move_started_ns,
                     "resume_merge_or_adopt": merge_done_ns - move_done_ns,
                     "resume_merge_batch_calls_count": merge_calls,
+                    "resume_restored_members_count": 1,
                     "resume_complete_from_build_entry": merge_done_ns - build_started_ns,
                 },
                 attributes={"resume_route": "per_request", "resume_batch_size": 1},
