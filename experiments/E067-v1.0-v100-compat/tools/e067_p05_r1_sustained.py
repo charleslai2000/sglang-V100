@@ -266,7 +266,14 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                         if config.get(k) != v}
             if mismatch:
                 raise RuntimeError(f"server /get_server_info mismatch: {mismatch}")
-            server_processes = [
+            root_cmd = Path(f"/proc/{proc.pid}/cmdline").read_bytes().replace(
+                b"\0", b" "
+            ).decode(errors="replace")
+            server_processes = (
+                [(proc.pid, root_cmd)]
+                if "sglang.launch_server" in root_cmd
+                else []
+            ) + [
                 (pid, cmd) for pid, cmd in _children(proc.pid)
                 if "sglang.launch_server" in cmd
             ]
