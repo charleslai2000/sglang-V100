@@ -1,0 +1,34 @@
+{
+  "run_id": "20261217T012628Z-correct-d0dbad45",
+  "output_dir": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/candidate-correctness/20261217T012628Z-correct-d0dbad45",
+  "sdk_results": 8,
+  "transaction_lines": 50,
+  "forward_lines": 6,
+  "pool_snapshot": {
+    "size": 32,
+    "transaction_reserved_rows": 8,
+    "alloc_size": 41,
+    "physical_rows": 40,
+    "free_row_count": 39,
+    "free_row_min": 1,
+    "free_row_max": 39,
+    "allocated_rows": [
+      40
+    ],
+    "allocated_row_max": 40,
+    "transaction_capacity_in_use": 0,
+    "transaction_rows_in_use": 0,
+    "schedulable_available_size": 31,
+    "captured_at_monotonic": 653668.386965888
+  },
+  "batch_row_oracle": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/candidate-correctness/20261217T012628Z-correct-d0dbad45/batch-row-oracle.json",
+  "oracle_pass": false,
+  "oracle_errors": [
+    "row oracle failed for ['e067-rand-797470788-000', 'e067-rand-797470788-000-probe-0']",
+    "row oracle failed for ['e067-rand-797470788-003', 'e067-rand-797470788-003-probe-0']",
+    "row oracle failed for ['e067-rand-797470788-003', 'e067-rand-797470788-003-probe-1']",
+    "row oracle failed for ['e067-rand-797470788-002', 'e067-rand-797470788-002-probe-1']",
+    "row oracle failed for ['e067-rand-797470788-000', 'e067-rand-797470788-000-probe-1']"
+  ],
+  "passed": false
+}

@@ -1,0 +1,144 @@
+{
+  "experiment_id": "20261216T222945Z-98f6959fbb",
+  "source_commit": "3e439343f6ea5172c139b9d1915d6be408a0ef6e",
+  "conditions": {
+    "C1": {
+      "condition": "C1",
+      "client_workers": 32,
+      "client_queue_jobs_initial": 64,
+      "job_count": 96,
+      "output_tokens": 24576,
+      "client_window_seconds": 59.678697196999565,
+      "effective_output_tps": 411.805236278442,
+      "request_latency_seconds": {
+        "p50": 19.342940954957157,
+        "p95": 21.478777848999016,
+        "max": 22.80124289903324
+      },
+      "native_decode": {
+        "sampled_rows": 23,
+        "stable_sampled_rows": 16,
+        "max_logged_server_queue": 0,
+        "stable_running_requests_mean": 28.25,
+        "stable_server_gen_tps_median": 437.53,
+        "stable_server_queue_mean": 0.0,
+        "stable_cuda_graph_hit_rate": 0.0,
+        "sampling_limit": "native Decode log interval is sampled; these rows are not a complete per-Forward trace"
+      },
+      "plan_digest_count": 96,
+      "scheduler_forwards": {
+        "availability": "UNKNOWN",
+        "reason": "scheduler batch trace missing: experiments/E067-v1.0-v100-compat/evidence/p02-sustained/20261216T222945Z-98f6959fbb/service-C1/scheduler-batches.jsonl"
+      },
+      "transaction_stage_timing": {
+        "forward_count": 101,
+        "batch_size_distribution": {
+          "2": 2,
+          "7": 1,
+          "8": 98
+        },
+        "forward_wall_seconds_summed_once": 9.025251642,
+        "forward_interval_union_seconds": 9.025251642,
+        "component_elapsed_seconds_non_additive": {
+          "batched_sampling_info_construct_ms": 0.044990258,
+          "copy_done_wait": 0.00034845199999999996,
+          "cuda_synchronize_wait": 3.00778586,
+          "forward_batch_and_geometry": 0.06384293199999999,
+          "forward_host_enqueue": 5.279146817,
+          "native_prepare_and_reservation_adopt": 0.297711361,
+          "row_result_and_forward_batch_slice": 0.31964049899999997,
+          "sampling_history_replay_ms": 0.001791926,
+          "sampling_state_prepare": 0.054653469
+        },
+        "timing_boundary_note": "Forward wall uses one monotonic start-to-record interval per unique Forward. Component timer sums are individually useful but not additive because nested timer boundaries overlap; forward_host_enqueue includes worker-call effects and is not pure CPU time; synchronization wait is not assumed removable.",
+        "profile_capture_note": "CUDA profiler start/stop control overhead is reported separately and profile-only runs are excluded from the A/C1 diagnostic throughput pair"
+      },
+      "planned_operations": 795,
+      "observed_operations": 795,
+      "transaction_forwards": 101,
+      "actual_batch_size_distribution_by_forward": {
+        "2": 2,
+        "7": 1,
+        "8": 98
+      },
+      "dispatch_reason_by_forward": {
+        "full": 98,
+        "idle": 1,
+        "timeout": 2
+      },
+      "ready_wait_decode_steps_sum_by_operation": 3206,
+      "ready_wait_decode_steps_mean": 4.032704402515724,
+      "ready_wait_decode_steps_max": 16,
+      "ready_to_dispatch_ms_per_operation": {
+        "sum_is_latency_across_operations_not_scheduler_wall": 174862.08525008988,
+        "mean": 219.9523084906791,
+        "p50": 181.95839796680957,
+        "p95": 604.6255220426247
+      },
+      "operation_ready_to_cleanup_ms": {
+        "p50": 287.871322943829,
+        "p95": 715.3689420083538,
+        "max": 1252.3429529974237
+      },
+      "unique_forward_phase_wall_seconds_summed_once": {
+        "dispatch_to_forward_start": 1.1997001855634153,
+        "forward_start_to_complete": 8.287518360768445,
+        "forward_complete_to_last_cleanup": 2.564865018823184
+      },
+      "same_time_resource_snapshots": {
+        "count": 68,
+        "formal_requests_min_max": [
+          32,
+          32
+        ],
+        "running_decode_min_max": [
+          23,
+          24
+        ],
+        "paused_min_max": [
+          8,
+          9
+        ],
+        "transaction_slots_in_use_min_max": [
+          8,
+          8
+        ],
+        "temporary_req_rows_in_use_min_max": [
+          8,
+          8
+        ],
+        "req_pool_available_rows_min_max": [
+          0,
+          0
+        ],
+        "req_pool_logical_and_allocator_rows": [
+          32,
+          41
+        ],
+        "mamba_active_and_capacity_min_max": [
+          40,
+          40,
+          64
+        ],
+        "swa_kv_available_tokens_min_max": [
+          19968,
+          22784
+        ],
+        "full_kv_available_tokens_min_max": [
+          755456,
+          758272
+        ]
+      }
+    }
+  },
+  "paired_request_plan_identity_match": null,
+  "ordinary_decode_forward_count_by_condition": {
+    "C1": "UNKNOWN: no complete per-Forward Scheduler trace in this run"
+  },
+  "admission": {
+    "client_workers": 32,
+    "client_jobs_queued_initially": 64,
+    "server_waiting_queue_observed_max": 0,
+    "interpretation": "32 in-flight SDK calls occupy the client workers, including paused requests; the other 64 jobs remain client-side. ReqPool snapshots show no row available for any new formal admission while C32 is resident."
+  }
+}

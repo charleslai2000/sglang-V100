@@ -1,0 +1,51 @@
+{
+  "run_id": "20261216T233435Z-boundary-52a3c8da",
+  "source_commit": "88d35f67594c773761852ba6d22eb2c0089831e0",
+  "output_dir": "experiments/E067-v1.0-v100-compat/evidence/p03-tilelang/p04-independent-swa-map/20261216T233435Z-boundary-52a3c8da",
+  "fixed_config": {
+    "C": 32,
+    "T": 8,
+    "B": 8,
+    "W": 16,
+    "page_size": 256,
+    "dtype": "float16",
+    "hold_pending_ms": 0
+  },
+  "target_prefixes": [
+    254,
+    255,
+    256,
+    257,
+    4095,
+    4096,
+    4097,
+    510
+  ],
+  "prompt_lengths": {
+    "20261216T233435Z-boundary-52a3c8da-rid-00": 245,
+    "20261216T233435Z-boundary-52a3c8da-rid-01": 246,
+    "20261216T233435Z-boundary-52a3c8da-rid-02": 247,
+    "20261216T233435Z-boundary-52a3c8da-rid-03": 248,
+    "20261216T233435Z-boundary-52a3c8da-rid-04": 4086,
+    "20261216T233435Z-boundary-52a3c8da-rid-05": 4087,
+    "20261216T233435Z-boundary-52a3c8da-rid-06": 4088,
+    "20261216T233435Z-boundary-52a3c8da-rid-07": 501
+  },
+  "prompt_lengths_match_plan": true,
+  "all_sdk_operations_returned": true,
+  "batch8_q_len2_swa_dispatch_events": 5,
+  "observed_prefixes": [
+    254,
+    255,
+    256,
+    257,
+    510,
+    4095,
+    4096,
+    4097
+  ],
+  "batch8_stage_records": 1,
+  "physical_mapping_checks_passed": 5,
+  "physical_mapping_checks_failed": 0,
+  "passed": true
+}

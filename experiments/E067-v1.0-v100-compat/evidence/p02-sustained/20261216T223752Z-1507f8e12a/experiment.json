@@ -1,0 +1,216 @@
+{
+  "experiment_id": "20261216T223752Z-1507f8e12a",
+  "source_commit": "3e439343f6ea5172c139b9d1915d6be408a0ef6e",
+  "model": "/var/tmp/lfm3",
+  "dtype": "float16",
+  "C": 32,
+  "T": 8,
+  "max_transaction_batch": 8,
+  "max_wait_decode_steps": 16,
+  "page_size": 256,
+  "non_overlap": true,
+  "radix": false,
+  "speculation": false,
+  "hold_pending_ms": 0,
+  "tokens_per_request": 256,
+  "plan_files": [
+    "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/dynamic-ab-c32-t8-2026-12-15/plans-r0.json",
+    "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/dynamic-ab-c32-t8-2026-12-15/plans-r1.json",
+    "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/dynamic-ab-c32-t8-2026-12-15/plans-r2.json"
+  ],
+  "client_workers": 32,
+  "client_jobs_per_condition": 96,
+  "client_queue_jobs_initial": 64,
+  "measurement": "first SDK request start through final response; imports/startup/writes excluded",
+  "interpretation": "sustained offered workload; not comparable as an optimization delta to P01's 32-request finite batch",
+  "conditions": {
+    "C1": {
+      "condition": "C1",
+      "run_id": "20261216T223752Z-1507f8e12a",
+      "client_workers": 32,
+      "client_queue_jobs_initial": 64,
+      "job_count": 96,
+      "output_tokens": 24576,
+      "client_window_seconds": 65.5680389679037,
+      "effective_output_tps": 374.8167611361723,
+      "job_elapsed_p50_seconds": 18.644799695932306,
+      "job_elapsed_p95_seconds": 29.801138192997314,
+      "actual_server_config": {
+        "max_running_requests": 32,
+        "micro_extend_transaction_capacity": 8,
+        "max_micro_extend_batch_size": 8,
+        "micro_extend_max_wait_steps": 16,
+        "max_mamba_cache_size": 64,
+        "page_size": 256,
+        "disable_overlap_schedule": true,
+        "disable_radix_cache": true,
+        "speculative_algorithm": null
+      },
+      "native_decode_telemetry": [
+        {
+          "epoch": 1797460753.0,
+          "running_requests": 29,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 300.68,
+          "raw": "[2026-12-16 22:39:13 PID521567] Decode batch, #running-req: 29, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 300.68, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460755.0,
+          "running_requests": 28,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 526.68,
+          "raw": "[2026-12-16 22:39:15 PID521567] Decode batch, #running-req: 28, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 526.68, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460757.0,
+          "running_requests": 32,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 498.4,
+          "raw": "[2026-12-16 22:39:17 PID521567] Decode batch, #running-req: 32, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 498.40, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460760.0,
+          "running_requests": 31,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 494.65,
+          "raw": "[2026-12-16 22:39:20 PID521567] Decode batch, #running-req: 31, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 494.65, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460762.0,
+          "running_requests": 31,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 503.32,
+          "raw": "[2026-12-16 22:39:22 PID521567] Decode batch, #running-req: 31, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 503.32, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460764.0,
+          "running_requests": 29,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 474.43,
+          "raw": "[2026-12-16 22:39:24 PID521567] Decode batch, #running-req: 29, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 474.43, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460767.0,
+          "running_requests": 26,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 461.18,
+          "raw": "[2026-12-16 22:39:27 PID521567] Decode batch, #running-req: 26, #full token: 11008, full token usage: 0.01, #window_255 token: 11008, window_255 token usage: 0.36, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 461.18, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460770.0,
+          "running_requests": 25,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 365.54,
+          "raw": "[2026-12-16 22:39:30 PID521567] Decode batch, #running-req: 25, #full token: 9984, full token usage: 0.01, #window_255 token: 9984, window_255 token usage: 0.32, mamba num: 31, mamba usage: 0.48, cuda graph: False, gen throughput (token/s): 365.54, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460773.0,
+          "running_requests": 32,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 404.28,
+          "raw": "[2026-12-16 22:39:33 PID521567] Decode batch, #running-req: 32, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 404.28, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460775.0,
+          "running_requests": 28,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 556.14,
+          "raw": "[2026-12-16 22:39:35 PID521567] Decode batch, #running-req: 28, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 556.14, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460777.0,
+          "running_requests": 25,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 509.67,
+          "raw": "[2026-12-16 22:39:37 PID521567] Decode batch, #running-req: 25, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 509.67, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460779.0,
+          "running_requests": 26,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 496.97,
+          "raw": "[2026-12-16 22:39:39 PID521567] Decode batch, #running-req: 26, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 496.97, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460782.0,
+          "running_requests": 29,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 457.92,
+          "raw": "[2026-12-16 22:39:42 PID521567] Decode batch, #running-req: 29, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 457.92, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460784.0,
+          "running_requests": 32,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 477.75,
+          "raw": "[2026-12-16 22:39:44 PID521567] Decode batch, #running-req: 32, #full token: 9984, full token usage: 0.01, #window_255 token: 9984, window_255 token usage: 0.32, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 477.75, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460787.0,
+          "running_requests": 30,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 372.88,
+          "raw": "[2026-12-16 22:39:47 PID521567] Decode batch, #running-req: 30, #full token: 11264, full token usage: 0.01, #window_255 token: 11264, window_255 token usage: 0.36, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 372.88, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460790.0,
+          "running_requests": 30,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 381.39,
+          "raw": "[2026-12-16 22:39:50 PID521567] Decode batch, #running-req: 30, #full token: 8448, full token usage: 0.01, #window_255 token: 8448, window_255 token usage: 0.27, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 381.39, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460792.0,
+          "running_requests": 27,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 502.61,
+          "raw": "[2026-12-16 22:39:52 PID521567] Decode batch, #running-req: 27, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 502.61, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460799.0,
+          "running_requests": 30,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 159.39,
+          "raw": "[2026-12-16 22:39:59 PID521567] Decode batch, #running-req: 30, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 159.39, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460808.0,
+          "running_requests": 27,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 129.51,
+          "raw": "[2026-12-16 22:40:08 PID521567] Decode batch, #running-req: 27, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 129.51, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460811.0,
+          "running_requests": 25,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 489.47,
+          "raw": "[2026-12-16 22:40:11 PID521567] Decode batch, #running-req: 25, #full token: 8192, full token usage: 0.01, #window_255 token: 8192, window_255 token usage: 0.26, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 489.47, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460813.0,
+          "running_requests": 27,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 460.82,
+          "raw": "[2026-12-16 22:40:13 PID521567] Decode batch, #running-req: 27, #full token: 9216, full token usage: 0.01, #window_255 token: 9216, window_255 token usage: 0.30, mamba num: 32, mamba usage: 0.50, cuda graph: False, gen throughput (token/s): 460.82, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460815.0,
+          "running_requests": 18,
+          "cuda_graph": false,
+          "gen_throughput_tokens_per_second": 392.39,
+          "raw": "[2026-12-16 22:40:15 PID521567] Decode batch, #running-req: 18, #full token: 7424, full token usage: 0.01, #window_255 token: 7424, window_255 token usage: 0.24, mamba num: 19, mamba usage: 0.30, cuda graph: False, gen throughput (token/s): 392.39, #queue-req: 0"
+        },
+        {
+          "epoch": 1797460817.0,
+          "running_requests": 2,
+          "cuda_graph": true,
+          "gen_throughput_tokens_per_second": 264.29,
+          "raw": "[2026-12-16 22:40:17 PID521567] Decode batch, #running-req: 2, #full token: 1536, full token usage: 0.00, #window_255 token: 1536, window_255 token usage: 0.05, mamba num: 3, mamba usage: 0.05, cuda graph: True, gen throughput (token/s): 264.29, #queue-req: 0"
+        }
+      ]
+    }
+  },
+  "profile_only_diagnostic": false,
+  "profile_min_history_tokens_per_request": null
+}

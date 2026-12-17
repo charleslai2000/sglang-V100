@@ -1,0 +1,17 @@
+{
+  "size": 32,
+  "transaction_reserved_rows": 8,
+  "alloc_size": 41,
+  "physical_rows": 40,
+  "free_row_count": 39,
+  "free_row_min": 1,
+  "free_row_max": 39,
+  "allocated_rows": [
+    40
+  ],
+  "allocated_row_max": 40,
+  "transaction_capacity_in_use": 0,
+  "transaction_rows_in_use": 0,
+  "schedulable_available_size": 31,
+  "captured_at_monotonic": 586530.608168791
+}

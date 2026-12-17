@@ -1,0 +1,247 @@
+{
+  "experiment_id": "20261216T212547Z-f25db5065a",
+  "nsys_version": "NVIDIA Nsight Systems version 2024.6.2.225-246235244400v0",
+  "capture_range": "cudaProfilerApi",
+  "target_process": {
+    "pid": 516449,
+    "name": "sglang::schedul"
+  },
+  "forward_batch_id": "20261216T212547Z-f25db5065a-C1-forward-000019",
+  "batch_size": 8,
+  "formal_history_tokens": [
+    111,
+    136,
+    125,
+    133,
+    137,
+    132,
+    147,
+    139
+  ],
+  "nvtx_range_ms": 87.432277,
+  "nvtx_subranges": [
+    {
+      "name": "e067.micro_extend.batch:20261216T212547Z-f25db5065a-C1-forward-000019",
+      "duration_ms": 87.432277
+    },
+    {
+      "name": "e067.micro_extend.tp_worker_forward",
+      "duration_ms": 73.867965
+    },
+    {
+      "name": "e067.micro_extend.cuda_synchronize",
+      "duration_ms": 0.102063
+    }
+  ],
+  "gpu_kernel_count": 530,
+  "gpu_kernel_sum_ms": 7.2615300000000005,
+  "gpu_busy_union_ms": 7.26153,
+  "nvtx_window_without_target_kernel_ms": 80.170747,
+  "kernel_families": {
+    "gemm_linear": {
+      "count": 202,
+      "gpu_kernel_ms": 5.518847999999998
+    },
+    "logits_logprob": {
+      "count": 1,
+      "gpu_kernel_ms": 0.034752
+    },
+    "mamba_conv": {
+      "count": 13,
+      "gpu_kernel_ms": 0.076416
+    },
+    "other": {
+      "count": 314,
+      "gpu_kernel_ms": 1.6315140000000008
+    }
+  },
+  "top_kernel_symbols": [
+    {
+      "name": "void cutlass::Kernel2<cutlass_70_wmma_tensorop_f16_s161616gemm_f16_16x16_64x2_tn_align8>(T1::Params)",
+      "count": 62,
+      "gpu_kernel_ms": 4.483462
+    },
+    {
+      "name": "void cutlass::Kernel2<cutlass_70_wmma_tensorop_s161616gemm_f16_32x32_64x2_tn_align8>(T1::Params)",
+      "count": 46,
+      "gpu_kernel_ms": 0.7265550000000001
+    },
+    {
+      "name": "main_kernel",
+      "count": 11,
+      "gpu_kernel_ms": 0.70195
+    },
+    {
+      "name": "void cublasLt::splitKreduce_kernel<(int)32, (int)16, int, __half, __half, float, __half, (bool)0, __half, __half, __half, (bool)1, (bool)0, (bool)0>(cublasLt::cublasSplitKParams<T6>, const T4 *, const T10 *, T9 *, T5 *, const T6 *, const T6 *, const T11 *, const T4 *, T11 *, void *, long, T6 *, int *, T6 *, T6 *, const T6 *, const T6 *, const T6 *, const T6 *, const T6 *)",
+      "count": 48,
+      "gpu_kernel_ms": 0.20032000000000003
+    },
+    {
+      "name": "void flashinfer::norm::RMSNormKernel<(unsigned int)8, __half>(T2 *, T2 *, T2 *, unsigned int, unsigned int, unsigned int, float, float)",
+      "count": 49,
+      "gpu_kernel_ms": 0.15574399999999997
+    },
+    {
+      "name": "void flashinfer::norm::FusedAddRMSNormKernel<(unsigned int)8, __half>(T2 *, T2 *, T2 *, unsigned int, unsigned int, unsigned int, float, float)",
+      "count": 48,
+      "gpu_kernel_ms": 0.14435099999999995
+    },
+    {
+      "name": "void cublasLt::splitKreduce_kernel<(int)32, (int)16, int, float, __half, float, __half, (bool)0, __half, __half, __half, (bool)1, (bool)0, (bool)0>(cublasLt::cublasSplitKParams<T6>, const T4 *, const T10 *, T9 *, T5 *, const T6 *, const T6 *, const T11 *, const T4 *, T11 *, void *, long, T6 *, int *, T6 *, T6 *, const T6 *, const T6 *, const T6 *, const T6 *, const T6 *)",
+      "count": 46,
+      "gpu_kernel_ms": 0.108511
+    },
+    {
+      "name": "void flashinfer::activation::act_and_mul_kernel<__half, &silu<float>>(T1 *, const T1 *, int)",
+      "count": 24,
+      "gpu_kernel_ms": 0.10240000000000002
+    },
+    {
+      "name": "_causal_conv1d_fwd_kernel",
+      "count": 13,
+      "gpu_kernel_ms": 0.076416
+    },
+    {
+      "name": "void at::native::elementwise_kernel<(int)128, (int)4, void at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::Half, c10::Half, c10::Half, at::native::binary_internal::MulFunctor<float>>>(at::TensorIteratorBase &, const T1 &)::[lambda(int) (instance 1)]>(int, T3)",
+      "count": 13,
+      "gpu_kernel_ms": 0.046720000000000005
+    },
+    {
+      "name": "_row_logsumexp_kernel",
+      "count": 1,
+      "gpu_kernel_ms": 0.034752
+    },
+    {
+      "name": "void at::native::vectorized_gather_kernel<(int)16, long>(char *, char *, T2 *, int, long, long, long, long, bool)",
+      "count": 2,
+      "gpu_kernel_ms": 0.03376
+    },
+    {
+      "name": "void at::native::elementwise_kernel<(int)128, (int)4, void at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 10)]::operator ()() const::[lambda(c10::Half) (instance 1)]>(at::TensorIteratorBase &, const T1 &)::[lambda(int) (instance 1)]>(int, T3)",
+      "count": 11,
+      "gpu_kernel_ms": 0.03321500000000001
+    },
+    {
+      "name": "triton_poi_fused_mul_split_0",
+      "count": 13,
+      "gpu_kernel_ms": 0.032064
+    },
+    {
+      "name": "void at::native::index_elementwise_kernel<(int)128, (int)4, void at::native::gpu_index_kernel<void at::native::index_kernel_impl<at::native::OpaqueType<(int)4>>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>)::[lambda(char *, const char *, long) (instance 1)]>(at::TensorIteratorBase &, c10::ArrayRef<long>, c10::ArrayRef<long>, const T1 &, bool)::[lambda(int) (instance 1)]>(long, T3)",
+      "count": 8,
+      "gpu_kernel_ms": 0.028512000000000003
+    },
+    {
+      "name": "triton_poi_fused_mul_sigmoid_view_0",
+      "count": 11,
+      "gpu_kernel_ms": 0.028192
+    },
+    {
+      "name": "void at::native::vectorized_elementwise_kernel<(int)4, at::native::BUnaryFunctor<int, int, int, at::native::binary_internal::div_floor_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 1)]::operator ()() const::[lambda() (instance 3)]::operator ()() const::[lambda(int, int) (instance 1)]>, std::array<char *, (unsigned long)2>>(int, T2, T3)",
+      "count": 6,
+      "gpu_kernel_ms": 0.027551000000000003
+    },
+    {
+      "name": "void sglang::fused_qknorm_half_warp<(bool)0, __half>(sglang::QKNormParams)",
+      "count": 11,
+      "gpu_kernel_ms": 0.026496000000000002
+    },
+    {
+      "name": "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase &)::[lambda() (instance 3)]::operator ()() const::[lambda() (instance 4)]::operator ()() const::[lambda(long) (instance 1)], std::array<char *, (unsigned long)2>, (int)4, TrivialOffsetCalculator<(int)1, unsigned int>, TrivialOffsetCalculator<(int)1, unsigned int>, at::native::memory::LoadWithCast<(int)1>, at::native::memory::StoreWithCast<(int)1>>(int, T1, T2, T4, T5, T6, T7)",
+      "count": 12,
+      "gpu_kernel_ms": 0.02528
+    },
+    {
+      "name": "void sglang::fused_rope_kernel<(bool)1, (long)128, (bool)0, __half, __half, long, (unsigned int)16>(sglang::FusedRopeParams)",
+      "count": 11,
+      "gpu_kernel_ms": 0.022464
+    }
+  ],
+  "cuda_runtime_api_count": 830,
+  "cuda_runtime_api_sum_ms": 11.863057999999997,
+  "cuda_runtime_apis": {
+    "cudaLaunchKernel_v7000": {
+      "count": 234,
+      "host_api_ms": 3.9426389999999976
+    },
+    "cuLaunchKernel": {
+      "count": 143,
+      "host_api_ms": 2.4821779999999993
+    },
+    "cudaLaunchKernelExC_v11060": {
+      "count": 130,
+      "host_api_ms": 2.257104000000001
+    },
+    "cudaMemcpyAsync_v3020": {
+      "count": 79,
+      "host_api_ms": 1.7771959999999989
+    },
+    "cuLaunchKernelEx": {
+      "count": 23,
+      "host_api_ms": 0.506597
+    },
+    "cudaStreamSynchronize_v3020": {
+      "count": 41,
+      "host_api_ms": 0.24661799999999995
+    },
+    "cuKernelGetFunction": {
+      "count": 108,
+      "host_api_ms": 0.216883
+    },
+    "cudaEventRecordWithFlags_v11010": {
+      "count": 24,
+      "host_api_ms": 0.17842699999999997
+    },
+    "cudaEventQuery_v3020": {
+      "count": 23,
+      "host_api_ms": 0.161721
+    },
+    "cudaDeviceSynchronize_v3020": {
+      "count": 1,
+      "host_api_ms": 0.053387
+    },
+    "cudaStreamIsCapturing_v10000": {
+      "count": 24,
+      "host_api_ms": 0.040308000000000004
+    }
+  },
+  "cuda_runtime_kernel_correlation_ids": 530,
+  "cuda_memcpy_count": 79,
+  "cuda_memcpy": {
+    "Device-to-Device": {
+      "count": 8,
+      "bytes": 8192260,
+      "gpu_copy_ms": 0.027008,
+      "correlated_runtime": 8
+    },
+    "Device-to-Host": {
+      "count": 38,
+      "bytes": 446436,
+      "gpu_copy_ms": 0.074432,
+      "correlated_runtime": 38
+    },
+    "Host-to-Device": {
+      "count": 33,
+      "bytes": 21576,
+      "gpu_copy_ms": 0.02256000000000001,
+      "correlated_runtime": 33
+    }
+  },
+  "stage_timing_ms": {
+    "cuda_profiler_start_overhead_ms": 424.472985,
+    "native_prepare_and_reservation_adopt": 7.352538,
+    "batched_sampling_info_construct_ms": 1.475727,
+    "sampling_history_replay_ms": 0.018032,
+    "sampling_history_tokens_replayed": 0,
+    "sampling_history_penalizer_updates": 0,
+    "sampling_prepared_penalizers": [],
+    "sampling_state_prepare": 1.632712,
+    "forward_batch_and_geometry": 0.933227,
+    "forward_host_enqueue": 73.88675,
+    "copy_done_wait": 0.003233,
+    "cuda_synchronize_wait": 0.108873,
+    "row_result_and_forward_batch_slice": 3.531822,
+    "cuda_profiler_stop_overhead_ms": 9382.170838
+  },
+  "stage_timing_note": "host intervals are mutually staged in Scheduler code; forward_host_enqueue contains the TPWorker call and is not pure CPU time; synchronization wait is not additive to GPU kernel time and is not assumed removable"
+}

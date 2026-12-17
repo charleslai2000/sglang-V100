@@ -1,0 +1,146 @@
+{
+  "seed": 797366825,
+  "requests": 8,
+  "tokens_per_request": 32,
+  "probe_probability_per_output_token": 0.03125,
+  "planned_average_gap_tokens": 32.0,
+  "duration_seconds": 4.724585077026859,
+  "planned_probe_count": 8,
+  "results": [
+    {
+      "rid": "e067-rand-797366825-000",
+      "output_tokens": 32,
+      "elapsed_seconds": 4.2195515632629395,
+      "planned_probes": 1,
+      "observed_probes": 1,
+      "finish_reason": "length",
+      "operation_ids_match": true,
+      "observed_operation_ids": [
+        "e067-rand-797366825-000-probe-0"
+      ],
+      "expected_operation_ids": [
+        "e067-rand-797366825-000-probe-0"
+      ],
+      "error": null
+    },
+    {
+      "rid": "e067-rand-797366825-001",
+      "output_tokens": 32,
+      "elapsed_seconds": 4.206909418106079,
+      "planned_probes": 1,
+      "observed_probes": 1,
+      "finish_reason": "length",
+      "operation_ids_match": true,
+      "observed_operation_ids": [
+        "e067-rand-797366825-001-probe-0"
+      ],
+      "expected_operation_ids": [
+        "e067-rand-797366825-001-probe-0"
+      ],
+      "error": null
+    },
+    {
+      "rid": "e067-rand-797366825-002",
+      "output_tokens": 32,
+      "elapsed_seconds": 4.186673641204834,
+      "planned_probes": 1,
+      "observed_probes": 1,
+      "finish_reason": "length",
+      "operation_ids_match": true,
+      "observed_operation_ids": [
+        "e067-rand-797366825-002-probe-0"
+      ],
+      "expected_operation_ids": [
+        "e067-rand-797366825-002-probe-0"
+      ],
+      "error": null
+    },
+    {
+      "rid": "e067-rand-797366825-003",
+      "output_tokens": 32,
+      "elapsed_seconds": 4.176599025726318,
+      "planned_probes": 1,
+      "observed_probes": 1,
+      "finish_reason": "length",
+      "operation_ids_match": true,
+      "observed_operation_ids": [
+        "e067-rand-797366825-003-probe-0"
+      ],
+      "expected_operation_ids": [
+        "e067-rand-797366825-003-probe-0"
+      ],
+      "error": null
+    },
+    {
+      "rid": "e067-rand-797366825-004",
+      "output_tokens": 32,
+      "elapsed_seconds": 4.128951787948608,
+      "planned_probes": 1,
+      "observed_probes": 1,
+      "finish_reason": "length",
+      "operation_ids_match": true,
+      "observed_operation_ids": [
+        "e067-rand-797366825-004-probe-0"
+      ],
+      "expected_operation_ids": [
+        "e067-rand-797366825-004-probe-0"
+      ],
+      "error": null
+    },
+    {
+      "rid": "e067-rand-797366825-005",
+      "output_tokens": 32,
+      "elapsed_seconds": 4.127936601638794,
+      "planned_probes": 1,
+      "observed_probes": 1,
+      "finish_reason": "length",
+      "operation_ids_match": true,
+      "observed_operation_ids": [
+        "e067-rand-797366825-005-probe-0"
+      ],
+      "expected_operation_ids": [
+        "e067-rand-797366825-005-probe-0"
+      ],
+      "error": null
+    },
+    {
+      "rid": "e067-rand-797366825-006",
+      "output_tokens": 32,
+      "elapsed_seconds": 4.074761390686035,
+      "planned_probes": 1,
+      "observed_probes": 1,
+      "finish_reason": "length",
+      "operation_ids_match": true,
+      "observed_operation_ids": [
+        "e067-rand-797366825-006-probe-0"
+      ],
+      "expected_operation_ids": [
+        "e067-rand-797366825-006-probe-0"
+      ],
+      "error": null
+    },
+    {
+      "rid": "e067-rand-797366825-007",
+      "output_tokens": 32,
+      "elapsed_seconds": 4.0732386112213135,
+      "planned_probes": 1,
+      "observed_probes": 1,
+      "finish_reason": "length",
+      "operation_ids_match": true,
+      "observed_operation_ids": [
+        "e067-rand-797366825-007-probe-0"
+      ],
+      "expected_operation_ids": [
+        "e067-rand-797366825-007-probe-0"
+      ],
+      "error": null
+    }
+  ],
+  "effective_output_tokens_per_second": 54.18454557522171,
+  "request_latency_seconds": {
+    "p50": 4.176599025726318,
+    "p95": 4.2195515632629395
+  },
+  "operation_identity_complete": true,
+  "plan_file": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T073037Z-sequence-score-5a49bbce/clients/plans.json"
+}

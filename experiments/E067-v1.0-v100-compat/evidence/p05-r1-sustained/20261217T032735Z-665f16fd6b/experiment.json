@@ -1,0 +1,39 @@
+{
+  "experiment_id": "20261217T032735Z-665f16fd6b",
+  "baseline_commit": "79caf18d04505a749a38bbac606579a9866e13f6",
+  "source_commit": "262fde9c88927d7eb8fec15e369cb8ca1c6d7751",
+  "orders": [
+    [
+      "A32",
+      "B0",
+      "B1"
+    ],
+    [
+      "B1",
+      "B0",
+      "A32"
+    ]
+  ],
+  "conditions": {},
+  "fixed_workload": {
+    "requests": 96,
+    "workers": 32,
+    "output_tokens_per_request": 256,
+    "output_tokens": 24576,
+    "operations": 795,
+    "plans_dir": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/dynamic-ab-c32-t8-2026-12-15",
+    "seeds": [
+      6732401,
+      6732402,
+      6732403
+    ]
+  },
+  "tilelang_environment": {
+    "SGLANG_TL_PREFILL": "1",
+    "SGLANG_TL_SWA_EXTEND": "1",
+    "SGLANG_TL_PREFILL_MICRO_EXTEND_ONLY": "1",
+    "SGLANG_TL_DECODE": "0",
+    "SGLANG_TL_SHARED_DECODE": "0"
+  },
+  "measurement": "32 client workers drain 96 queued jobs; first measured SDK send through last response"
+}

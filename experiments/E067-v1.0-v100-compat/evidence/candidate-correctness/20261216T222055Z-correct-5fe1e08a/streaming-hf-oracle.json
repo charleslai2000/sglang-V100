@@ -1,0 +1,868 @@
+{
+  "pass": false,
+  "capture": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/candidate-correctness/20261216T222055Z-correct-5fe1e08a/forwards.jsonl",
+  "transaction_evidence": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/candidate-correctness/20261216T222055Z-correct-5fe1e08a/transactions.jsonl",
+  "capture_forward_count": 2,
+  "matched_operation_count": 16,
+  "probe_count": 8,
+  "candidate_score_count": 8,
+  "sequence_score_count": 0,
+  "append_count": 8,
+  "model": "/data/t011/models_lfm3/lfm3",
+  "transformers_version": "5.19.0",
+  "torch_version": "2.9.1+cu128",
+  "dtype": "float16",
+  "attention_implementation": "eager",
+  "tolerance": 0.02,
+  "rows": [
+    {
+      "rid": "e067-rand-797459655-000",
+      "operation_id": "e067-rand-797459655-000-probe-0",
+      "mode": "transient_probe",
+      "decode_boundary": 2,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.428422727,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        1094,
+        101
+      ],
+      "native_span_logprobs": [
+        -23.008047103881836,
+        -12.802783012390137
+      ],
+      "hf_stream_span_logprobs": [
+        -22.9553165435791,
+        -12.797520637512207
+      ],
+      "span_absolute_deltas": [
+        0.052730560302734375,
+        0.0052623748779296875
+      ],
+      "max_span_delta": 0.052730560302734375,
+      "span_pass": false,
+      "candidate_token_ids": [
+        1001,
+        1101
+      ],
+      "sdk_candidate_logprobs": [
+        -18.154346466064453,
+        -15.808642387390137
+      ],
+      "hf_stream_candidate_logprobs": [
+        -18.14371109008789,
+        -15.803380012512207
+      ],
+      "candidate_absolute_deltas": [
+        0.0106353759765625,
+        0.0052623748779296875
+      ],
+      "max_candidate_delta": 0.0106353759765625,
+      "candidate_pass": true,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": false,
+      "pass": false
+    },
+    {
+      "rid": "e067-rand-797459655-000",
+      "operation_id": "e067-rand-797459655-000-probe-1",
+      "mode": "append",
+      "decode_boundary": 12,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.744337066,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        29064,
+        301,
+        401
+      ],
+      "native_span_logprobs": [
+        -27.681852340698242,
+        -9.68567180633545,
+        -15.335615158081055
+      ],
+      "hf_stream_span_logprobs": [
+        -27.685758590698242,
+        -9.685696601867676,
+        -15.329514503479004
+      ],
+      "span_absolute_deltas": [
+        0.00390625,
+        2.47955322265625e-05,
+        0.006100654602050781
+      ],
+      "max_span_delta": 0.006100654602050781,
+      "span_pass": true,
+      "candidate_token_ids": [],
+      "sdk_candidate_logprobs": null,
+      "hf_stream_candidate_logprobs": [],
+      "candidate_absolute_deltas": [],
+      "max_candidate_delta": 0.0,
+      "candidate_pass": null,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": true,
+      "pass": true
+    },
+    {
+      "rid": "e067-rand-797459655-001",
+      "operation_id": "e067-rand-797459655-001-probe-0",
+      "mode": "transient_probe",
+      "decode_boundary": 2,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.428422727,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        1094,
+        102,
+        202
+      ],
+      "native_span_logprobs": [
+        -25.373201370239258,
+        -17.968360900878906,
+        -10.707592010498047
+      ],
+      "hf_stream_span_logprobs": [
+        -25.381988525390625,
+        -17.956668853759766,
+        -10.718600273132324
+      ],
+      "span_absolute_deltas": [
+        0.008787155151367188,
+        0.011692047119140625,
+        0.011008262634277344
+      ],
+      "max_span_delta": 0.011692047119140625,
+      "span_pass": true,
+      "candidate_token_ids": [
+        1002,
+        1102
+      ],
+      "sdk_candidate_logprobs": [
+        -13.247631072998047,
+        -15.920482635498047
+      ],
+      "hf_stream_candidate_logprobs": [
+        -13.242037773132324,
+        -15.923678398132324
+      ],
+      "candidate_absolute_deltas": [
+        0.005593299865722656,
+        0.0031957626342773438
+      ],
+      "max_candidate_delta": 0.005593299865722656,
+      "candidate_pass": true,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": true,
+      "pass": true
+    },
+    {
+      "rid": "e067-rand-797459655-001",
+      "operation_id": "e067-rand-797459655-001-probe-1",
+      "mode": "append",
+      "decode_boundary": 12,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.744337066,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        29064,
+        302,
+        402
+      ],
+      "native_span_logprobs": [
+        -19.800992965698242,
+        -13.619223594665527,
+        -13.614540100097656
+      ],
+      "hf_stream_span_logprobs": [
+        -19.81270980834961,
+        -13.634110450744629,
+        -13.623056411743164
+      ],
+      "span_absolute_deltas": [
+        0.011716842651367188,
+        0.014886856079101562,
+        0.008516311645507812
+      ],
+      "max_span_delta": 0.014886856079101562,
+      "span_pass": true,
+      "candidate_token_ids": [],
+      "sdk_candidate_logprobs": null,
+      "hf_stream_candidate_logprobs": [],
+      "candidate_absolute_deltas": [],
+      "max_candidate_delta": 0.0,
+      "candidate_pass": null,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": true,
+      "pass": true
+    },
+    {
+      "rid": "e067-rand-797459655-002",
+      "operation_id": "e067-rand-797459655-002-probe-0",
+      "mode": "transient_probe",
+      "decode_boundary": 3,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.428422727,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        310,
+        103
+      ],
+      "native_span_logprobs": [
+        -27.576736450195312,
+        -14.225443840026855
+      ],
+      "hf_stream_span_logprobs": [
+        -27.575695037841797,
+        -14.227327346801758
+      ],
+      "span_absolute_deltas": [
+        0.001041412353515625,
+        0.0018835067749023438
+      ],
+      "max_span_delta": 0.0018835067749023438,
+      "span_pass": true,
+      "candidate_token_ids": [
+        1003,
+        1103
+      ],
+      "sdk_candidate_logprobs": [
+        -13.214335441589355,
+        -15.417826652526855
+      ],
+      "hf_stream_candidate_logprobs": [
+        -13.228792190551758,
+        -15.415803909301758
+      ],
+      "candidate_absolute_deltas": [
+        0.014456748962402344,
+        0.0020227432250976562
+      ],
+      "max_candidate_delta": 0.014456748962402344,
+      "candidate_pass": true,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": true,
+      "pass": true
+    },
+    {
+      "rid": "e067-rand-797459655-002",
+      "operation_id": "e067-rand-797459655-002-probe-1",
+      "mode": "append",
+      "decode_boundary": 12,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.744337066,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        29064,
+        303,
+        403
+      ],
+      "native_span_logprobs": [
+        -30.207212448120117,
+        -20.540494918823242,
+        -16.548635482788086
+      ],
+      "hf_stream_span_logprobs": [
+        -30.187681198120117,
+        -20.52172088623047,
+        -16.54258155822754
+      ],
+      "span_absolute_deltas": [
+        0.01953125,
+        0.018774032592773438,
+        0.006053924560546875
+      ],
+      "max_span_delta": 0.01953125,
+      "span_pass": true,
+      "candidate_token_ids": [],
+      "sdk_candidate_logprobs": null,
+      "hf_stream_candidate_logprobs": [],
+      "candidate_absolute_deltas": [],
+      "max_candidate_delta": 0.0,
+      "candidate_pass": null,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": true,
+      "pass": true
+    },
+    {
+      "rid": "e067-rand-797459655-003",
+      "operation_id": "e067-rand-797459655-003-probe-0",
+      "mode": "transient_probe",
+      "decode_boundary": 3,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.428422727,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        310,
+        104,
+        204
+      ],
+      "native_span_logprobs": [
+        -28.50927734375,
+        -13.007475852966309,
+        -12.222018241882324
+      ],
+      "hf_stream_span_logprobs": [
+        -28.502822875976562,
+        -13.02380084991455,
+        -12.227664947509766
+      ],
+      "span_absolute_deltas": [
+        0.0064544677734375,
+        0.016324996948242188,
+        0.005646705627441406
+      ],
+      "max_span_delta": 0.016324996948242188,
+      "span_pass": true,
+      "candidate_token_ids": [
+        1004,
+        1104
+      ],
+      "sdk_candidate_logprobs": [
+        -10.100436210632324,
+        -11.200045585632324
+      ],
+      "hf_stream_candidate_logprobs": [
+        -10.094364166259766,
+        -11.202762603759766
+      ],
+      "candidate_absolute_deltas": [
+        0.006072044372558594,
+        0.0027170181274414062
+      ],
+      "max_candidate_delta": 0.006072044372558594,
+      "candidate_pass": true,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": true,
+      "pass": true
+    },
+    {
+      "rid": "e067-rand-797459655-003",
+      "operation_id": "e067-rand-797459655-003-probe-1",
+      "mode": "append",
+      "decode_boundary": 12,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.744337066,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        29064,
+        304,
+        404
+      ],
+      "native_span_logprobs": [
+        -26.697452545166016,
+        -15.666570663452148,
+        -16.311161041259766
+      ],
+      "hf_stream_span_logprobs": [
+        -26.69451904296875,
+        -15.664910316467285,
+        -16.309537887573242
+      ],
+      "span_absolute_deltas": [
+        0.002933502197265625,
+        0.0016603469848632812,
+        0.0016231536865234375
+      ],
+      "max_span_delta": 0.002933502197265625,
+      "span_pass": true,
+      "candidate_token_ids": [],
+      "sdk_candidate_logprobs": null,
+      "hf_stream_candidate_logprobs": [],
+      "candidate_absolute_deltas": [],
+      "max_candidate_delta": 0.0,
+      "candidate_pass": null,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": true,
+      "pass": true
+    },
+    {
+      "rid": "e067-rand-797459655-004",
+      "operation_id": "e067-rand-797459655-004-probe-0",
+      "mode": "transient_probe",
+      "decode_boundary": 4,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.428422727,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        22415,
+        105
+      ],
+      "native_span_logprobs": [
+        -31.058469772338867,
+        -13.584403991699219
+      ],
+      "hf_stream_span_logprobs": [
+        -31.048723220825195,
+        -13.591291427612305
+      ],
+      "span_absolute_deltas": [
+        0.009746551513671875,
+        0.0068874359130859375
+      ],
+      "max_span_delta": 0.009746551513671875,
+      "span_pass": true,
+      "candidate_token_ids": [
+        1005,
+        1105
+      ],
+      "sdk_candidate_logprobs": [
+        -9.764762878417969,
+        -13.199821472167969
+      ],
+      "hf_stream_candidate_logprobs": [
+        -9.768842697143555,
+        -13.208295822143555
+      ],
+      "candidate_absolute_deltas": [
+        0.0040798187255859375,
+        0.008474349975585938
+      ],
+      "max_candidate_delta": 0.008474349975585938,
+      "candidate_pass": true,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": true,
+      "pass": true
+    },
+    {
+      "rid": "e067-rand-797459655-004",
+      "operation_id": "e067-rand-797459655-004-probe-1",
+      "mode": "append",
+      "decode_boundary": 12,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.744337066,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        29064,
+        305,
+        405
+      ],
+      "native_span_logprobs": [
+        -26.52459144592285,
+        -16.47830581665039,
+        -17.2214298248291
+      ],
+      "hf_stream_span_logprobs": [
+        -26.543140411376953,
+        -16.4666690826416,
+        -17.214664459228516
+      ],
+      "span_absolute_deltas": [
+        0.018548965454101562,
+        0.011636734008789062,
+        0.0067653656005859375
+      ],
+      "max_span_delta": 0.018548965454101562,
+      "span_pass": true,
+      "candidate_token_ids": [],
+      "sdk_candidate_logprobs": null,
+      "hf_stream_candidate_logprobs": [],
+      "candidate_absolute_deltas": [],
+      "max_candidate_delta": 0.0,
+      "candidate_pass": null,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": true,
+      "pass": true
+    },
+    {
+      "rid": "e067-rand-797459655-005",
+      "operation_id": "e067-rand-797459655-005-probe-0",
+      "mode": "transient_probe",
+      "decode_boundary": 4,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.428422727,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        22415,
+        106,
+        206
+      ],
+      "native_span_logprobs": [
+        -24.631488800048828,
+        -11.309639930725098,
+        -13.682713508605957
+      ],
+      "hf_stream_span_logprobs": [
+        -24.62368392944336,
+        -11.311325073242188,
+        -13.690240859985352
+      ],
+      "span_absolute_deltas": [
+        0.00780487060546875,
+        0.0016851425170898438,
+        0.007527351379394531
+      ],
+      "max_span_delta": 0.00780487060546875,
+      "span_pass": true,
+      "candidate_token_ids": [
+        1006,
+        1106
+      ],
+      "sdk_candidate_logprobs": [
+        -17.67587661743164,
+        -13.950291633605957
+      ],
+      "hf_stream_candidate_logprobs": [
+        -17.69024085998535,
+        -13.955865859985352
+      ],
+      "candidate_absolute_deltas": [
+        0.014364242553710938,
+        0.005574226379394531
+      ],
+      "max_candidate_delta": 0.014364242553710938,
+      "candidate_pass": true,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": true,
+      "pass": true
+    },
+    {
+      "rid": "e067-rand-797459655-005",
+      "operation_id": "e067-rand-797459655-005-probe-1",
+      "mode": "append",
+      "decode_boundary": 12,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.744337066,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        29064,
+        306,
+        406
+      ],
+      "native_span_logprobs": [
+        -35.10173034667969,
+        -18.45167350769043,
+        -15.805822372436523
+      ],
+      "hf_stream_span_logprobs": [
+        -35.09391784667969,
+        -18.448253631591797,
+        -15.812601089477539
+      ],
+      "span_absolute_deltas": [
+        0.0078125,
+        0.0034198760986328125,
+        0.006778717041015625
+      ],
+      "max_span_delta": 0.0078125,
+      "span_pass": true,
+      "candidate_token_ids": [],
+      "sdk_candidate_logprobs": null,
+      "hf_stream_candidate_logprobs": [],
+      "candidate_absolute_deltas": [],
+      "max_candidate_delta": 0.0,
+      "candidate_pass": null,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": true,
+      "pass": true
+    },
+    {
+      "rid": "e067-rand-797459655-006",
+      "operation_id": "e067-rand-797459655-006-probe-0",
+      "mode": "transient_probe",
+      "decode_boundary": 5,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.428422727,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        278,
+        107
+      ],
+      "native_span_logprobs": [
+        -31.982601165771484,
+        -15.750367164611816
+      ],
+      "hf_stream_span_logprobs": [
+        -31.984201431274414,
+        -15.745278358459473
+      ],
+      "span_absolute_deltas": [
+        0.0016002655029296875,
+        0.00508880615234375
+      ],
+      "max_span_delta": 0.00508880615234375,
+      "span_pass": true,
+      "candidate_token_ids": [
+        1007,
+        1107
+      ],
+      "sdk_candidate_logprobs": [
+        -16.6624755859375,
+        -12.829957008361816
+      ],
+      "hf_stream_candidate_logprobs": [
+        -16.66129493713379,
+        -12.832680702209473
+      ],
+      "candidate_absolute_deltas": [
+        0.0011806488037109375,
+        0.00272369384765625
+      ],
+      "max_candidate_delta": 0.00272369384765625,
+      "candidate_pass": true,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": true,
+      "pass": true
+    },
+    {
+      "rid": "e067-rand-797459655-006",
+      "operation_id": "e067-rand-797459655-006-probe-1",
+      "mode": "append",
+      "decode_boundary": 12,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.744337066,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        29064,
+        307,
+        407
+      ],
+      "native_span_logprobs": [
+        -25.64800262451172,
+        -13.365821838378906,
+        -13.593598365783691
+      ],
+      "hf_stream_span_logprobs": [
+        -25.669729232788086,
+        -13.363388061523438,
+        -13.593517303466797
+      ],
+      "span_absolute_deltas": [
+        0.021726608276367188,
+        0.00243377685546875,
+        8.106231689453125e-05
+      ],
+      "max_span_delta": 0.021726608276367188,
+      "span_pass": false,
+      "candidate_token_ids": [],
+      "sdk_candidate_logprobs": null,
+      "hf_stream_candidate_logprobs": [],
+      "candidate_absolute_deltas": [],
+      "max_candidate_delta": 0.0,
+      "candidate_pass": null,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": false,
+      "pass": false
+    },
+    {
+      "rid": "e067-rand-797459655-007",
+      "operation_id": "e067-rand-797459655-007-probe-0",
+      "mode": "transient_probe",
+      "decode_boundary": 5,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.428422727,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        278,
+        108,
+        208
+      ],
+      "native_span_logprobs": [
+        -32.071266174316406,
+        -14.173748016357422,
+        -12.023118019104004
+      ],
+      "hf_stream_span_logprobs": [
+        -32.07638931274414,
+        -14.168500900268555,
+        -12.010932922363281
+      ],
+      "span_absolute_deltas": [
+        0.005123138427734375,
+        0.0052471160888671875,
+        0.012185096740722656
+      ],
+      "max_span_delta": 0.012185096740722656,
+      "span_pass": true,
+      "candidate_token_ids": [
+        1008,
+        1108
+      ],
+      "sdk_candidate_logprobs": [
+        -11.061203956604004,
+        -15.494797706604004
+      ],
+      "hf_stream_candidate_logprobs": [
+        -11.065620422363281,
+        -15.497261047363281
+      ],
+      "candidate_absolute_deltas": [
+        0.004416465759277344,
+        0.0024633407592773438
+      ],
+      "max_candidate_delta": 0.004416465759277344,
+      "candidate_pass": true,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": true,
+      "pass": true
+    },
+    {
+      "rid": "e067-rand-797459655-007",
+      "operation_id": "e067-rand-797459655-007-probe-1",
+      "mode": "append",
+      "decode_boundary": 12,
+      "plan_identity_verified": true,
+      "forward_capture_monotonic": 642535.744337066,
+      "batch_size": 8,
+      "prefix_identity_verified": true,
+      "row_token_ids": [
+        29064,
+        308,
+        408
+      ],
+      "native_span_logprobs": [
+        -22.09978485107422,
+        -8.11865520477295,
+        -14.454742431640625
+      ],
+      "hf_stream_span_logprobs": [
+        -22.09783363342285,
+        -8.131232261657715,
+        -14.448931694030762
+      ],
+      "span_absolute_deltas": [
+        0.0019512176513671875,
+        0.012577056884765625,
+        0.005810737609863281
+      ],
+      "max_span_delta": 0.012577056884765625,
+      "span_pass": true,
+      "candidate_token_ids": [],
+      "sdk_candidate_logprobs": null,
+      "hf_stream_candidate_logprobs": [],
+      "candidate_absolute_deltas": [],
+      "max_candidate_delta": 0.0,
+      "candidate_pass": null,
+      "sequence_score_positions": [],
+      "sequence_score_rows": [],
+      "sdk_sequence_logprobs": [],
+      "hf_stream_sequence_logprobs": [],
+      "captured_batch_sequence_logprobs": [],
+      "sequence_hf_absolute_deltas": [],
+      "sequence_native_absolute_deltas": [],
+      "sequence_score_pass": null,
+      "operation_pass": true,
+      "pass": true
+    }
+  ],
+  "errors": []
+}

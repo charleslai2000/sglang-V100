@@ -1,0 +1,28 @@
+{
+  "run_id": "20261216T082032Z-sequence-score-922604d5",
+  "identity_and_forward": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T082032Z-sequence-score-922604d5/identity-and-forward-check.json",
+  "identity_pass": true,
+  "batch8_sequence_score_pass": true,
+  "hf_oracle_exit_code": 1,
+  "hf_oracle": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T082032Z-sequence-score-922604d5/streaming-hf-oracle.json",
+  "single_row_result_count": 1,
+  "single_row_indices": [
+    3
+  ],
+  "single_row_results": [
+    "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T082032Z-sequence-score-922604d5/single-row-03.json"
+  ],
+  "single_row_pass_count": 1,
+  "batch_logprob_tensors": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T082032Z-sequence-score-922604d5/batch-logprob-tensors.jsonl",
+  "mamba_state_copy_trace": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T082032Z-sequence-score-922604d5/mamba-state-copy.jsonl",
+  "mamba_state_tensors": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T082032Z-sequence-score-922604d5/mamba-state-copy-tensors.pt",
+  "batch_layer_tensors": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T082032Z-sequence-score-922604d5/batch-layer-tensors.jsonl",
+  "kv_prefix_trace": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T082032Z-sequence-score-922604d5/kv-prefix-map.jsonl",
+  "evidence": {
+    "clients": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T082032Z-sequence-score-922604d5/clients",
+    "transactions": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T082032Z-sequence-score-922604d5/transactions.jsonl",
+    "forwards": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T082032Z-sequence-score-922604d5/forwards.jsonl",
+    "kv_prefix_map": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T082032Z-sequence-score-922604d5/kv-prefix-map.jsonl",
+    "server_log": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/sequence-score-consumer/20261216T082032Z-sequence-score-922604d5/server.log"
+  }
+}

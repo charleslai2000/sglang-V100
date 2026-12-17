@@ -1,0 +1,239 @@
+{
+  "experiment_id": "20261217T032951Z-161879edc2",
+  "baseline_commit": "79caf18d04505a749a38bbac606579a9866e13f6",
+  "source_commit": "162bce93af3a9a574ea7b528c0aafcfa93c1f4ee",
+  "orders": [
+    [
+      "A32",
+      "B0",
+      "B1"
+    ],
+    [
+      "B1",
+      "B0",
+      "A32"
+    ]
+  ],
+  "conditions": {
+    "group-1-A32": {
+      "condition": "A32",
+      "run_id": "20261217T032951Z-161879edc2-g1-A32",
+      "graph_stats": {
+        "forwards": 634,
+        "replays": 634,
+        "rows": 20288,
+        "replay_rows": 20288,
+        "padded_rows": 20288,
+        "batch_sizes": {
+          "32": 634
+        },
+        "replay_buckets": {
+          "32->32": 634
+        },
+        "fallbacks": {},
+        "row_coverage": 1.0,
+        "records": 1
+      },
+      "transaction_events": 0
+    },
+    "group-1-B0": {
+      "condition": "B0",
+      "run_id": "20261217T032951Z-161879edc2-g1-B0",
+      "graph_stats": {
+        "forwards": 886,
+        "replays": 10,
+        "rows": 24378,
+        "replay_rows": 67,
+        "padded_rows": 80,
+        "batch_sizes": {
+          "25": 113,
+          "26": 117,
+          "27": 102,
+          "28": 122,
+          "29": 108,
+          "30": 106,
+          "31": 81,
+          "32": 86,
+          "23": 2,
+          "24": 6,
+          "10": 3,
+          "11": 5,
+          "12": 2,
+          "13": 2,
+          "14": 1,
+          "15": 6,
+          "16": 2,
+          "17": 2,
+          "18": 1,
+          "19": 3,
+          "21": 3,
+          "22": 3,
+          "6": 4,
+          "7": 5,
+          "8": 1
+        },
+        "replay_buckets": {
+          "6->8": 4,
+          "7->8": 5,
+          "8->8": 1
+        },
+        "fallbacks": {
+          "above_capture_max": 876
+        },
+        "row_coverage": 0.0027483796866026745,
+        "records": 7
+      },
+      "transaction_events": 2385
+    },
+    "group-1-B1": {
+      "condition": "B1",
+      "run_id": "20261217T032951Z-161879edc2-g1-B1",
+      "graph_stats": {
+        "forwards": 693,
+        "replays": 693,
+        "rows": 19596,
+        "replay_rows": 19596,
+        "padded_rows": 22096,
+        "batch_sizes": {
+          "22": 1,
+          "24": 9,
+          "25": 94,
+          "26": 88,
+          "27": 84,
+          "28": 98,
+          "29": 95,
+          "30": 67,
+          "31": 81,
+          "32": 76
+        },
+        "replay_buckets": {
+          "22->24": 1,
+          "24->24": 9,
+          "25->32": 94,
+          "26->32": 88,
+          "27->32": 84,
+          "28->32": 98,
+          "29->32": 95,
+          "30->32": 67,
+          "31->32": 81,
+          "32->32": 76
+        },
+        "fallbacks": {},
+        "row_coverage": 1.0,
+        "records": 2
+      },
+      "transaction_events": 2385
+    },
+    "group-2-B1": {
+      "condition": "B1",
+      "run_id": "20261217T032951Z-161879edc2-g2-B1",
+      "graph_stats": {
+        "forwards": 682,
+        "replays": 682,
+        "rows": 19305,
+        "replay_rows": 19305,
+        "padded_rows": 21800,
+        "batch_sizes": {
+          "23": 1,
+          "25": 84,
+          "26": 93,
+          "27": 91,
+          "28": 99,
+          "29": 85,
+          "30": 86,
+          "31": 70,
+          "32": 71,
+          "24": 2
+        },
+        "replay_buckets": {
+          "23->24": 1,
+          "25->32": 84,
+          "26->32": 93,
+          "27->32": 91,
+          "28->32": 99,
+          "29->32": 85,
+          "30->32": 86,
+          "31->32": 70,
+          "32->32": 71,
+          "24->24": 2
+        },
+        "fallbacks": {},
+        "row_coverage": 1.0,
+        "records": 2
+      },
+      "transaction_events": 2385
+    },
+    "group-2-B0": {
+      "condition": "B0",
+      "run_id": "20261217T032951Z-161879edc2-g2-B0",
+      "graph_stats": {
+        "forwards": 731,
+        "replays": 0,
+        "rows": 20701,
+        "replay_rows": 0,
+        "padded_rows": 0,
+        "batch_sizes": {
+          "25": 88,
+          "26": 100,
+          "27": 97,
+          "28": 106,
+          "29": 93,
+          "30": 94,
+          "31": 74,
+          "32": 76,
+          "23": 1,
+          "24": 2
+        },
+        "replay_buckets": {},
+        "fallbacks": {
+          "above_capture_max": 731
+        },
+        "row_coverage": 0.0,
+        "records": 4
+      },
+      "transaction_events": 2385
+    },
+    "group-2-A32": {
+      "condition": "A32",
+      "run_id": "20261217T032951Z-161879edc2-g2-A32",
+      "graph_stats": {
+        "forwards": 634,
+        "replays": 634,
+        "rows": 20288,
+        "replay_rows": 20288,
+        "padded_rows": 20288,
+        "batch_sizes": {
+          "32": 634
+        },
+        "replay_buckets": {
+          "32->32": 634
+        },
+        "fallbacks": {},
+        "row_coverage": 1.0,
+        "records": 1
+      },
+      "transaction_events": 0
+    }
+  },
+  "fixed_workload": {
+    "requests": 96,
+    "workers": 32,
+    "output_tokens_per_request": 256,
+    "output_tokens": 24576,
+    "operations": 795,
+    "plans_dir": "/data/workspace/3rdparty/sglang-1.0/experiments/E067-v1.0-v100-compat/evidence/dynamic-ab-c32-t8-2026-12-15",
+    "seeds": [
+      6732401,
+      6732402,
+      6732403
+    ]
+  },
+  "tilelang_environment": {
+    "SGLANG_TL_PREFILL": "1",
+    "SGLANG_TL_SWA_EXTEND": "1",
+    "SGLANG_TL_PREFILL_MICRO_EXTEND_ONLY": "1",
+    "SGLANG_TL_DECODE": "0",
+    "SGLANG_TL_SHARED_DECODE": "0"
+  },
+  "measurement": "32 client workers drain 96 queued jobs; first measured SDK send through last response"
+}

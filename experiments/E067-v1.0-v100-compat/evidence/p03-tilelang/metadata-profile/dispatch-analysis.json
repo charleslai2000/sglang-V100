@@ -1,0 +1,23 @@
+{
+  "valid": true,
+  "stage_forward_count": 36,
+  "joined_forward_count": 36,
+  "operation_count": 266,
+  "dispatch_count": 396,
+  "dispatches_by_layer_and_path": {
+    "layer2:tilelang_full": 36,
+    "layer4:tilelang_swa": 36,
+    "layer6:tilelang_full": 36,
+    "layer8:tilelang_swa": 36,
+    "layer10:tilelang_full": 36,
+    "layer12:tilelang_swa": 36,
+    "layer14:tilelang_full": 36,
+    "layer16:tilelang_swa": 36,
+    "layer18:tilelang_full": 36,
+    "layer20:tilelang_swa": 36,
+    "layer22:tilelang_full": 36
+  },
+  "fallback_count": 0,
+  "physical_mapping_checks_passed": 396,
+  "errors": []
+}

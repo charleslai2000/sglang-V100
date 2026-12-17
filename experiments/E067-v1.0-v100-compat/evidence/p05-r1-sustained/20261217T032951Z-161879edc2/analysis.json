@@ -1,0 +1,781 @@
+{
+  "baseline_commit": "79caf18d04505a749a38bbac606579a9866e13f6",
+  "conditions": {
+    "group-1-A32": {
+      "aggregate_prefix": {
+        "batch_sizes": {
+          "32": 634
+        },
+        "fallbacks": {},
+        "forwards": 634,
+        "missing_forwards_vs_metrics": 131,
+        "missing_live_rows_vs_contract": 4192,
+        "note": "periodic ModelRunner snapshots omit the final interval; Prometheus counters reconcile pass totals, but the omitted per-size histogram is unknown",
+        "replay_buckets": {
+          "32->32": 634
+        },
+        "rows": 20288
+      },
+      "capture_buckets": [
+        1,
+        2,
+        4,
+        8,
+        12,
+        16,
+        24,
+        32
+      ],
+      "captured_prefix_extra_graph_slots": 0,
+      "captured_prefix_graph_row_efficiency": 1.0,
+      "client_queue_initial": 64,
+      "client_workers": 32,
+      "eager_decode_forwards": 0,
+      "effective_output_tps": 2035.618865804439,
+      "gpu_memory_mib": {
+        "after_capture": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15225 MiB",
+        "after_measurement": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15279 MiB",
+        "after_warmup": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15279 MiB"
+      },
+      "graph_capture_max": 32,
+      "graph_replay_forwards": 765,
+      "graph_replay_rate": 1.0,
+      "operations": 0,
+      "ordinary_decode_average_live_batch": 32.0,
+      "ordinary_decode_forwards": 765,
+      "ordinary_decode_rows_contract": 24480,
+      "output_tokens": 24576,
+      "prefill_cuda_graph_counters_after_arm_tick_removal": {
+        "prefill_none": 15
+      },
+      "request_latency_seconds": {
+        "max": 4.2080288720317185,
+        "p50": 4.0064782535191625,
+        "p95": 4.1833066859981045
+      },
+      "requests": 96,
+      "scheduler_stage_seconds_delta": {
+        "get_next_batch_to_run": 1.1206917019999998,
+        "idle": 0.08560951899999991,
+        "other": 0.134206795,
+        "process_batch_result": 5.851121543,
+        "process_input_requests": 0.035431528999999996,
+        "recv_requests": 0.11737725999999993,
+        "run_batch": 2.965368579,
+        "sanity_check_cache": 1.7839931320000004
+      },
+      "server_config": {
+        "cuda_graph_max_bs_decode": 32,
+        "disable_overlap_schedule": true,
+        "disable_radix_cache": true,
+        "max_mamba_cache_size": 64,
+        "max_micro_extend_batch_size": 8,
+        "max_running_requests": 32,
+        "micro_extend_max_wait_steps": 16,
+        "micro_extend_transaction_capacity": 8,
+        "page_size": 256,
+        "resolved_decode_graph_max_bs": 32,
+        "speculative_algorithm": null
+      },
+      "server_process_environment": {
+        "SGLANG_TL_DECODE": "0",
+        "SGLANG_TL_PREFILL": "1",
+        "SGLANG_TL_PREFILL_MICRO_EXTEND_ONLY": "1",
+        "SGLANG_TL_SHARED_DECODE": "0",
+        "SGLANG_TL_SWA_EXTEND": "1"
+      },
+      "wall_seconds": 12.07298694900237
+    },
+    "group-1-B0": {
+      "aggregate_prefix": {
+        "batch_sizes": {
+          "10": 3,
+          "11": 5,
+          "12": 2,
+          "13": 2,
+          "14": 1,
+          "15": 6,
+          "16": 2,
+          "17": 2,
+          "18": 1,
+          "19": 3,
+          "21": 3,
+          "22": 3,
+          "23": 2,
+          "24": 6,
+          "25": 113,
+          "26": 117,
+          "27": 102,
+          "28": 122,
+          "29": 108,
+          "30": 106,
+          "31": 81,
+          "32": 86,
+          "6": 4,
+          "7": 5,
+          "8": 1
+        },
+        "fallbacks": {
+          "above_capture_max": 876
+        },
+        "forwards": 886,
+        "missing_forwards_vs_metrics": 46,
+        "missing_live_rows_vs_contract": 102,
+        "note": "periodic ModelRunner snapshots omit the final interval; Prometheus counters reconcile pass totals, but the omitted per-size histogram is unknown",
+        "replay_buckets": {
+          "6->8": 4,
+          "7->8": 5,
+          "8->8": 1
+        },
+        "rows": 24378
+      },
+      "capture_buckets": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "captured_prefix_extra_graph_slots": 13,
+      "captured_prefix_graph_row_efficiency": 0.8375,
+      "client_queue_initial": 64,
+      "client_workers": 32,
+      "eager_decode_forwards": 876,
+      "effective_output_tps": 345.1913426171516,
+      "gpu_memory_mib": {
+        "after_capture": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15173 MiB",
+        "after_measurement": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15293 MiB",
+        "after_warmup": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15291 MiB"
+      },
+      "graph_capture_max": 8,
+      "graph_replay_forwards": 56,
+      "graph_replay_rate": 0.060085836909871244,
+      "operations": 795,
+      "ordinary_decode_average_live_batch": 26.266094420600858,
+      "ordinary_decode_forwards": 932,
+      "ordinary_decode_rows_contract": 24480,
+      "output_tokens": 24576,
+      "prefill_cuda_graph_counters_after_arm_tick_removal": {
+        "prefill_none": 53
+      },
+      "request_latency_seconds": {
+        "max": 38.13509752799291,
+        "p50": 17.89671395998448,
+        "p95": 36.17765451001469
+      },
+      "requests": 96,
+      "scheduler_stage_seconds_delta": {
+        "get_next_batch_to_run": 1.8665828109999993,
+        "idle": 0.05878973799999998,
+        "other": 12.810862524999994,
+        "process_batch_result": 1.1612328039999995,
+        "process_input_requests": 0.060783763000000025,
+        "recv_requests": 0.14673204000000006,
+        "run_batch": 52.52583651099997,
+        "sanity_check_cache": 2.6255734719999997
+      },
+      "server_config": {
+        "cuda_graph_max_bs_decode": null,
+        "disable_overlap_schedule": true,
+        "disable_radix_cache": true,
+        "max_mamba_cache_size": 64,
+        "max_micro_extend_batch_size": 8,
+        "max_running_requests": 32,
+        "micro_extend_max_wait_steps": 16,
+        "micro_extend_transaction_capacity": 8,
+        "page_size": 256,
+        "resolved_decode_graph_max_bs": 8,
+        "speculative_algorithm": null
+      },
+      "server_process_environment": {
+        "SGLANG_TL_DECODE": "0",
+        "SGLANG_TL_PREFILL": "1",
+        "SGLANG_TL_PREFILL_MICRO_EXTEND_ONLY": "1",
+        "SGLANG_TL_SHARED_DECODE": "0",
+        "SGLANG_TL_SWA_EXTEND": "1"
+      },
+      "transactions": {
+        "dispatch_reason_per_operation": {
+          "full": 784,
+          "idle": 3,
+          "timeout": 8
+        },
+        "forward_batch_size_distribution": {
+          "1": 1,
+          "2": 1,
+          "3": 1,
+          "5": 1,
+          "8": 98
+        },
+        "operation_count": 795,
+        "ready_to_dispatch_seconds_per_operation": {
+          "count": 795,
+          "max": 2.6060103729832917,
+          "mean": 0.27024961449733037,
+          "p50": 0.18653582001570612,
+          "p95": 0.8369864219566807
+        },
+        "ready_to_reservation_release_marker_seconds_per_operation": {
+          "count": 795,
+          "max": 2.9687336049973965,
+          "mean": 0.376596744625343,
+          "p50": 0.265379645046778,
+          "p95": 1.0564562099752948
+        },
+        "reservation_release_marker_semantics": "after_cleanup is recorded after TemporaryKVReservation.release; it precedes sampling-state release, MicroExtendTransaction.discard, pending-map removal, and _resume/merge_batch, which have no independent timestamps",
+        "transaction_forward_count": 102,
+        "unique_forward_phase_interval_union_seconds": {
+          "dispatch_to_forward_start": 1.5409474308835343,
+          "forward_complete_to_last_decision": 0.6202040100470185,
+          "forward_start_to_complete": 6.930658281897195,
+          "last_decision_to_reservation_release_marker": 2.7737020301865414
+        },
+        "unique_forward_stage_wall_seconds": {
+          "batched_sampling_info_construct_ms": 0.057950990999999966,
+          "copy_done_wait": 0.000445218,
+          "cuda_synchronize_wait": 0.012214444999999996,
+          "forward_batch_and_geometry": 0.08224752799999997,
+          "forward_host_enqueue": 6.91814254,
+          "native_prepare_and_reservation_adopt": 0.36406232399999994,
+          "row_result_and_forward_batch_slice": 0.38837049600000006,
+          "sampling_history_penalizer_updates": 0.0,
+          "sampling_history_replay_ms": 0.0018914440000000006,
+          "sampling_history_tokens_replayed": 0.0,
+          "sampling_state_prepare": 0.068248199
+        }
+      },
+      "wall_seconds": 71.1952965380624
+    },
+    "group-1-B1": {
+      "aggregate_prefix": {
+        "batch_sizes": {
+          "22": 1,
+          "24": 9,
+          "25": 94,
+          "26": 88,
+          "27": 84,
+          "28": 98,
+          "29": 95,
+          "30": 67,
+          "31": 81,
+          "32": 76
+        },
+        "fallbacks": {},
+        "forwards": 693,
+        "missing_forwards_vs_metrics": 225,
+        "missing_live_rows_vs_contract": 4884,
+        "note": "periodic ModelRunner snapshots omit the final interval; Prometheus counters reconcile pass totals, but the omitted per-size histogram is unknown",
+        "replay_buckets": {
+          "22->24": 1,
+          "24->24": 9,
+          "25->32": 94,
+          "26->32": 88,
+          "27->32": 84,
+          "28->32": 98,
+          "29->32": 95,
+          "30->32": 67,
+          "31->32": 81,
+          "32->32": 76
+        },
+        "rows": 19596
+      },
+      "capture_buckets": [
+        1,
+        2,
+        4,
+        8,
+        12,
+        16,
+        24,
+        32
+      ],
+      "captured_prefix_extra_graph_slots": 2500,
+      "captured_prefix_graph_row_efficiency": 0.8868573497465605,
+      "client_queue_initial": 64,
+      "client_workers": 32,
+      "eager_decode_forwards": 0,
+      "effective_output_tps": 984.8072352049098,
+      "gpu_memory_mib": {
+        "after_capture": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15225 MiB",
+        "after_measurement": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15313 MiB",
+        "after_warmup": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15295 MiB"
+      },
+      "graph_capture_max": 32,
+      "graph_replay_forwards": 918,
+      "graph_replay_rate": 1.0,
+      "operations": 795,
+      "ordinary_decode_average_live_batch": 26.666666666666668,
+      "ordinary_decode_forwards": 918,
+      "ordinary_decode_rows_contract": 24480,
+      "output_tokens": 24576,
+      "prefill_cuda_graph_counters_after_arm_tick_removal": {
+        "prefill_none": 60
+      },
+      "request_latency_seconds": {
+        "max": 9.819815950002521,
+        "p50": 8.034991867491044,
+        "p95": 9.148191367974505
+      },
+      "requests": 96,
+      "scheduler_stage_seconds_delta": {
+        "get_next_batch_to_run": 1.2860358559999994,
+        "idle": 0.047545681000000006,
+        "other": 9.179775956999999,
+        "process_batch_result": 6.850265074999999,
+        "process_input_requests": 0.05899777799999995,
+        "recv_requests": 0.11061864300000002,
+        "run_batch": 5.252343783,
+        "sanity_check_cache": 1.9069679480000006
+      },
+      "server_config": {
+        "cuda_graph_max_bs_decode": 32,
+        "disable_overlap_schedule": true,
+        "disable_radix_cache": true,
+        "max_mamba_cache_size": 64,
+        "max_micro_extend_batch_size": 8,
+        "max_running_requests": 32,
+        "micro_extend_max_wait_steps": 16,
+        "micro_extend_transaction_capacity": 8,
+        "page_size": 256,
+        "resolved_decode_graph_max_bs": 32,
+        "speculative_algorithm": null
+      },
+      "server_process_environment": {
+        "SGLANG_TL_DECODE": "0",
+        "SGLANG_TL_PREFILL": "1",
+        "SGLANG_TL_PREFILL_MICRO_EXTEND_ONLY": "1",
+        "SGLANG_TL_SHARED_DECODE": "0",
+        "SGLANG_TL_SWA_EXTEND": "1"
+      },
+      "transactions": {
+        "dispatch_reason_per_operation": {
+          "full": 784,
+          "idle": 2,
+          "timeout": 9
+        },
+        "forward_batch_size_distribution": {
+          "2": 2,
+          "7": 1,
+          "8": 98
+        },
+        "operation_count": 795,
+        "ready_to_dispatch_seconds_per_operation": {
+          "count": 795,
+          "max": 0.6302996469894424,
+          "mean": 0.07718766335567823,
+          "p50": 0.057431429042480886,
+          "p95": 0.23848592303693295
+        },
+        "ready_to_reservation_release_marker_seconds_per_operation": {
+          "count": 795,
+          "max": 0.7013695130590349,
+          "mean": 0.15329221969971188,
+          "p50": 0.13171841902658343,
+          "p95": 0.3131386350141838
+        },
+        "reservation_release_marker_semantics": "after_cleanup is recorded after TemporaryKVReservation.release; it precedes sampling-state release, MicroExtendTransaction.discard, pending-map removal, and _resume/merge_batch, which have no independent timestamps",
+        "transaction_forward_count": 101,
+        "unique_forward_phase_interval_union_seconds": {
+          "dispatch_to_forward_start": 1.105432579992339,
+          "forward_complete_to_last_decision": 0.47441944177262485,
+          "forward_start_to_complete": 4.929401813540608,
+          "last_decision_to_reservation_release_marker": 1.940014554769732
+        },
+        "unique_forward_stage_wall_seconds": {
+          "batched_sampling_info_construct_ms": 0.041706157,
+          "copy_done_wait": 0.00024205999999999992,
+          "cuda_synchronize_wait": 0.010505201999999998,
+          "forward_batch_and_geometry": 0.05724062900000002,
+          "forward_host_enqueue": 4.918654695,
+          "native_prepare_and_reservation_adopt": 0.2668341500000001,
+          "row_result_and_forward_batch_slice": 0.29092122099999995,
+          "sampling_history_penalizer_updates": 0.0,
+          "sampling_history_replay_ms": 0.0017091349999999994,
+          "sampling_history_tokens_replayed": 0.0,
+          "sampling_state_prepare": 0.05033614599999999
+        }
+      },
+      "wall_seconds": 24.955137534998357
+    },
+    "group-2-A32": {
+      "aggregate_prefix": {
+        "batch_sizes": {
+          "32": 634
+        },
+        "fallbacks": {},
+        "forwards": 634,
+        "missing_forwards_vs_metrics": 131,
+        "missing_live_rows_vs_contract": 4192,
+        "note": "periodic ModelRunner snapshots omit the final interval; Prometheus counters reconcile pass totals, but the omitted per-size histogram is unknown",
+        "replay_buckets": {
+          "32->32": 634
+        },
+        "rows": 20288
+      },
+      "capture_buckets": [
+        1,
+        2,
+        4,
+        8,
+        12,
+        16,
+        24,
+        32
+      ],
+      "captured_prefix_extra_graph_slots": 0,
+      "captured_prefix_graph_row_efficiency": 1.0,
+      "client_queue_initial": 64,
+      "client_workers": 32,
+      "eager_decode_forwards": 0,
+      "effective_output_tps": 2052.7164132610733,
+      "gpu_memory_mib": {
+        "after_capture": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15225 MiB",
+        "after_measurement": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15279 MiB",
+        "after_warmup": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15279 MiB"
+      },
+      "graph_capture_max": 32,
+      "graph_replay_forwards": 765,
+      "graph_replay_rate": 1.0,
+      "operations": 0,
+      "ordinary_decode_average_live_batch": 32.0,
+      "ordinary_decode_forwards": 765,
+      "ordinary_decode_rows_contract": 24480,
+      "output_tokens": 24576,
+      "prefill_cuda_graph_counters_after_arm_tick_removal": {
+        "prefill_none": 15
+      },
+      "request_latency_seconds": {
+        "max": 4.090868585975841,
+        "p50": 3.977139594964683,
+        "p95": 4.0606170509709045
+      },
+      "requests": 96,
+      "scheduler_stage_seconds_delta": {
+        "get_next_batch_to_run": 1.152164498,
+        "idle": 0.08316325299999994,
+        "other": 0.11611520500000008,
+        "process_batch_result": 5.900387321,
+        "process_input_requests": 0.03193618199999999,
+        "recv_requests": 0.10312437399999991,
+        "run_batch": 2.9197172689999995,
+        "sanity_check_cache": 1.7883777170000004
+      },
+      "server_config": {
+        "cuda_graph_max_bs_decode": 32,
+        "disable_overlap_schedule": true,
+        "disable_radix_cache": true,
+        "max_mamba_cache_size": 64,
+        "max_micro_extend_batch_size": 8,
+        "max_running_requests": 32,
+        "micro_extend_max_wait_steps": 16,
+        "micro_extend_transaction_capacity": 8,
+        "page_size": 256,
+        "resolved_decode_graph_max_bs": 32,
+        "speculative_algorithm": null
+      },
+      "server_process_environment": {
+        "SGLANG_TL_DECODE": "0",
+        "SGLANG_TL_PREFILL": "1",
+        "SGLANG_TL_PREFILL_MICRO_EXTEND_ONLY": "1",
+        "SGLANG_TL_SHARED_DECODE": "0",
+        "SGLANG_TL_SWA_EXTEND": "1"
+      },
+      "wall_seconds": 11.972428262000903
+    },
+    "group-2-B0": {
+      "aggregate_prefix": {
+        "batch_sizes": {
+          "23": 1,
+          "24": 2,
+          "25": 88,
+          "26": 100,
+          "27": 97,
+          "28": 106,
+          "29": 93,
+          "30": 94,
+          "31": 74,
+          "32": 76
+        },
+        "fallbacks": {
+          "above_capture_max": 731
+        },
+        "forwards": 731,
+        "missing_forwards_vs_metrics": 201,
+        "missing_live_rows_vs_contract": 3779,
+        "note": "periodic ModelRunner snapshots omit the final interval; Prometheus counters reconcile pass totals, but the omitted per-size histogram is unknown",
+        "replay_buckets": {},
+        "rows": 20701
+      },
+      "capture_buckets": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "captured_prefix_extra_graph_slots": 0,
+      "captured_prefix_graph_row_efficiency": null,
+      "client_queue_initial": 64,
+      "client_workers": 32,
+      "eager_decode_forwards": 876,
+      "effective_output_tps": 512.1246763790147,
+      "gpu_memory_mib": {
+        "after_capture": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15173 MiB",
+        "after_measurement": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15293 MiB",
+        "after_warmup": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15291 MiB"
+      },
+      "graph_capture_max": 8,
+      "graph_replay_forwards": 56,
+      "graph_replay_rate": 0.060085836909871244,
+      "operations": 795,
+      "ordinary_decode_average_live_batch": 26.266094420600858,
+      "ordinary_decode_forwards": 932,
+      "ordinary_decode_rows_contract": 24480,
+      "output_tokens": 24576,
+      "prefill_cuda_graph_counters_after_arm_tick_removal": {
+        "prefill_none": 53
+      },
+      "request_latency_seconds": {
+        "max": 18.565281945979223,
+        "p50": 15.607558379939292,
+        "p95": 16.943438548012637
+      },
+      "requests": 96,
+      "scheduler_stage_seconds_delta": {
+        "get_next_batch_to_run": 1.2125926909999998,
+        "idle": 0.04678707500000001,
+        "other": 8.327735898000004,
+        "process_batch_result": 1.028147885,
+        "process_input_requests": 0.05370015300000004,
+        "recv_requests": 0.10542720500000002,
+        "run_batch": 35.580919224,
+        "sanity_check_cache": 1.8550465229999995
+      },
+      "server_config": {
+        "cuda_graph_max_bs_decode": null,
+        "disable_overlap_schedule": true,
+        "disable_radix_cache": true,
+        "max_mamba_cache_size": 64,
+        "max_micro_extend_batch_size": 8,
+        "max_running_requests": 32,
+        "micro_extend_max_wait_steps": 16,
+        "micro_extend_transaction_capacity": 8,
+        "page_size": 256,
+        "resolved_decode_graph_max_bs": 8,
+        "speculative_algorithm": null
+      },
+      "server_process_environment": {
+        "SGLANG_TL_DECODE": "0",
+        "SGLANG_TL_PREFILL": "1",
+        "SGLANG_TL_PREFILL_MICRO_EXTEND_ONLY": "1",
+        "SGLANG_TL_SHARED_DECODE": "0",
+        "SGLANG_TL_SWA_EXTEND": "1"
+      },
+      "transactions": {
+        "dispatch_reason_per_operation": {
+          "full": 784,
+          "idle": 3,
+          "timeout": 8
+        },
+        "forward_batch_size_distribution": {
+          "1": 1,
+          "2": 1,
+          "3": 1,
+          "5": 1,
+          "8": 98
+        },
+        "operation_count": 795,
+        "ready_to_dispatch_seconds_per_operation": {
+          "count": 795,
+          "max": 1.1437719939276576,
+          "mean": 0.183079865231741,
+          "p50": 0.15942820603959262,
+          "p95": 0.49958539695944637
+        },
+        "ready_to_reservation_release_marker_seconds_per_operation": {
+          "count": 795,
+          "max": 1.2100095989881083,
+          "mean": 0.25190968083572113,
+          "p50": 0.22557329991832376,
+          "p95": 0.5679947980679572
+        },
+        "reservation_release_marker_semantics": "after_cleanup is recorded after TemporaryKVReservation.release; it precedes sampling-state release, MicroExtendTransaction.discard, pending-map removal, and _resume/merge_batch, which have no independent timestamps",
+        "transaction_forward_count": 102,
+        "unique_forward_phase_interval_union_seconds": {
+          "dispatch_to_forward_start": 1.013695047236979,
+          "forward_complete_to_last_decision": 0.42985411221161485,
+          "forward_start_to_complete": 4.509207103634253,
+          "last_decision_to_reservation_release_marker": 1.7407476728549227
+        },
+        "unique_forward_stage_wall_seconds": {
+          "batched_sampling_info_construct_ms": 0.038409382,
+          "copy_done_wait": 0.00023732099999999992,
+          "cuda_synchronize_wait": 0.015271104000000004,
+          "forward_batch_and_geometry": 0.052164365,
+          "forward_host_enqueue": 4.4937003350000015,
+          "native_prepare_and_reservation_adopt": 0.24650243299999997,
+          "row_result_and_forward_batch_slice": 0.264134935,
+          "sampling_history_penalizer_updates": 0.0,
+          "sampling_history_replay_ms": 0.0015695219999999998,
+          "sampling_history_tokens_replayed": 0.0,
+          "sampling_state_prepare": 0.04676730499999998
+        }
+      },
+      "wall_seconds": 47.988314435002394
+    },
+    "group-2-B1": {
+      "aggregate_prefix": {
+        "batch_sizes": {
+          "23": 1,
+          "24": 2,
+          "25": 84,
+          "26": 93,
+          "27": 91,
+          "28": 99,
+          "29": 85,
+          "30": 86,
+          "31": 70,
+          "32": 71
+        },
+        "fallbacks": {},
+        "forwards": 682,
+        "missing_forwards_vs_metrics": 250,
+        "missing_live_rows_vs_contract": 5175,
+        "note": "periodic ModelRunner snapshots omit the final interval; Prometheus counters reconcile pass totals, but the omitted per-size histogram is unknown",
+        "replay_buckets": {
+          "23->24": 1,
+          "24->24": 2,
+          "25->32": 84,
+          "26->32": 93,
+          "27->32": 91,
+          "28->32": 99,
+          "29->32": 85,
+          "30->32": 86,
+          "31->32": 70,
+          "32->32": 71
+        },
+        "rows": 19305
+      },
+      "capture_buckets": [
+        1,
+        2,
+        4,
+        8,
+        12,
+        16,
+        24,
+        32
+      ],
+      "captured_prefix_extra_graph_slots": 2495,
+      "captured_prefix_graph_row_efficiency": 0.8855504587155963,
+      "client_queue_initial": 64,
+      "client_workers": 32,
+      "eager_decode_forwards": 0,
+      "effective_output_tps": 943.9050802143082,
+      "gpu_memory_mib": {
+        "after_capture": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15225 MiB",
+        "after_measurement": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15313 MiB",
+        "after_warmup": "GPU-eaeb0cc6-58aa-8413-bef3-7fb075992189, 15295 MiB"
+      },
+      "graph_capture_max": 32,
+      "graph_replay_forwards": 932,
+      "graph_replay_rate": 1.0,
+      "operations": 795,
+      "ordinary_decode_average_live_batch": 26.266094420600858,
+      "ordinary_decode_forwards": 932,
+      "ordinary_decode_rows_contract": 24480,
+      "output_tokens": 24576,
+      "prefill_cuda_graph_counters_after_arm_tick_removal": {
+        "prefill_none": 53
+      },
+      "request_latency_seconds": {
+        "max": 10.010115093085915,
+        "p50": 8.275529107952025,
+        "p95": 9.350577823002823
+      },
+      "requests": 96,
+      "scheduler_stage_seconds_delta": {
+        "get_next_batch_to_run": 1.4813634460000003,
+        "idle": 0.046280852999999955,
+        "other": 10.041177338,
+        "process_batch_result": 7.308846085000001,
+        "process_input_requests": 0.06201708799999999,
+        "recv_requests": 0.120432027,
+        "run_batch": 5.434139319,
+        "sanity_check_cache": 2.194763517000001
+      },
+      "server_config": {
+        "cuda_graph_max_bs_decode": 32,
+        "disable_overlap_schedule": true,
+        "disable_radix_cache": true,
+        "max_mamba_cache_size": 64,
+        "max_micro_extend_batch_size": 8,
+        "max_running_requests": 32,
+        "micro_extend_max_wait_steps": 16,
+        "micro_extend_transaction_capacity": 8,
+        "page_size": 256,
+        "resolved_decode_graph_max_bs": 32,
+        "speculative_algorithm": null
+      },
+      "server_process_environment": {
+        "SGLANG_TL_DECODE": "0",
+        "SGLANG_TL_PREFILL": "1",
+        "SGLANG_TL_PREFILL_MICRO_EXTEND_ONLY": "1",
+        "SGLANG_TL_SHARED_DECODE": "0",
+        "SGLANG_TL_SWA_EXTEND": "1"
+      },
+      "transactions": {
+        "dispatch_reason_per_operation": {
+          "full": 784,
+          "idle": 3,
+          "timeout": 8
+        },
+        "forward_batch_size_distribution": {
+          "1": 1,
+          "2": 1,
+          "3": 1,
+          "5": 1,
+          "8": 98
+        },
+        "operation_count": 795,
+        "ready_to_dispatch_seconds_per_operation": {
+          "count": 795,
+          "max": 0.7884424269432202,
+          "mean": 0.07707517139405691,
+          "p50": 0.05880037695169449,
+          "p95": 0.2193978379946202
+        },
+        "ready_to_reservation_release_marker_seconds_per_operation": {
+          "count": 795,
+          "max": 0.858654115931131,
+          "mean": 0.15816001989161185,
+          "p50": 0.1397444859612733,
+          "p95": 0.2966753940563649
+        },
+        "reservation_release_marker_semantics": "after_cleanup is recorded after TemporaryKVReservation.release; it precedes sampling-state release, MicroExtendTransaction.discard, pending-map removal, and _resume/merge_batch, which have no independent timestamps",
+        "transaction_forward_count": 102,
+        "unique_forward_phase_interval_union_seconds": {
+          "dispatch_to_forward_start": 1.2013401492731646,
+          "forward_complete_to_last_decision": 0.5027271644212306,
+          "forward_start_to_complete": 5.320865452638827,
+          "last_decision_to_reservation_release_marker": 2.0461919421795756
+        },
+        "unique_forward_stage_wall_seconds": {
+          "batched_sampling_info_construct_ms": 0.046640682,
+          "copy_done_wait": 0.0002746189999999999,
+          "cuda_synchronize_wait": 0.009178242000000001,
+          "forward_batch_and_geometry": 0.06155887899999998,
+          "forward_host_enqueue": 5.311383299999998,
+          "native_prepare_and_reservation_adopt": 0.30047247400000004,
+          "row_result_and_forward_batch_slice": 0.312718863,
+          "sampling_history_penalizer_updates": 0.0,
+          "sampling_history_replay_ms": 0.0016153600000000001,
+          "sampling_history_tokens_replayed": 0.0,
+          "sampling_state_prepare": 0.055809259000000014
+        }
+      },
+      "wall_seconds": 26.036516292952
+    }
+  },
+  "experiment_id": "20261217T032951Z-161879edc2",
+  "fixed_plan_pairs_verified": true,
+  "source_commit": "162bce93af3a9a574ea7b528c0aafcfa93c1f4ee"
+}
