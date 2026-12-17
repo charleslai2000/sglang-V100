@@ -1196,6 +1196,12 @@ class SchedulerMicroExtendExecutor:
             batch._e067_micro_extend_forward_id = (
                 forward_batch._e067_micro_extend_forward_id
             )
+            batch._e067_micro_extend_modes = (
+                forward_batch._e067_micro_extend_modes
+            )
+            batch._e067_micro_extend_span_lengths = (
+                forward_batch._e067_micro_extend_span_lengths
+            )
             geometry = self._compute_extend_geometry(
                 forward_batch, batch, len(prepared_rows)
             )

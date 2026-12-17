@@ -398,7 +398,13 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                     )
                 if label == "P1":
                     stats = result["p06_prefill_bcg_stats_delta"]
-                    if stats["replays"] != 1 or not raw_logits_path.exists():
+                    if (
+                        stats["transaction_forwards"] != 1
+                        or stats["qualified_probe_forwards"] != 1
+                        or stats["replays"] != 1
+                        or stats["replayed_graph_segments"] <= 0
+                        or not raw_logits_path.exists()
+                    ):
                         raise RuntimeError(
                             f"P1 smoke did not prove one BCG replay and raw logits: {stats}"
                         )
@@ -454,6 +460,11 @@ def main():
     parser.add_argument("--plans-dir", type=Path, default=p05.PLAN_DIR)
     parser.add_argument("--run-id", default=None)
     parser.add_argument("--smoke-only", action="store_true")
+    parser.add_argument(
+        "--smoke-from-eager-dir",
+        type=Path,
+        help="Reuse a completed P0 diagnostic service directory and run only P1.",
+    )
     args = parser.parse_args()
     p02.PORT = args.port
     p05.PLAN_DIR = args.plans_dir
@@ -485,8 +496,9 @@ def main():
         "conditions": {},
     }
     (root / "experiment.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    if args.smoke_only:
-        for label in ("P0", "P1"):
+    if args.smoke_only or args.smoke_from_eager_dir:
+        labels = ("P1",) if args.smoke_from_eager_dir else ("P0", "P1")
+        for label in labels:
             print(f"Starting smoke: {label}", flush=True)
             manifest["conditions"][f"smoke-{label}"] = _run_condition(
                 root, experiment_id, 0, label
@@ -494,11 +506,16 @@ def main():
             (root / "experiment.json").write_text(
                 json.dumps(manifest, indent=2) + "\n"
             )
+        p0_service_dir = (
+            args.smoke_from_eager_dir
+            if args.smoke_from_eager_dir
+            else root / "group-0/service-P0"
+        )
         outputs = {
-            label: json.loads(
-                (root / f"group-0/service-{label}/{label}-sustained.json").read_text()
-            )
-            for label in ("P0", "P1")
+            "P0": json.loads((p0_service_dir / "P0-sustained.json").read_text()),
+            "P1": json.loads(
+                (root / "group-0/service-P1/P1-sustained.json").read_text()
+            ),
         }
         by_logical = {
             label: {row["logical_request_id"]: row for row in data["results"]}
@@ -509,7 +526,8 @@ def main():
 
         raw_records = {}
         for label in ("P0", "P1"):
-            capture_path = root / f"group-0/service-{label}/batch-forward-measured.jsonl"
+            service_dir = p0_service_dir if label == "P0" else root / "group-0/service-P1"
+            capture_path = service_dir / "batch-forward-measured.jsonl"
             records = [
                 json.loads(line)
                 for line in capture_path.read_text().splitlines()
@@ -528,7 +546,7 @@ def main():
                 )
             raw_records[label] = matches[0]
         raw_eager = torch.load(
-            root / "group-0/service-P0/raw-logits.pt",
+            p0_service_dir / "raw-logits.pt",
             map_location="cpu",
             weights_only=True,
         )
@@ -598,6 +616,7 @@ def main():
         smoke_report = {
             "experiment_id": experiment_id,
             "source_commit": manifest["source_commit"],
+            "reused_p0_service_dir": str(p0_service_dir),
             "eager_vs_bcg_same_sdk_prompts_and_outputs": True,
             "raw_logits_shape": list(raw_eager.shape),
             "raw_logits_max_abs_diff": raw_max_abs_diff,

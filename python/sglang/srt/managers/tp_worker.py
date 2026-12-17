@@ -678,6 +678,12 @@ class TpModelWorker(BaseTpWorker):
             forward_batch._e067_micro_extend_forward_id = getattr(
                 batch, "_e067_micro_extend_forward_id", None
             )
+            forward_batch._e067_micro_extend_modes = getattr(
+                batch, "_e067_micro_extend_modes", ()
+            )
+            forward_batch._e067_micro_extend_span_lengths = getattr(
+                batch, "_e067_micro_extend_span_lengths", ()
+            )
 
         # Deprecated kwarg: pre-planners mark the batch themselves now.
         forward_batch.apply_deprecated_skip_attn_backend_init(skip_attn_backend_init)
