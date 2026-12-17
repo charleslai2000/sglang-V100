@@ -321,19 +321,6 @@ def _e067_transient_probe_prefill_graph_eligible(forward_batch: ForwardBatch) ->
     )
 
 
-def _e067_prefill_graph_token_pool_eligible(
-    forward_batch: ForwardBatch, *, opt_in: bool, breakable_backend: bool
-) -> bool:
-    if forward_batch.token_indices_to_pool is None:
-        return True
-    return (
-        opt_in
-        and breakable_backend
-        and getattr(forward_batch, "_e067_micro_extend_transaction", False)
-        and _e067_transient_probe_prefill_graph_eligible(forward_batch)
-    )
-
-
 def _e067_p06_transaction_graph_allowed(
     *,
     experiment_support: bool,
@@ -341,8 +328,12 @@ def _e067_p06_transaction_graph_allowed(
     replay_enabled: bool,
     eligible_probe: bool,
     breakable_backend: bool,
+    native_token_pool_eligible: bool,
 ) -> bool:
     """Select P06's transaction replay while preserving ordinary Prefill."""
+    # Keep the native setwise-readout restriction for every model and route.
+    if not native_token_pool_eligible:
+        return False
     if not experiment_support:
         # Keep the pre-P06 opt-in contract intact when the experiment-specific
         # LFM3 support flag is closed.
@@ -2277,6 +2268,9 @@ class ModelRunner:
                 replay_enabled=prefill_graph_opt_in,
                 eligible_probe=prefill_probe_eligible,
                 breakable_backend=prefill_backend_is_breakable,
+                native_token_pool_eligible=(
+                    forward_batch.token_indices_to_pool is None
+                ),
             )
             prefill_runner_available = (
                 not isinstance(self.prefill_cuda_graph_runner, EagerRunner)
@@ -2289,11 +2283,7 @@ class ModelRunner:
                 and self.prefill_cuda_graph_runner.can_run_graph(forward_batch)
             )
             prefill_graph_token_pool_eligible = (
-                _e067_prefill_graph_token_pool_eligible(
-                    forward_batch,
-                    opt_in=prefill_graph_opt_in,
-                    breakable_backend=prefill_backend_is_breakable,
-                )
+                forward_batch.token_indices_to_pool is None
             )
             prefill_context_parallel_eligible = (
                 prefill_graph_shape_eligible
@@ -2313,10 +2303,10 @@ class ModelRunner:
                     fallback_reason = "prefill_backend_not_breakable"
                 elif not prefill_runner_available:
                     fallback_reason = "prefill_graph_runner_unavailable"
-                elif not prefill_graph_shape_eligible:
-                    fallback_reason = "native_graph_ineligible"
                 elif not prefill_graph_token_pool_eligible:
                     fallback_reason = "token_indices_to_pool"
+                elif not prefill_graph_shape_eligible:
+                    fallback_reason = "native_graph_ineligible"
                 elif not prefill_context_parallel_eligible:
                     fallback_reason = "context_parallel_ineligible"
 
