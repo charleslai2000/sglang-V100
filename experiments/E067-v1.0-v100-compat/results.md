@@ -243,7 +243,7 @@ A diagnostic-only A/C1 pair with the same 96 frozen requests completed 24,576 ou
 
 ### P06-R1 accepted fixed-load result and Decode accounting
 
-- R1 uses `evidence/20261217T-p06-r1-paired-3af3028685/`; all four conditions ran the same source `3af30286852112e7392a15c02d1bd99136aa10f5`. Final candidate `e9c36a704f87efd7bb840f01b8bd9a250b5155ba` differs only in preserving previous routing when the explicit P06 support flag is off; both measured sides enabled P06 support, so their tested dispatch is identical. P0→P1 and reverse order each used 96 requests, 32 clients, 24,576 output tokens and 795 Operations. Original P06-R1 accepted result retained: P1 aggregate Output TPS 1,087.43 vs P0 982.78 (+10.65%), total client wall 45.200 s vs 50.013 s (-9.62%).
+- R1 uses `evidence/p06-breakable-prefill/20261217T-p06-r1-paired-3af3028685/`; all four conditions ran the same source `3af30286852112e7392a15c02d1bd99136aa10f5`. Final candidate `e9c36a704f87efd7bb840f01b8bd9a250b5155ba` differs only in preserving previous routing when the explicit P06 support flag is off; both measured sides enabled P06 support, so their tested dispatch is identical. P0→P1 and reverse order each used 96 requests, 32 clients, 24,576 output tokens and 795 Operations. Original P06-R1 accepted result retained: P1 aggregate Output TPS 1,087.43 vs P0 982.78 (+10.65%), total client wall 45.200 s vs 50.013 s (-9.62%).
 
 | Order | Side | Client wall (s) | Output TPS | Request P50/P95 (s) | Decode Forwards | Effective batch | Padding slots | Transaction Forwards / histogram |
 |---|---|---:|---:|---:|---:|---:|---:|---|
@@ -284,7 +284,7 @@ All formal Decode counters reconcile to exactly 24,480 replay rows (the 24,576 o
 |---|---|
 | Single-bucket smoke observer, ledgers and SDK results | `evidence/p06-breakable-prefill/p06-singlebucket-smoke-r2/group-0/service-{P0,P1}/` |
 | Single-bucket formal results and row-level measured transaction ledger | `evidence/p06-breakable-prefill/p06-singlebucket-perf-r2/group-{1,2}/service-{P0,P1}/`; source artifact index: `evidence/p06-breakable-prefill/p06-singlebucket-perf-r2/evidence-index.json` |
-| P06-R1 paired sustained JSON, Decode aggregates and transaction ledgers | `evidence/20261217T-p06-r1-paired-3af3028685/group-{1,2}/service-{P0,P1}/` |
-| P06-R1 experiment manifest and fixed plan identity | `evidence/20261217T-p06-r1-paired-3af3028685/experiment.json` |
+| P06-R1 paired sustained JSON, Decode aggregates and transaction ledgers | `evidence/p06-breakable-prefill/20261217T-p06-r1-paired-3af3028685/group-{1,2}/service-{P0,P1}/` |
+| P06-R1 experiment manifest and fixed plan identity | `evidence/p06-breakable-prefill/20261217T-p06-r1-paired-3af3028685/experiment.json` |
 
 P06-R2 does not reopen the numerical oracle, change any tolerance, run P07, or alter the frozen P06-R1 performance ruling.
