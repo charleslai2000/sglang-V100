@@ -306,6 +306,57 @@ def test_resolve_pending_batches_only_contiguous_same_forward_resumes():
     assert resume_groups == [["op-0", "op-1"], ["op-2"], ["op-3"]]
 
 
+def test_resolve_pending_failure_aborts_only_failed_member_and_resumes_peer():
+    executor, _ = _executor([])
+    transactions = []
+    for index in range(2):
+        req, step = _request(f"failure-peer-{index}", f"failure-peer-op-{index}")
+        req.finished = lambda: False
+        req.sampling_params = SimpleNamespace(repetition_penalty=1.1)
+        transactions.append(
+            SimpleNamespace(
+                req=req,
+                step=step,
+                operation={
+                    "_execution_batch_id": "shared-forward",
+                    "mode": "transient_probe",
+                },
+                decision_not_before=0.0,
+            )
+        )
+    executor.pending = {item.req.rid: item for item in transactions}
+    executor.ready = {}
+    executor._resume_profile = None
+    executor._batch_probe_resume_fallback_reason = lambda _transaction: None
+
+    def decide(transaction, *, defer_resume):
+        assert defer_resume
+        if transaction is transactions[0]:
+            raise RuntimeError("injected single-member decision failure")
+        return {
+            "transaction": transaction,
+            "req": transaction.req,
+            "pending_token": 41,
+            "expected_repetition_state": None,
+        }
+
+    executor._decide = decide
+    aborted = []
+    executor._abort_transaction = lambda transaction, _message, decision: aborted.append(
+        (transaction.req.rid, decision)
+    )
+    resumed = []
+    executor._resume_probe_group = lambda items: resumed.extend(
+        item["req"].rid for item in items
+    )
+    executor._dispatch_ready = lambda source_batch: None
+
+    executor.resolve_pending()
+
+    assert aborted == [(transactions[0].req.rid, "failure")]
+    assert resumed == [transactions[1].req.rid]
+
+
 def test_batched_repetition_restore_matches_per_token_reference_with_duplicates():
     import torch
     from sglang.srt.sampling.penaltylib.repetition_penalty import (
