@@ -128,6 +128,8 @@ def _graph_aggregate(log_text: str):
             records.append(json.loads(line.split(marker, 1)[1]))
     if not records:
         raise RuntimeError("no post-arm Decode graph aggregate records were flushed")
+    if records[-1].get("cumulative"):
+        return records[-1]
     totals = {"forwards": 0, "replays": 0, "rows": 0, "replay_rows": 0,
               "padded_rows": 0, "batch_sizes": {}, "replay_buckets": {},
               "fallbacks": {}}

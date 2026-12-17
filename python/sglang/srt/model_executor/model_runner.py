@@ -2486,13 +2486,29 @@ class ModelRunner:
             return
         snapshot = {key: value for key, value in stats.items() if key != "last_log"}
         snapshot.pop("armed", None)
+        snapshot["cumulative"] = True
         snapshot["row_coverage"] = stats["replay_rows"] / max(1, stats["rows"])
         logger.info(
             "E067 Decode CUDA graph aggregate: %s",
             json.dumps(snapshot, sort_keys=True),
         )
-        stats.clear()
-        stats.update(self._new_e067_decode_graph_stats())
+        # Keep this as a cumulative snapshot. The post-measurement
+        # /server_info readback consumes the counters directly; resetting here
+        # loses the final interval when the process exits before another
+        # periodic log. Repeated log records are cumulative, not disjoint
+        # windows.
+        stats["last_log"] = time.monotonic()
+
+    def get_e067_decode_graph_stats(self):
+        stats = self._e067_decode_graph_stats
+        if stats is None or not stats["armed"]:
+            return None
+        snapshot = {key: value for key, value in stats.items() if key != "last_log"}
+        snapshot["batch_sizes"] = dict(stats["batch_sizes"])
+        snapshot["replay_buckets"] = dict(stats["replay_buckets"])
+        snapshot["fallbacks"] = dict(stats["fallbacks"])
+        snapshot["row_coverage"] = stats["replay_rows"] / max(1, stats["rows"])
+        return snapshot
 
     def _preprocess_logits(
         self,

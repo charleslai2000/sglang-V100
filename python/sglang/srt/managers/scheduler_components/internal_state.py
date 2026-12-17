@@ -51,6 +51,7 @@ class SchedulerInternalStateController:
             self._add_topology,
             self._add_memory_usage,
             self._add_e067_prefill_bcg,
+            self._add_e067_decode_graph_stats,
             self._add_disaggregation,
             self._add_elastic_ep,
             self._add_speculative,
@@ -102,6 +103,18 @@ class SchedulerInternalStateController:
         ]
         if snapshots:
             state["e067_prefill_bcg"] = snapshots
+
+    def _add_e067_decode_graph_stats(self, state: Dict[str, Any]) -> None:
+        runners = self.scheduler.tp_worker.model_runner_list or [
+            self.scheduler.tp_worker.model_runner
+        ]
+        snapshots = [
+            stats
+            for runner in runners
+            if (stats := runner.get_e067_decode_graph_stats()) is not None
+        ]
+        if snapshots:
+            state["e067_decode_graph"] = snapshots
 
     def _add_disaggregation(self, state: Dict[str, Any]) -> None:
         # PD role switch: report this instance's role and the decode CUDA graph

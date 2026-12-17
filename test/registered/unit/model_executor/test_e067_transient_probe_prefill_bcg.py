@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import torch
 
 from sglang.srt.model_executor.model_runner import (
+    ModelRunner,
     _e067_prefill_graph_token_pool_eligible,
     _e067_transient_probe_prefill_graph_eligible,
 )
@@ -122,6 +123,34 @@ class TestLfm3ShortConvHybridGraphHandler(unittest.TestCase):
             )
         )
         self.assertEqual(indexed_mha, [None, None])
+
+
+class TestE067DecodeGraphStats(unittest.TestCase):
+    def test_periodic_flush_keeps_cumulative_tail_for_readback(self):
+        runner = ModelRunner.__new__(ModelRunner)
+        runner._e067_decode_graph_stats = ModelRunner._new_e067_decode_graph_stats()
+        runner._e067_decode_graph_stats.update(
+            forwards=3,
+            replays=3,
+            rows=89,
+            replay_rows=89,
+            padded_rows=96,
+            batch_sizes={"29": 2, "31": 1},
+            replay_buckets={"29->32": 2, "31->32": 1},
+        )
+
+        runner._flush_e067_decode_graph_stats()
+
+        snapshot = runner.get_e067_decode_graph_stats()
+        self.assertEqual(snapshot["forwards"], 3)
+        self.assertEqual(snapshot["replays"], 3)
+        self.assertEqual(snapshot["rows"], 89)
+        self.assertEqual(snapshot["row_coverage"], 1.0)
+        snapshot["batch_sizes"].clear()
+        self.assertEqual(
+            runner.get_e067_decode_graph_stats()["batch_sizes"],
+            {"29": 2, "31": 1},
+        )
 
 
 if __name__ == "__main__":

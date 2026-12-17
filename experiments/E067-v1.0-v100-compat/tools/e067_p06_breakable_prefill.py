@@ -50,6 +50,32 @@ def _prefill_bcg_stats(info):
     return totals
 
 
+def _decode_graph_stats(info):
+    rows = []
+    for state in _internal_states(info):
+        rows.extend(state.get("e067_decode_graph", []))
+    totals = {
+        "forwards": 0,
+        "replays": 0,
+        "rows": 0,
+        "replay_rows": 0,
+        "padded_rows": 0,
+        "batch_sizes": {},
+        "replay_buckets": {},
+        "fallbacks": {},
+    }
+    for row in rows:
+        for key in ("forwards", "replays", "rows", "replay_rows", "padded_rows"):
+            totals[key] += int(row.get(key, 0))
+        for key in ("batch_sizes", "replay_buckets", "fallbacks"):
+            for name, count in row.get(key, {}).items():
+                totals[key][name] = totals[key].get(name, 0) + int(count)
+    totals["row_coverage"] = totals["replay_rows"] / max(1, totals["rows"])
+    if rows:
+        totals["runner_snapshots"] = rows
+    return totals
+
+
 def _stats_delta(before, after):
     left = _prefill_bcg_stats(before)
     right = _prefill_bcg_stats(after)
@@ -68,6 +94,27 @@ def _stats_delta(before, after):
         for key in sorted(reasons)
     }
     return result
+
+
+def _decode_stats_delta(before, after):
+    graph_left = _decode_graph_stats(before)
+    graph_right = _decode_graph_stats(after)
+    graph_delta = {
+        key: graph_right[key] - graph_left[key]
+        for key in ("forwards", "replays", "rows", "replay_rows", "padded_rows")
+    }
+    for key in ("batch_sizes", "replay_buckets", "fallbacks"):
+        names = set(graph_left[key]) | set(graph_right[key])
+        graph_delta[key] = {
+            name: graph_right[key].get(name, 0) - graph_left[key].get(name, 0)
+            for name in sorted(names)
+        }
+    graph_delta["row_coverage"] = graph_delta["replay_rows"] / max(
+        1, graph_delta["rows"]
+    )
+    graph_delta["runner_snapshots_before"] = graph_left.get("runner_snapshots", [])
+    graph_delta["runner_snapshots_after"] = graph_right.get("runner_snapshots", [])
+    return graph_delta
 
 
 def _run_smoke_jobs(client, *, run_id, condition, jobs):
@@ -364,6 +411,7 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                 server_internal_states_before=before.get("internal_states"),
                 server_internal_states_after=after.get("internal_states"),
                 p06_prefill_bcg_stats_delta=_stats_delta(before, after),
+                decode_graph_stats_delta=_decode_stats_delta(before, after),
                 plans=[
                     {
                         key: job[key]
