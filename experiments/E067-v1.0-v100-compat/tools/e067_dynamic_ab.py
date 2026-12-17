@@ -388,6 +388,11 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--d2-pair", action="store_true")
     parser.add_argument("--d2-preflight", action="store_true", help="run only C0/C1 real-GPU warmups and observer validation")
+    parser.add_argument(
+        "--transaction-tilelang",
+        action="store_true",
+        help="enable the existing TileLang FULL/SWA path only inside Micro-Extend",
+    )
     args = parser.parse_args()
     if args.d2_pair and args.d2_preflight:
         parser.error("choose D2 pair or preflight")
@@ -401,6 +406,8 @@ def main():
         or any(c not in ("C0", "C1", "B0", "B1") for c in args.conditions)
     ):
         parser.error("D2 preflight accepts C0/C1 or B0/B1")
+    if any(c in ("B0", "B1") for c in args.conditions) and not args.transaction_tilelang:
+        parser.error("B0/B1 graph coverage conditions require --transaction-tilelang")
     experiment_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:10]
     root = Path(args.output_root) / experiment_id
     root.mkdir(parents=True, exist_ok=False)
@@ -425,6 +432,7 @@ def main():
             "plan_source": str(plans_dir), "plans_reused": True,
             "single_client_process_concurrency": args.requests,
             "timing": "from first SDK call to last response; imports, process start, and file writes excluded",
+            "transaction_tilelang": args.transaction_tilelang,
         },
         "conditions": {},
     }
@@ -452,6 +460,14 @@ def main():
                 "SGLANG_E068_SCORE_INPUTS_FILE": "/dev/null",
                 "E067_RUN_ID": condition_id,
             })
+            if args.transaction_tilelang:
+                env.update({
+                    "SGLANG_TL_PREFILL": "1",
+                    "SGLANG_TL_SWA_EXTEND": "1",
+                    "SGLANG_TL_PREFILL_MICRO_EXTEND_ONLY": "1",
+                    "SGLANG_TL_DECODE": "0",
+                    "SGLANG_TL_SHARED_DECODE": "0",
+                })
             if d2_mode:
                 (root / "observer-arm").touch(exist_ok=True)
                 env.update({
@@ -528,6 +544,14 @@ def main():
                         "max_mamba_cache_size", "page_size", "disable_overlap_schedule",
                         "disable_radix_cache", "speculative_algorithm",
                         "cuda_graph_config", "cuda_graph_max_bs_decode",
+                    )
+                }
+                config_actual["transaction_tilelang_env"] = {
+                    key: env.get(key)
+                    for key in (
+                        "SGLANG_TL_PREFILL", "SGLANG_TL_SWA_EXTEND",
+                        "SGLANG_TL_PREFILL_MICRO_EXTEND_ONLY", "SGLANG_TL_DECODE",
+                        "SGLANG_TL_SHARED_DECODE",
                     )
                 }
                 capture_match = re.search(
