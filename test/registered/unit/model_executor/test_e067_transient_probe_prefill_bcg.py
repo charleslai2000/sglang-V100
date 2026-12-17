@@ -4,6 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 from sglang.srt.model_executor.model_runner import (
+    _e067_prefill_graph_token_pool_eligible,
     _e067_transient_probe_prefill_graph_eligible,
 )
 from sglang.srt.model_executor.model_runner_components.cuda_graph_setup import (
@@ -57,6 +58,32 @@ class TestE067TransientProbePrefillGraphEligibility(unittest.TestCase):
         batch = _probe_batch()
         del batch._e067_micro_extend_transaction
         self.assertFalse(_e067_transient_probe_prefill_graph_eligible(batch))
+
+    def test_token_pool_readout_bypass_is_opt_in_and_probe_only(self):
+        batch = _probe_batch(token_indices_to_pool=[0] * 8)
+        self.assertTrue(
+            _e067_prefill_graph_token_pool_eligible(
+                batch, opt_in=True, breakable_backend=True
+            )
+        )
+        for options in (
+            {"opt_in": False, "breakable_backend": True},
+            {"opt_in": True, "breakable_backend": False},
+        ):
+            with self.subTest(options=options):
+                self.assertFalse(
+                    _e067_prefill_graph_token_pool_eligible(batch, **options)
+                )
+        self.assertFalse(
+            _e067_prefill_graph_token_pool_eligible(
+                _probe_batch(
+                    token_indices_to_pool=[0] * 8,
+                    _e067_micro_extend_modes=("append",) * 8,
+                ),
+                opt_in=True,
+                breakable_backend=True,
+            )
+        )
 
 
 class TestLfm3ShortConvHybridGraphHandler(unittest.TestCase):

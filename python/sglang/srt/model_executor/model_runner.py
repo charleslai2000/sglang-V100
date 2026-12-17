@@ -318,6 +318,19 @@ def _e067_transient_probe_prefill_graph_eligible(forward_batch: ForwardBatch) ->
     )
 
 
+def _e067_prefill_graph_token_pool_eligible(
+    forward_batch: ForwardBatch, *, opt_in: bool, breakable_backend: bool
+) -> bool:
+    if forward_batch.token_indices_to_pool is None:
+        return True
+    return (
+        opt_in
+        and breakable_backend
+        and getattr(forward_batch, "_e067_micro_extend_transaction", False)
+        and _e067_transient_probe_prefill_graph_eligible(forward_batch)
+    )
+
+
 @dataclass
 class ModelRunnerOutput:
     logits_output: Union[LogitsProcessorOutput, PPProxyTensors]
@@ -2217,6 +2230,9 @@ class ModelRunner:
                 if prefill_graph_opt_in
                 else False
             )
+            is_micro_extend_transaction = getattr(
+                forward_batch, "_e067_micro_extend_transaction", False
+            )
             prefill_backend_is_breakable = (
                 getattr(
                     self.prefill_cuda_graph_runner,
@@ -2227,6 +2243,7 @@ class ModelRunner:
             )
             prefill_graph_opt_in_allows = (
                 not prefill_graph_opt_in
+                or not is_micro_extend_transaction
                 or (prefill_backend_is_breakable and prefill_probe_eligible)
             )
             prefill_runner_available = (
@@ -2239,9 +2256,16 @@ class ModelRunner:
                 and prefill_runner_available
                 and self.prefill_cuda_graph_runner.can_run_graph(forward_batch)
             )
+            prefill_graph_token_pool_eligible = (
+                _e067_prefill_graph_token_pool_eligible(
+                    forward_batch,
+                    opt_in=prefill_graph_opt_in,
+                    breakable_backend=prefill_backend_is_breakable,
+                )
+            )
             prefill_context_parallel_eligible = (
                 prefill_graph_shape_eligible
-                and forward_batch.token_indices_to_pool is None
+                and prefill_graph_token_pool_eligible
                 and _prefill_cuda_graph_allows_context_parallel(
                     self.prefill_cuda_graph_runner, forward_batch
                 )
@@ -2260,7 +2284,7 @@ class ModelRunner:
                     fallback_reason = "prefill_graph_runner_unavailable"
                 elif not prefill_graph_shape_eligible:
                     fallback_reason = "native_graph_ineligible"
-                elif forward_batch.token_indices_to_pool is not None:
+                elif not prefill_graph_token_pool_eligible:
                     fallback_reason = "token_indices_to_pool"
                 elif not prefill_context_parallel_eligible:
                     fallback_reason = "context_parallel_ineligible"

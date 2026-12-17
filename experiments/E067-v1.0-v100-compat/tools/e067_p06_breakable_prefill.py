@@ -227,18 +227,11 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                 raise RuntimeError(f"server fixed config mismatch: {args}")
             config = args.get("cuda_graph_config", {})
             prefill = config.get("prefill", {})
-            if label == "P1":
-                if (
-                    prefill.get("backend") != "breakable"
-                    or prefill.get("bs") != [16]
-                    or args.get("cuda_graph_bs_prefill") != [16]
-                ):
-                    raise RuntimeError(
-                        "P1 must resolve exactly one 16-token Breakable bucket; "
-                        f"prefill={prefill}, cli={args.get('cuda_graph_bs_prefill')}"
-                    )
-            elif prefill.get("backend") == "breakable":
-                raise RuntimeError(f"P0 unexpectedly enabled Breakable prefill: {prefill}")
+            if prefill.get("backend") != "breakable" or 16 not in prefill.get("bs", []):
+                raise RuntimeError(
+                    "the existing prefill graph configuration must include its native "
+                    f"16-token bucket on both sides; resolved={prefill}"
+                )
 
             server_info = p05._server_info(f"http://127.0.0.1:{p02.PORT}/v1")
             server_args = server_info.get("server_args") or server_info
@@ -400,6 +393,11 @@ def _run_condition(root: Path, experiment_id: str, group: int, label: str):
                 if len(full_b8) != 1:
                     raise RuntimeError(
                         f"{label} smoke expected one B8 x q2 transaction, got {len(full_b8)}"
+                    )
+                if bool(full_b8[0].get("can_run_graph")) != (label == "P1"):
+                    raise RuntimeError(
+                        f"{label} smoke graph route mismatch: "
+                        f"can_run_graph={full_b8[0].get('can_run_graph')}"
                     )
                 if label == "P1":
                     stats = result["p06_prefill_bcg_stats_delta"]
@@ -600,7 +598,13 @@ def main():
             "raw_logits_argmax_equal": raw_argmax_equal,
             "per_request": comparisons,
             "bcg_stats": outputs["P1"]["p06_prefill_bcg_stats_delta"],
+            "prefill_cuda_graph_config_equal": (
+                outputs["P0"]["server_args"].get("cuda_graph_config", {}).get("prefill")
+                == outputs["P1"]["server_args"].get("cuda_graph_config", {}).get("prefill")
+            ),
         }
+        if not smoke_report["prefill_cuda_graph_config_equal"]:
+            raise RuntimeError("P0/P1 ordinary Prefill graph configuration differs")
         (root / "smoke-comparison.json").write_text(
             json.dumps(smoke_report, indent=2) + "\n"
         )
